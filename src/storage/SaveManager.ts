@@ -1,0 +1,110 @@
+import { GameState } from '../core/types';
+import { CURRENT_SCHEMA_VERSION } from '../simulation/GameState';
+
+export interface SaveSlotMeta {
+  slotId: string;
+  label: string;
+  savedAt: string;
+  day: number;
+  population: number;
+  gold: number;
+  happiness: number;
+}
+
+export interface SavePayload {
+  meta: SaveSlotMeta;
+  state: GameState;
+}
+
+const STORAGE_PREFIX = 'townsmen_mvp_save_';
+export const MANUAL_SLOTS = ['slot_1', 'slot_2', 'slot_3', 'slot_4', 'slot_5'];
+export const AUTOSAVE_SLOT = 'autosave';
+
+function storageKey(slotId: string): string {
+  return `${STORAGE_PREFIX}${slotId}`;
+}
+
+export function saveToSlot(slotId: string, label: string, state: GameState): boolean {
+  try {
+    const payload: SavePayload = {
+      meta: {
+        slotId,
+        label,
+        savedAt: new Date().toLocaleString('zh-TW', { hour12: false }),
+        day: state.day,
+        population: state.townies.length,
+        gold: Math.floor(state.resources.gold),
+        happiness: Math.round(state.economy.happiness),
+      },
+      state,
+    };
+    localStorage.setItem(storageKey(slotId), JSON.stringify(payload));
+    return true;
+  } catch (err) {
+    console.error('Failed to save slot:', err);
+    return false;
+  }
+}
+
+export function loadFromSlot(slotId: string): GameState | null {
+  try {
+    const raw = localStorage.getItem(storageKey(slotId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SavePayload;
+    if (!parsed?.state || !Array.isArray(parsed.state.tiles)) return null;
+    return sanitizeLoadedState(parsed.state);
+  } catch (err) {
+    console.error('Failed to load slot:', err);
+    return null;
+  }
+}
+
+export function deleteSlot(slotId: string): void {
+  localStorage.removeItem(storageKey(slotId));
+}
+
+export function listAllSlotMeta(): Record<string, SaveSlotMeta | null> {
+  const result: Record<string, SaveSlotMeta | null> = {};
+  for (const id of [AUTOSAVE_SLOT, ...MANUAL_SLOTS]) {
+    try {
+      const raw = localStorage.getItem(storageKey(id));
+      if (!raw) {
+        result[id] = null;
+      } else {
+        const parsed = JSON.parse(raw) as SavePayload;
+        result[id] = parsed?.meta ?? null;
+      }
+    } catch {
+      result[id] = null;
+    }
+  }
+  return result;
+}
+
+export function exportStateJson(state: GameState): string {
+  return JSON.stringify(state);
+}
+
+export function importStateJson(jsonStr: string): GameState | null {
+  try {
+    const parsed = JSON.parse(jsonStr) as GameState;
+    if (!parsed || !Array.isArray(parsed.tiles) || !Array.isArray(parsed.buildings)) {
+      return null;
+    }
+    return sanitizeLoadedState(parsed);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ensures loaded state has clean schema version and valid interpolation coordinates.
+ */
+function sanitizeLoadedState(state: GameState): GameState {
+  state.schemaVersion = CURRENT_SCHEMA_VERSION;
+  for (const t of state.townies) {
+    t.prevX = t.x;
+    t.prevY = t.y;
+  }
+  return state;
+}

@@ -1,0 +1,52 @@
+import { FloatingText } from './types';
+import { LogCategory } from './MessageLog';
+
+export interface GameEvents {
+  'hud:update': void;
+  'floating:spawn': { gx: number; gy: number; text: string; color: string };
+  'log:message': {
+    message: string;
+    category?: LogCategory;
+    gx?: number;
+    gy?: number;
+  };
+  'alert:critical': {
+    message: string;
+    gx?: number;
+    gy?: number;
+  };
+  'sound:play': 'click' | 'build' | 'demolish' | 'coin' | 'alert';
+  'terrain:dirty': void;
+  'selection:changed': { buildingId: string | null; townieId: string | null };
+  'state:loaded': void;
+}
+
+type Listener<T> = (payload: T) => void;
+
+export class EventBus {
+  private listeners = new Map<keyof GameEvents, Set<Listener<any>>>();
+
+  on<K extends keyof GameEvents>(event: K, fn: Listener<GameEvents[K]>): () => void {
+    let set = this.listeners.get(event);
+    if (!set) {
+      set = new Set();
+      this.listeners.set(event, set);
+    }
+    set.add(fn);
+    return () => set!.delete(fn);
+  }
+
+  emit<K extends keyof GameEvents>(
+    event: K,
+    ...args: GameEvents[K] extends void ? [] : [GameEvents[K]]
+  ): void {
+    const set = this.listeners.get(event);
+    if (!set) return;
+    const payload = args[0];
+    for (const fn of set) {
+      fn(payload);
+    }
+  }
+}
+
+export type { FloatingText };

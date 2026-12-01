@@ -1,0 +1,154 @@
+import {
+  BuildingInstance,
+  BuildingType,
+  GameState,
+  MAP_SIZE,
+  TownieInstance,
+} from '../core/types';
+import { BUILDINGS, TOWNIE_NAMES, TUNIC_COLORS } from './ResourceDef';
+import { generateValleyTiles, getBuildingAccessTiles, getTile } from '../world/WorldMap';
+
+export const CURRENT_SCHEMA_VERSION = 1;
+
+export function allocateId(state: GameState, prefix: string): string {
+  const id = `${prefix}_${state.nextEntityId}`;
+  state.nextEntityId += 1;
+  return id;
+}
+
+export function createBuildingInstance(
+  state: GameState,
+  type: BuildingType,
+  x: number,
+  y: number
+): BuildingInstance {
+  const def = BUILDINGS[type];
+  return {
+    id: allocateId(state, type),
+    type,
+    x,
+    y,
+    width: def.width,
+    height: def.height,
+    inputBuffer: {},
+    outputBuffer: {},
+    reservedIn: {},
+    reservedOut: {},
+    productionProgress: 0,
+    isWorking: false,
+    assignedWorkerIds: [],
+    statusText: type === 'warehouse' ? '儲存物資中' : type === 'townhouse' ? '居民安居' : '待機中',
+    unreachableCooldown: 0,
+  };
+}
+
+export function spawnTownie(state: GameState, home: BuildingInstance): TownieInstance {
+  const idNum = state.nextEntityId;
+  const id = allocateId(state, 'townie');
+  const access = getBuildingAccessTiles(state, home);
+  const spawnTile = access[0] ?? { x: home.x, y: home.y + home.height };
+
+  return {
+    id,
+    name: TOWNIE_NAMES[idNum % TOWNIE_NAMES.length],
+    homeBuildingId: home.id,
+    workBuildingId: null,
+    tunicColor: TUNIC_COLORS[idNum % TUNIC_COLORS.length],
+    x: spawnTile.x,
+    y: spawnTile.y,
+    prevX: spawnTile.x,
+    prevY: spawnTile.y,
+    path: [],
+    state: 'IDLE',
+    actionTimer: 0,
+    carrying: null,
+    job: null,
+    hunger: 15 + (idNum * 13) % 45,
+    idleCooldown: (idNum % 5) * 0.2,
+    facing: 1,
+    walkPhase: 0,
+  };
+}
+
+function placeInitialBuilding(
+  state: GameState,
+  type: BuildingType,
+  x: number,
+  y: number
+): BuildingInstance {
+  const b = createBuildingInstance(state, type, x, y);
+  for (let dy = 0; dy < b.height; dy++) {
+    for (let dx = 0; dx < b.width; dx++) {
+      const tile = getTile(state, x + dx, y + dy);
+      if (tile) {
+        tile.terrain = 'grass';
+        tile.treeHealth = 0;
+        tile.buildingId = b.id;
+        tile.hasRoad = false;
+      }
+    }
+  }
+  state.buildings.push(b);
+  return b;
+}
+
+export function createInitialGameState(): GameState {
+  const state: GameState = {
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    townName: '橡木谷小鎮',
+    tick: 0,
+    day: 1,
+    dayProgress: 0,
+    nextEntityId: 1,
+    mapSize: MAP_SIZE,
+    tiles: generateValleyTiles(MAP_SIZE, 202605),
+    resources: {
+      gold: 135,
+      log: 16,
+      plank: 22,
+      wheat: 8,
+      bread: 18,
+    },
+    buildings: [],
+    townies: [],
+    economy: {
+      taxLevel: 'normal',
+      happiness: 75,
+      targetHappiness: 75,
+      foodSatisfaction: 20,
+      lastDayTaxIncome: 0,
+      fedCountThisDay: 0,
+      hungryCountThisDay: 0,
+    },
+  };
+
+  // Place starter Warehouse in center of the valley
+  placeInitialBuilding(state, 'warehouse', 14, 14);
+
+  // Place 2 starter Townhouses along a central dirt road
+  const house1 = placeInitialBuilding(state, 'townhouse', 17, 14);
+  const house2 = placeInitialBuilding(state, 'townhouse', 14, 17);
+
+  // Starter dirt road plaza connecting warehouse & houses
+  const starterRoads: [number, number][] = [
+    [13, 14], [13, 15], [13, 16], [14, 16], [15, 16],
+    [16, 16], [16, 15], [16, 14], [16, 13], [17, 16], [18, 16],
+  ];
+  for (const [rx, ry] of starterRoads) {
+    const t = getTile(state, rx, ry);
+    if (t && !t.buildingId && t.terrain !== 'water') {
+      t.terrain = 'grass';
+      t.treeHealth = 0;
+      t.hasRoad = true;
+    }
+  }
+
+  // Spawn 3 townies per starter house (6 total)
+  for (const house of [house1, house2]) {
+    for (let i = 0; i < BUILDINGS.townhouse.housingCapacity; i++) {
+      state.townies.push(spawnTownie(state, house));
+    }
+  }
+
+  return state;
+}

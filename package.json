@@ -1,0 +1,18 @@
+{
+  "name": "medieval-town",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "build:single": "tsc --noEmit && SINGLEFILE=1 vite build",
+    "preview": "vite preview",
+    "test": "esbuild tests/simulation.test.ts --bundle --platform=node --format=esm --outfile=/tmp/medieval-town.test.mjs && node --test /tmp/medieval-town.test.mjs && rm -f /tmp/medieval-town.test.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3",
+    "vite": "^5.4.10",
+    "vite-plugin-singlefile": "^2.0.3"
+  }
+}

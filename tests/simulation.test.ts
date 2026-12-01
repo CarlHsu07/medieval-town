@@ -1,0 +1,142 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { EventBus } from '../src/core/EventBus';
+import { MessageLog } from '../src/core/MessageLog';
+import { gridCenterToWorld, worldToGrid } from '../src/world/IsoMath';
+import { findPathToAny } from '../src/world/Pathfinder';
+import { createInitialGameState } from '../src/simulation/GameState';
+import { demolishAt, placeBuilding, tickEnvironmentRegrowth } from '../src/simulation/BuildingSystem';
+import { cancelTownieJob, tickTownies } from '../src/simulation/TownieAI';
+import { setTaxLevel, tickEconomy } from '../src/simulation/EconomySystem';
+import { exportStateJson, importStateJson } from '../src/storage/SaveManager';
+
+describe('IsoMath 2:1 coordinate projection', () => {
+  it('round-trips tile centers accurately across the 32x32 grid', () => {
+    for (let y = 0; y < 32; y += 3) {
+      for (let x = 0; x < 32; x += 3) {
+        const w = gridCenterToWorld(x, y);
+        const g = worldToGrid(w.x, w.y);
+        assert.equal(g.x, x);
+        assert.equal(g.y, y);
+      }
+    }
+  });
+});
+
+describe('Pathfinder A* with road weights', () => {
+  it('finds a valid walkable path between two tiles avoiding buildings', () => {
+    const state = createInitialGameState();
+    const path = findPathToAny(state, { x: 13, y: 14 }, [{ x: 18, y: 16 }]);
+    assert.ok(path !== null && path.length > 0, 'Expected valid path');
+    const last = path[path.length - 1];
+    assert.deepEqual(last, { x: 18, y: 16 });
+  });
+});
+
+describe('BuildingSystem placement & demolition', () => {
+  it('places a woodcutter, deducts resources, and refunds 50% on demolish', () => {
+    const bus = new EventBus();
+    const state = createInitialGameState();
+    const beforeGold = state.resources.gold;
+    const beforeLog = state.resources.log;
+
+    const placed = placeBuilding(state, bus, 'woodcutter', 11, 14);
+    assert.equal(placed, true);
+    assert.equal(state.resources.gold, beforeGold - 10);
+    assert.equal(state.resources.log, beforeLog - 2);
+
+    const demolished = demolishAt(state, bus, 11, 14, cancelTownieJob);
+    assert.equal(demolished, true);
+    assert.equal(state.resources.gold, beforeGold - 5);
+    assert.equal(state.resources.log, beforeLog - 1);
+  });
+
+  it('prevents demolishing the last warehouse', () => {
+    const bus = new EventBus();
+    const state = createInitialGameState();
+    const demolished = demolishAt(state, bus, 14, 14, cancelTownieJob);
+    assert.equal(demolished, false);
+  });
+});
+
+describe('4-Day Dual Production Chain, Auto-Tax, Save/Load & Critical Alerts', () => {
+  it('runs wood + bread logistics, collects daily tax, survives mid-run save/load with zero negative reservations', () => {
+    const bus = new EventBus();
+    let state = createInitialGameState();
+
+    const placements: [any, number, number][] = [
+      ['woodcutter', 11, 14],
+      ['sawmill', 11, 16],
+      ['farm', 17, 17],
+      ['bakery', 14, 20],
+      ['townhouse', 17, 11],
+    ];
+    for (const [type, x, y] of placements) {
+      assert.equal(placeBuilding(state, bus, type, x, y), true);
+    }
+
+    const startGold = state.resources.gold;
+    const startPlank = state.resources.plank;
+
+    for (let i = 0; i < 1200; i++) {
+      state.tick += 1;
+      tickEnvironmentRegrowth(state, 0.1);
+      tickTownies(state, bus, 0.1);
+      tickEconomy(state, bus, 0.1);
+
+      if (i === 600) {
+        const snap = exportStateJson(state);
+        const restored = importStateJson(snap);
+        assert.ok(restored !== null, 'Save/Load restore failed');
+        state = restored;
+      }
+    }
+
+    assert.ok(state.day >= 4, 'Expected at least 4 game days');
+    assert.ok(state.resources.gold > startGold, 'Auto-tax should increase gold');
+    assert.ok(state.resources.plank > startPlank, 'Sawmill should produce planks');
+    assert.ok(state.resources.bread > 0, 'Bakery chain should sustain bread');
+
+    for (const b of state.buildings) {
+      for (const v of Object.values(b.reservedIn)) {
+        assert.ok((v ?? 0) >= 0, `Negative reservedIn on ${b.id}`);
+      }
+      for (const v of Object.values(b.reservedOut)) {
+        assert.ok((v ?? 0) >= 0, `Negative reservedOut on ${b.id}`);
+      }
+    }
+  });
+
+  it('triggers critical alert when bread runs out and residents are hungry', () => {
+    const bus = new EventBus();
+    const state = createInitialGameState();
+    state.resources.bread = 0;
+    setTaxLevel(state, bus, 'very_high');
+
+    let criticalCount = 0;
+    bus.on('alert:critical', () => {
+      criticalCount += 1;
+    });
+
+    for (let i = 0; i < 350; i++) {
+      state.tick += 1;
+      tickTownies(state, bus, 0.1);
+      tickEconomy(state, bus, 0.1);
+    }
+
+    assert.ok(criticalCount >= 1, 'Expected critical alert on famine/low happiness');
+  });
+});
+
+describe('MessageLog filtering', () => {
+  it('stores and filters town log entries cleanly', () => {
+    const log = new MessageLog();
+    log.push(1, 'info', '開局');
+    log.push(2, 'economy', '收稅 +18');
+    log.push(3, 'alert', '糧倉斷糧', { gx: 14, gy: 14 });
+
+    assert.equal(log.getLatest()?.category, 'alert');
+    assert.equal(log.getAll('economy').length, 1);
+    assert.equal(log.getAll('all').length, 3);
+  });
+});

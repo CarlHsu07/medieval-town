@@ -1,0 +1,241 @@
+import './style.css';
+import { GameState, GridPoint, ToolMode } from './core/types';
+import { EventBus } from './core/EventBus';
+import { GameLoop } from './core/GameLoop';
+import { MessageLog } from './core/MessageLog';
+import { SoundSynth } from './audio/SoundSynth';
+import { createInitialGameState } from './simulation/GameState';
+import {
+  demolishAt,
+  placeBuilding,
+  tickEnvironmentRegrowth,
+} from './simulation/BuildingSystem';
+import { cancelTownieJob, tickTownies } from './simulation/TownieAI';
+import { tickEconomy } from './simulation/EconomySystem';
+import { Camera2D } from './render/Camera2D';
+import { IsoRenderer } from './render/IsoRenderer';
+import { PointerManager } from './input/PointerManager';
+import { AUTOSAVE_SLOT, saveToSlot } from './storage/SaveManager';
+import { HudController } from './ui/HudController';
+
+const POWER_SAVER_KEY = 'medieval_town_power_saver_v1';
+
+function registerServiceWorker(): void {
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {
+      // Ignore SW registration failure in single-file or unsupported contexts
+    });
+  }
+}
+
+function bootstrap(): void {
+  const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('HTML5 Canvas 2D context not available');
+
+  const bus = new EventBus();
+  const messageLog = new MessageLog();
+  const sound = new SoundSynth();
+
+  let state: GameState = createInitialGameState();
+  let toolMode: ToolMode = { kind: 'inspect' };
+  let hoverTile: GridPoint | null = null;
+  let selectedBuildingId: string | null = null;
+  let selectedTownieId: string | null = null;
+  let lastAutoSaveDay = 1;
+  let powerSaver = false;
+
+  try {
+    powerSaver = localStorage.getItem(POWER_SAVER_KEY) === '1';
+  } catch {
+    powerSaver = false;
+  }
+
+  const camera = new Camera2D();
+  const renderer = new IsoRenderer();
+  renderer.setPowerSaver(powerSaver);
+
+  const resizeCanvas = () => {
+    // High-DPI up to 3x retina in normal mode; 1x in power saver mode
+    const maxDpr = powerSaver ? 1 : 3;
+    const dpr = Math.min(maxDpr, window.devicePixelRatio || 1);
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    camera.resize(w, h);
+  };
+
+  resizeCanvas();
+  camera.centerOnGrid(15.5, 15.5, window.innerWidth < 640 ? 0.85 : 1.05);
+  window.addEventListener('resize', resizeCanvas);
+
+  bus.on('terrain:dirty', () => renderer.markTerrainDirty());
+  bus.on('floating:spawn', ({ gx, gy, text, color }) => {
+    renderer.spawnFloatingText(gx, gy, text, color);
+  });
+  bus.on('sound:play', (kind) => {
+    if (kind === 'click') sound.playClick();
+    else if (kind === 'build') sound.playBuild();
+    else if (kind === 'demolish') sound.playDemolish();
+    else if (kind === 'coin') sound.playCoin();
+    else if (kind === 'alert') sound.playAlert();
+  });
+
+  const loop = new GameLoop(
+    (dt) => {
+      state.tick += 1;
+      tickEnvironmentRegrowth(state, dt);
+      tickTownies(state, bus, dt);
+      tickEconomy(state, bus, dt);
+
+      if (state.tick % 5 === 0) {
+        bus.emit('hud:update');
+      }
+
+      // Automatic backup save every 2 game days
+      if (state.day >= lastAutoSaveDay + 2) {
+        lastAutoSaveDay = state.day;
+        saveToSlot(AUTOSAVE_SLOT, '自動存檔', state);
+      }
+    },
+    (alpha, realDt) => {
+      camera.updateInertia(realDt);
+      renderer.render(
+        ctx,
+        camera.viewportW,
+        camera.viewportH,
+        state,
+        camera,
+        alpha,
+        realDt,
+        toolMode,
+        hoverTile,
+        selectedBuildingId,
+        selectedTownieId
+      );
+    }
+  );
+  loop.setPowerSaver(powerSaver);
+
+  new PointerManager(canvas, camera, {
+    onHoverTile: (tile) => {
+      hoverTile = tile;
+    },
+    onRightClick: () => {
+      if (toolMode.kind !== 'inspect') {
+        toolMode = { kind: 'inspect' };
+        hud.refreshDockActiveState();
+      }
+    },
+    onTapWorld: (worldX, worldY, tile) => {
+      if (toolMode.kind === 'build') {
+        placeBuilding(state, bus, toolMode.buildingType, tile.x, tile.y);
+        return;
+      }
+      if (toolMode.kind === 'demolish') {
+        demolishAt(state, bus, tile.x, tile.y, cancelTownieJob);
+        return;
+      }
+
+      const picked = renderer.pickEntityAt(state, worldX, worldY, tile);
+      selectedBuildingId = picked.building?.id ?? null;
+      selectedTownieId = picked.townie?.id ?? null;
+      if (selectedBuildingId || selectedTownieId) {
+        sound.playClick();
+      }
+      bus.emit('selection:changed', {
+        buildingId: selectedBuildingId,
+        townieId: selectedTownieId,
+      });
+    },
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      toolMode = { kind: 'inspect' };
+      selectedBuildingId = null;
+      selectedTownieId = null;
+      hud.closeModal();
+      hud.refreshDockActiveState();
+      bus.emit('selection:changed', { buildingId: null, townieId: null });
+    } else if (e.key === ' ') {
+      e.preventDefault();
+      loop.setSpeed(loop.getSpeed() === 0 ? 1 : 0);
+      hud.refresh();
+    }
+  });
+
+  const hud = new HudController(bus, messageLog, sound, {
+    getState: () => state,
+    setState: (next) => {
+      state = next;
+      lastAutoSaveDay = state.day;
+      selectedBuildingId = null;
+      selectedTownieId = null;
+      renderer.markTerrainDirty();
+      bus.emit('selection:changed', { buildingId: null, townieId: null });
+      bus.emit('hud:update');
+    },
+    resetGame: () => {
+      state = createInitialGameState();
+      lastAutoSaveDay = 1;
+      selectedBuildingId = null;
+      selectedTownieId = null;
+      toolMode = { kind: 'inspect' };
+      messageLog.clear();
+      renderer.markTerrainDirty();
+      camera.centerOnGrid(15.5, 15.5, window.innerWidth < 640 ? 0.85 : 1.05);
+      bus.emit('selection:changed', { buildingId: null, townieId: null });
+      bus.emit('hud:update');
+    },
+    getToolMode: () => toolMode,
+    setToolMode: (mode) => {
+      toolMode = mode;
+      if (mode.kind !== 'inspect') {
+        selectedBuildingId = null;
+        selectedTownieId = null;
+        bus.emit('selection:changed', { buildingId: null, townieId: null });
+      }
+    },
+    getSpeed: () => loop.getSpeed(),
+    setSpeed: (s) => loop.setSpeed(s),
+    isPowerSaver: () => powerSaver,
+    setPowerSaver: (enabled) => {
+      powerSaver = enabled;
+      try {
+        localStorage.setItem(POWER_SAVER_KEY, enabled ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      loop.setPowerSaver(enabled);
+      renderer.setPowerSaver(enabled);
+      resizeCanvas();
+    },
+    onCenterCamera: () => {
+      camera.centerOnGrid(15.5, 15.5, window.innerWidth < 640 ? 0.85 : 1.05);
+    },
+    onPanToGrid: (gx, gy) => {
+      camera.centerOnGrid(gx, gy);
+    },
+    onZoomStep: (factor) => {
+      camera.zoomAt(camera.viewportW * 0.5, camera.viewportH * 0.5, factor);
+    },
+    onDemolishBuilding: (gx, gy) => {
+      demolishAt(state, bus, gx, gy, cancelTownieJob);
+    },
+    getSelection: () => ({ buildingId: selectedBuildingId, townieId: selectedTownieId }),
+    clearSelection: () => {
+      selectedBuildingId = null;
+      selectedTownieId = null;
+      bus.emit('selection:changed', { buildingId: null, townieId: null });
+    },
+  });
+
+  hud.pushLog('info', '歡迎來到中世紀小鎮！試著建造伐木小屋、鋸木廠與農場建立產線');
+  registerServiceWorker();
+  loop.start();
+}
+
+bootstrap();

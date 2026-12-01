@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#2c1d12" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%232c1d12'/><text x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='38'>🏰</text></svg>" />
+  <title>中世紀小鎮 (Medieval Town) — 等角城鎮經營</title>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Top Resource & Control Bar -->
+  <header id="top-bar">
+    <div class="res-strip">
+      <div class="res-pill" title="金幣"><span>💰</span><strong id="res-gold">0</strong></div>
+      <div class="res-pill" title="居民人數"><span>🧑</span><strong id="res-pop">0</strong></div>
+      <div class="res-pill" title="居民滿意度"><span>😊</span><strong id="res-happy">75%</strong></div>
+      <div class="res-sep"></div>
+      <div class="res-pill" title="原木"><span>🪵</span><strong id="res-log">0</strong></div>
+      <div class="res-pill" title="木板"><span>🪚</span><strong id="res-plank">0</strong></div>
+      <div class="res-pill" title="小麥"><span>🌾</span><strong id="res-wheat">0</strong></div>
+      <div class="res-pill" title="麵包"><span>🥖</span><strong id="res-bread">0</strong></div>
+    </div>
+
+    <div class="ctrl-strip">
+      <div class="day-box">
+        <span id="hud-day">第 1 天</span>
+        <div class="day-bar-bg"><div id="hud-day-bar"></div></div>
+      </div>
+      <div class="speed-group">
+        <button id="btn-speed-0" class="icon-btn" title="暫停">⏸</button>
+        <button id="btn-speed-1" class="icon-btn active" title="1x 速度">1x</button>
+        <button id="btn-speed-2" class="icon-btn" title="2x 速度">2x</button>
+        <button id="btn-speed-3" class="icon-btn" title="3x 速度">3x</button>
+      </div>
+      <button id="btn-tax" class="action-btn" title="稅率與民心">⚖️</button>
+      <button id="btn-save" class="action-btn" title="存檔管理">💾</button>
+      <button id="btn-settings" class="action-btn" title="系統設定與說明">⚙️</button>
+    </div>
+  </header>
+
+  <!-- Fixed Single-Line Dedicated Message Bar (No Floating Toast) -->
+  <button id="msg-bar" type="button" class="msg-bar msg-info" title="點擊展開歷史城鎮日誌">
+    <span id="msg-bar-icon">📜</span>
+    <span id="msg-bar-text">歡迎來到中世紀小鎮！點擊下方建築開始規劃產線</span>
+    <span class="msg-bar-hint">日誌 ▾</span>
+  </button>
+
+  <!-- Active Build / Demolish Mode Banner -->
+  <div id="mode-banner" class="hidden">
+    <span id="mode-banner-text">建造模式</span>
+    <button id="btn-cancel-mode" class="btn-small">取消</button>
+  </div>
+
+  <!-- Camera Quick Controls -->
+  <div id="cam-controls">
+    <button id="btn-zoom-in" class="cam-btn" title="放大">＋</button>
+    <button id="btn-zoom-out" class="cam-btn" title="縮小">－</button>
+    <button id="btn-center" class="cam-btn" title="回到小鎮中心">🎯</button>
+  </div>
+
+  <!-- Entity Inspector Card -->
+  <aside id="inspector-panel" class="hidden"></aside>
+
+  <!-- Bottom Build Dock -->
+  <nav id="build-dock-wrap">
+    <div id="build-dock"></div>
+  </nav>
+
+  <!-- Modal Backdrop (Tax / Save / Settings / Log) -->
+  <div id="modal-backdrop" class="hidden">
+    <div id="modal-content"></div>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

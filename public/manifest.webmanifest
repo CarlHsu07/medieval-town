@@ -1,0 +1,10 @@
+{
+  "name": "中世紀小鎮 (Medieval Town)",
+  "short_name": "中世紀小鎮",
+  "description": "《Townsmen》風格中世紀等角視角城鎮經營網頁遊戲",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#182f3f",
+  "theme_color": "#2c1d12"
+}
