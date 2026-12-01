@@ -14,6 +14,12 @@ export class Camera2D {
 
   viewportW = 800;
   viewportH = 600;
+  mapSize = MAP_SIZE;
+
+  setMapSize(size: number): void {
+    this.mapSize = size;
+    this.clampBounds();
+  }
 
   resize(w: number, h: number): void {
     this.viewportW = Math.max(1, w);
@@ -80,8 +86,8 @@ export class Camera2D {
   }
 
   private clampBounds(): void {
-    const center = gridCenterToWorld(MAP_SIZE * 0.5, MAP_SIZE * 0.5);
-    const maxOffset = MAP_SIZE * 36 * this.zoom;
+    const center = gridCenterToWorld(this.mapSize * 0.5, this.mapSize * 0.5);
+    const maxOffset = this.mapSize * 36 * this.zoom;
     const targetX = this.viewportW * 0.5 - center.x * this.zoom;
     const targetY = this.viewportH * 0.5 - center.y * this.zoom;
 

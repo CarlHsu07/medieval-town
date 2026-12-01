@@ -1,5 +1,11 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v1.4.0 (首頁、地圖地形選擇、版本更新機制與順手建造)
+- **Home/Map**: 新增遊戲首頁（`#home-screen`），支援選擇地圖大小（`24×24`、`32×32`、`48×48`）與四種地形（`valley`、`plains`、`archipelago`、`highlands`），並將存檔、設定、檢查更新與說明書按鈕整合於首頁。
+- **Updates**: 新增 `src/core/UpdateManager.ts`、`src/core/version.ts` 與 `public/version.json`，支援自動與手動檢查更新、Service Worker `SKIP_WAITING` 與一鍵清快取重載。
+- **Build UX**: 選取建築立即於視口中央生成預覽，新增 `PointerManager` 預覽框內直接拖曳移動位置功能，並將確認/微調列移至底部拇指區。
+- **Dialogs**: 新增自訂中世紀確認與輸入視窗（`#dialog-backdrop`），全面取代原生 `window.confirm` / `window.prompt`。
+
 ## v1.3.0 (Phase 2.5 — 完整中世紀產業鏈與城鎮地標)
 - **Content**: 擴充至 23 種建築與 13 種物資，新增牧羊場、織布坊、鐵礦場、木炭窯、鍛造坊、釀酒廠、草藥鋪與市政廳。
 - **Engine**: `LogisticsManager` 與 `TownieAI` 支援多原料合成配方（`inputs` 陣列：鐵礦 + 木炭 → 工具），並實作工具全鎮效率 +15%、草藥鋪減緩飢餓、市政廳民宅稅收 +25% 與市集衣物貿易。

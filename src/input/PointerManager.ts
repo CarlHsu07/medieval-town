@@ -17,6 +17,8 @@ export interface PointerCallbacks {
   onHoverTile: (tile: GridPoint | null) => void;
   onTapWorld: (worldX: number, worldY: number, tile: GridPoint) => void;
   onRightClick?: () => void;
+  shouldDragPreview?: (worldX: number, worldY: number) => boolean;
+  onDragPreview?: (worldX: number, worldY: number) => void;
 }
 
 const DRAG_THRESHOLD_PX = 8;
@@ -24,6 +26,7 @@ const DRAG_THRESHOLD_PX = 8;
 export class PointerManager {
   private pointers = new Map<number, ActivePointer>();
   private isDragging = false;
+  private isDraggingPreview = false;
   private isPinching = false;
   private lastPinchDist = 0;
   private lastPinchMidX = 0;
@@ -54,7 +57,6 @@ export class PointerManager {
     });
 
     this.canvas.addEventListener('pointerdown', (e) => {
-      // Ignore right-click tap for selection, allow right-drag pan
       this.canvas.setPointerCapture(e.pointerId);
       const { x, y } = this.getLocalCoords(e);
       const now = performance.now();
@@ -77,6 +79,7 @@ export class PointerManager {
       if (this.pointers.size === 2) {
         this.isPinching = true;
         this.isDragging = true;
+        this.isDraggingPreview = false;
         const [p1, p2] = Array.from(this.pointers.values());
         this.lastPinchDist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
         this.lastPinchMidX = (p1.x + p2.x) * 0.5;
@@ -84,6 +87,9 @@ export class PointerManager {
       } else if (this.pointers.size === 1) {
         this.isDragging = false;
         this.isPinching = false;
+        const world = this.camera.screenToWorld(x, y);
+        this.isDraggingPreview =
+          e.button !== 2 && Boolean(this.callbacks.shouldDragPreview?.(world.x, world.y));
       }
     });
 
@@ -127,11 +133,15 @@ export class PointerManager {
           this.isDragging = true;
         }
         if (this.isDragging) {
-          const dx = x - p.lastX;
-          const dy = y - p.lastY;
-          this.camera.pan(dx, dy);
-          this.velX = dx / dt;
-          this.velY = dy / dt;
+          if (this.isDraggingPreview) {
+            this.callbacks.onDragPreview?.(world.x, world.y);
+          } else {
+            const dx = x - p.lastX;
+            const dy = y - p.lastY;
+            this.camera.pan(dx, dy);
+            this.velX = dx / dt;
+            this.velY = dy / dt;
+          }
         }
       }
     });
@@ -147,18 +157,17 @@ export class PointerManager {
           const world = this.camera.screenToWorld(p.x, p.y);
           const tile = worldToGrid(world.x, world.y);
           this.callbacks.onTapWorld(world.x, world.y, tile);
-        } else if (this.isDragging && !this.isPinching) {
-          // Apply gentle inertia on release
+        } else if (this.isDragging && !this.isPinching && !this.isDraggingPreview) {
           const maxVel = 1200;
           const vx = Math.max(-maxVel, Math.min(maxVel, this.velX * 0.45));
           const vy = Math.max(-maxVel, Math.min(maxVel, this.velY * 0.45));
           this.camera.setVelocity(vx, vy);
         }
         this.isDragging = false;
+        this.isDraggingPreview = false;
         this.isPinching = false;
       } else if (this.pointers.size === 1) {
         this.isPinching = false;
-        // Prevent jump when lifting one finger from pinch
         const [remaining] = Array.from(this.pointers.values());
         remaining.lastX = remaining.x;
         remaining.lastY = remaining.y;

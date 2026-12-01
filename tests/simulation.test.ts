@@ -252,3 +252,24 @@ describe('v1.3 Complete Medieval Industries (Blacksmith, Sheep/Weaver, Brewery, 
     assert.ok(state.economy.civicBonus >= 15, 'Town Hall should contribute +15 civic bonus');
   });
 });
+
+describe('v1.4 Map Sizes & Terrain Presets', () => {
+  it('generates valid starter villages across 24x24, 32x32, and 48x48 and all 4 terrain presets', () => {
+    const sizes: (24 | 32 | 48)[] = [24, 32, 48];
+    const presets: ('valley' | 'plains' | 'archipelago' | 'highlands')[] = [
+      'valley',
+      'plains',
+      'archipelago',
+      'highlands',
+    ];
+    for (const mapSize of sizes) {
+      for (const terrain of presets) {
+        const s = createInitialGameState({ mapSize, terrain, seed: 12345 });
+        assert.equal(s.mapSize, mapSize);
+        assert.equal(s.tiles.length, mapSize * mapSize);
+        assert.equal(s.buildings.length, 3, 'Should have 1 warehouse + 2 townhouses');
+        assert.equal(s.townies.length, 6, 'Should spawn 6 starter townies');
+      }
+    }
+  });
+});

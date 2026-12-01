@@ -12,85 +12,135 @@
 <body>
   <canvas id="game-canvas"></canvas>
 
-  <!-- Top Resource & Control Bar -->
-  <header id="top-bar">
-    <div class="res-strip">
-      <div class="res-pill" title="金幣"><span>💰</span><strong id="res-gold">0</strong></div>
-      <div class="res-pill" title="居民人數"><span>🧑</span><strong id="res-pop">0</strong></div>
-      <div class="res-pill" title="居民滿意度"><span>😊</span><strong id="res-happy">75%</strong></div>
-      <div class="res-sep"></div>
-      <div class="res-pill" title="原木"><span>🪵</span><strong id="res-log">0</strong></div>
-      <div class="res-pill" title="木板"><span>🪚</span><strong id="res-plank">0</strong></div>
-      <div class="res-pill" title="石材"><span>🪨</span><strong id="res-stone">0</strong></div>
-      <div class="res-pill" title="木炭"><span>⚫</span><strong id="res-charcoal">0</strong></div>
-      <div class="res-pill" title="鐵礦"><span>⛓️</span><strong id="res-iron_ore">0</strong></div>
-      <div class="res-pill" title="工具"><span>🔧</span><strong id="res-tools">0</strong></div>
-      <div class="res-pill" title="小麥"><span>🌾</span><strong id="res-wheat">0</strong></div>
-      <div class="res-pill" title="麵粉"><span>🥣</span><strong id="res-flour">0</strong></div>
-      <div class="res-pill" title="麵包"><span>🥖</span><strong id="res-bread">0</strong></div>
-      <div class="res-pill" title="鮮魚"><span>🐟</span><strong id="res-fish">0</strong></div>
-      <div class="res-pill" title="麥酒"><span>🍺</span><strong id="res-ale">0</strong></div>
-      <div class="res-pill" title="羊毛"><span>🧶</span><strong id="res-wool">0</strong></div>
-      <div class="res-pill" title="衣物"><span>🧥</span><strong id="res-cloth">0</strong></div>
-    </div>
+  <!-- Home / Title Screen -->
+  <section id="home-screen">
+    <div class="home-card">
+      <div class="home-emblem">🏰</div>
+      <h1 class="home-title">中世紀小鎮</h1>
+      <div class="home-subtitle">MEDIEVAL TOWN · 等角城鎮經營 <span id="home-version" class="ver-badge">v1.4.0</span></div>
 
-    <div class="ctrl-strip">
-      <div class="day-box">
-        <span id="hud-day">第 1 天</span>
-        <div class="day-bar-bg"><div id="hud-day-bar"></div></div>
+      <!-- Version Update Banner (shown when new version is available) -->
+      <div id="home-update-banner" class="update-banner hidden">
+        <span id="home-update-text">🆕 發現新版本！</span>
+        <button id="btn-home-apply-update" class="btn-small btn-primary">🔄 立即更新</button>
       </div>
-      <div class="speed-group">
-        <button id="btn-speed-0" class="icon-btn" title="暫停">⏸</button>
-        <button id="btn-speed-1" class="icon-btn active" title="1x 速度">1x</button>
-        <button id="btn-speed-2" class="icon-btn" title="2x 速度">2x</button>
-        <button id="btn-speed-3" class="icon-btn" title="3x 速度">3x</button>
+
+      <button id="btn-home-continue" class="home-primary-btn hidden">▶ 繼續上次城鎮</button>
+
+      <div class="home-setup-box">
+        <div class="setup-label">🗺️ 地圖大小</div>
+        <div class="setup-grid" id="setup-size-group">
+          <button class="setup-opt" data-size="24">小巧 24×24</button>
+          <button class="setup-opt active" data-size="32">標準 32×32</button>
+          <button class="setup-opt" data-size="48">廣闊 48×48</button>
+        </div>
+
+        <div class="setup-label" style="margin-top:8px">⛰️ 地形風貌</div>
+        <div class="setup-grid setup-grid-2" id="setup-terrain-group">
+          <button class="setup-opt active" data-terrain="valley">🌲 橡木河谷</button>
+          <button class="setup-opt" data-terrain="plains">🌾 翠綠平原</button>
+          <button class="setup-opt" data-terrain="archipelago">🏝️ 群島漁村</button>
+          <button class="setup-opt" data-terrain="highlands">⛰️ 礦山高地</button>
+        </div>
+
+        <button id="btn-home-new" class="home-start-btn">🏰 建立新王國</button>
       </div>
-      <button id="btn-tax" class="action-btn" title="稅率與民心">⚖️</button>
-      <button id="btn-save" class="action-btn" title="存檔管理">💾</button>
-      <button id="btn-settings" class="action-btn" title="系統設定與說明">⚙️</button>
+
+      <div class="home-footer-btns">
+        <button id="btn-home-load" class="home-sub-btn">💾 存檔</button>
+        <button id="btn-home-settings" class="home-sub-btn">⚙️ 設定</button>
+        <button id="btn-home-updates" class="home-sub-btn">📜 更新</button>
+        <button id="btn-home-guide" class="home-sub-btn">❓ 說明</button>
+      </div>
     </div>
-  </header>
+  </section>
 
-  <!-- Fixed Single-Line Dedicated Message Bar -->
-  <button id="msg-bar" type="button" class="msg-bar msg-info" title="點擊展開歷史城鎮日誌">
-    <span id="msg-bar-icon">📜</span>
-    <span id="msg-bar-text">歡迎來到中世紀小鎮！</span>
-    <span class="msg-bar-hint">日誌 ▾</span>
-  </button>
+  <!-- In-Game HUD Wrapper -->
+  <div id="hud-root" class="hidden">
+    <!-- Top Resource & Control Bar -->
+    <header id="top-bar">
+      <div class="res-strip">
+        <div class="res-pill" title="金幣"><span>💰</span><strong id="res-gold">0</strong></div>
+        <div class="res-pill" title="居民人數"><span>🧑</span><strong id="res-pop">0</strong></div>
+        <div class="res-pill" title="居民滿意度"><span>😊</span><strong id="res-happy">75%</strong></div>
+        <div class="res-sep"></div>
+        <div class="res-pill" title="原木"><span>🪵</span><strong id="res-log">0</strong></div>
+        <div class="res-pill" title="木板"><span>🪚</span><strong id="res-plank">0</strong></div>
+        <div class="res-pill" title="石材"><span>🪨</span><strong id="res-stone">0</strong></div>
+        <div class="res-pill" title="木炭"><span>⚫</span><strong id="res-charcoal">0</strong></div>
+        <div class="res-pill" title="鐵礦"><span>⛓️</span><strong id="res-iron_ore">0</strong></div>
+        <div class="res-pill" title="工具"><span>🔧</span><strong id="res-tools">0</strong></div>
+        <div class="res-pill" title="小麥"><span>🌾</span><strong id="res-wheat">0</strong></div>
+        <div class="res-pill" title="麵粉"><span>🥣</span><strong id="res-flour">0</strong></div>
+        <div class="res-pill" title="麵包"><span>🥖</span><strong id="res-bread">0</strong></div>
+        <div class="res-pill" title="鮮魚"><span>🐟</span><strong id="res-fish">0</strong></div>
+        <div class="res-pill" title="麥酒"><span>🍺</span><strong id="res-ale">0</strong></div>
+        <div class="res-pill" title="羊毛"><span>🧶</span><strong id="res-wool">0</strong></div>
+        <div class="res-pill" title="衣物"><span>🧥</span><strong id="res-cloth">0</strong></div>
+      </div>
 
-  <!-- Active Build / Demolish Mode Banner with 4-Way Nudge & Confirm -->
-  <div id="mode-banner" class="hidden">
-    <span id="mode-banner-text">建造模式</span>
-    <div id="nudge-group" class="nudge-group hidden" title="微調一格位置">
-      <button id="btn-nudge-ul" class="nudge-btn" title="往左上移一格">↖</button>
-      <button id="btn-nudge-ur" class="nudge-btn" title="往右上移一格">↗</button>
-      <button id="btn-nudge-dl" class="nudge-btn" title="往左下移一格">↙</button>
-      <button id="btn-nudge-dr" class="nudge-btn" title="往右下移一格">↘</button>
+      <div class="ctrl-strip">
+        <div class="day-box">
+          <span id="hud-day">第 1 天</span>
+          <div class="day-bar-bg"><div id="hud-day-bar"></div></div>
+        </div>
+        <div class="speed-group">
+          <button id="btn-speed-0" class="icon-btn" title="暫停">⏸</button>
+          <button id="btn-speed-1" class="icon-btn active" title="1x 速度">1x</button>
+          <button id="btn-speed-2" class="icon-btn" title="2x 速度">2x</button>
+          <button id="btn-speed-3" class="icon-btn" title="3x 速度">3x</button>
+        </div>
+        <button id="btn-tax" class="action-btn" title="稅率與民心">⚖️</button>
+        <button id="btn-save" class="action-btn" title="存檔管理">💾</button>
+        <button id="btn-settings" class="action-btn" title="系統設定與說明">⚙️</button>
+        <button id="btn-hud-update" class="action-btn update-pill hidden" title="有新版本可更新">🆕</button>
+      </div>
+    </header>
+
+    <!-- Fixed Single-Line Dedicated Message Bar -->
+    <button id="msg-bar" type="button" class="msg-bar msg-info" title="點擊展開歷史城鎮日誌">
+      <span id="msg-bar-icon">📜</span>
+      <span id="msg-bar-text">歡迎來到中世紀小鎮！</span>
+      <span class="msg-bar-hint">日誌 ▾</span>
+    </button>
+
+    <!-- Camera Quick Controls -->
+    <div id="cam-controls">
+      <button id="btn-zoom-in" class="cam-btn" title="放大">＋</button>
+      <button id="btn-zoom-out" class="cam-btn" title="縮小">－</button>
+      <button id="btn-center" class="cam-btn" title="回到小鎮中心">🎯</button>
     </div>
-    <button id="btn-confirm-mode" class="btn-small btn-primary hidden">✅ 確認</button>
-    <button id="btn-reset-mode" class="btn-small hidden">🔄 重設</button>
-    <button id="btn-cancel-mode" class="btn-small">取消</button>
+
+    <!-- Entity Inspector Card -->
+    <aside id="inspector-panel" class="hidden"></aside>
+
+    <!-- Categorized Bottom Build Dock + Thumb-Friendly Build Confirm Banner -->
+    <nav id="build-dock-wrap">
+      <div id="mode-banner" class="hidden">
+        <span id="mode-banner-text">建造模式</span>
+        <div id="nudge-group" class="nudge-group hidden" title="微調一格位置">
+          <button id="btn-nudge-ul" class="nudge-btn" title="往左上移一格">↖</button>
+          <button id="btn-nudge-ur" class="nudge-btn" title="往右上移一格">↗</button>
+          <button id="btn-nudge-dl" class="nudge-btn" title="往左下移一格">↙</button>
+          <button id="btn-nudge-dr" class="nudge-btn" title="往右下移一格">↘</button>
+        </div>
+        <button id="btn-confirm-mode" class="btn-small btn-primary hidden">✅ 確認</button>
+        <button id="btn-reset-mode" class="btn-small hidden">🔄 重設</button>
+        <button id="btn-cancel-mode" class="btn-small">取消</button>
+      </div>
+      <div id="build-cat-tabs"></div>
+      <div id="build-dock"></div>
+    </nav>
   </div>
-
-  <!-- Camera Quick Controls -->
-  <div id="cam-controls">
-    <button id="btn-zoom-in" class="cam-btn" title="放大">＋</button>
-    <button id="btn-zoom-out" class="cam-btn" title="縮小">－</button>
-    <button id="btn-center" class="cam-btn" title="回到小鎮中心">🎯</button>
-  </div>
-
-  <!-- Entity Inspector Card -->
-  <aside id="inspector-panel" class="hidden"></aside>
-
-  <!-- Categorized Bottom Build Dock -->
-  <nav id="build-dock-wrap">
-    <div id="build-cat-tabs"></div>
-    <div id="build-dock"></div>
-  </nav>
 
   <!-- Modal Backdrop (Tax / Save / Settings / Log) -->
   <div id="modal-backdrop" class="hidden">
     <div id="modal-content"></div>
+  </div>
+
+  <!-- Custom Styled Confirm / Input Dialog (Replaces native confirm/prompt) -->
+  <div id="dialog-backdrop" class="hidden">
+    <div id="dialog-box"></div>
   </div>
 
   <script type="module" src="/src/main.ts"></script>

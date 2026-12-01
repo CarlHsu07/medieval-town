@@ -1,8 +1,9 @@
 import './style.css';
-import { GameState, GridPoint, ToolMode } from './core/types';
+import { GameState, GridPoint, NewGameOptions, ToolMode } from './core/types';
 import { EventBus } from './core/EventBus';
 import { GameLoop } from './core/GameLoop';
 import { MessageLog } from './core/MessageLog';
+import { UpdateManager } from './core/UpdateManager';
 import { SoundSynth } from './audio/SoundSynth';
 import { createInitialGameState } from './simulation/GameState';
 import { BUILDINGS } from './simulation/ResourceDef';
@@ -27,12 +28,6 @@ import { HudController } from './ui/HudController';
 
 const POWER_SAVER_KEY = 'medieval_town_power_saver_v1';
 
-function registerServiceWorker(): void {
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
-  }
-}
-
 function bootstrap(): void {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
   const ctx = canvas.getContext('2d');
@@ -41,6 +36,7 @@ function bootstrap(): void {
   const bus = new EventBus();
   const messageLog = new MessageLog();
   const sound = new SoundSynth();
+  const updater = new UpdateManager();
 
   let state: GameState = createInitialGameState();
   let toolMode: ToolMode = { kind: 'inspect' };
@@ -49,6 +45,7 @@ function bootstrap(): void {
   let selectedTownieId: string | null = null;
   let lastAutoSaveDay = 1;
   let powerSaver = false;
+  let isPlaying = false;
 
   const preview: BuildPreviewState = {
     buildingAnchor: null,
@@ -74,6 +71,46 @@ function bootstrap(): void {
   const renderer = new IsoRenderer();
   renderer.setPowerSaver(powerSaver);
 
+  const defaultZoom = () => (window.innerWidth < 640 ? 0.85 : 1.05);
+
+  const centerOnTown = () => {
+    camera.setMapSize(state.mapSize);
+    camera.centerOnGrid(state.mapSize * 0.5 - 0.5, state.mapSize * 0.5 - 0.5, defaultZoom());
+  };
+
+  const computeAnchorFromWorld = (
+    worldX: number,
+    worldY: number,
+    width: number,
+    height: number
+  ): GridPoint => {
+    const f = worldToGridFloat(worldX, worldY);
+    const ax =
+      width === 1
+        ? Math.floor(f.x)
+        : Math.round(f.x - width * 0.5);
+    const ay =
+      height === 1
+        ? Math.floor(f.y)
+        : Math.round(f.y - height * 0.5);
+    return {
+      x: Math.max(0, Math.min(state.mapSize - width, ax)),
+      y: Math.max(0, Math.min(state.mapSize - height, ay)),
+    };
+  };
+
+  const spawnCenterPreviewForBuilding = (mode: ToolMode) => {
+    if (mode.kind !== 'build' || isRoadBuildingType(mode.buildingType)) return;
+    const def = BUILDINGS[mode.buildingType];
+    const centerWorld = camera.screenToWorld(camera.viewportW * 0.5, camera.viewportH * 0.45);
+    preview.buildingAnchor = computeAnchorFromWorld(
+      centerWorld.x,
+      centerWorld.y,
+      def.width,
+      def.height
+    );
+  };
+
   const resizeCanvas = () => {
     const maxDpr = powerSaver ? 1 : 2;
     const dpr = Math.min(maxDpr, window.devicePixelRatio || 1);
@@ -87,7 +124,7 @@ function bootstrap(): void {
   };
 
   resizeCanvas();
-  camera.centerOnGrid(15.5, 15.5, window.innerWidth < 640 ? 0.85 : 1.05);
+  centerOnTown();
   window.addEventListener('resize', resizeCanvas);
 
   bus.on('terrain:dirty', () => renderer.markTerrainDirty());
@@ -134,6 +171,7 @@ function bootstrap(): void {
 
   const loop = new GameLoop(
     (dt) => {
+      if (!isPlaying) return;
       state.tick += 1;
       tickEnvironmentRegrowth(state, dt);
       tickTownies(state, bus, dt);
@@ -190,7 +228,39 @@ function bootstrap(): void {
         hud.refreshDockActiveState();
       }
     },
+    shouldDragPreview: (worldX, worldY) => {
+      if (
+        !isPlaying ||
+        toolMode.kind !== 'build' ||
+        isRoadBuildingType(toolMode.buildingType) ||
+        !preview.buildingAnchor
+      ) {
+        return false;
+      }
+      const def = BUILDINGS[toolMode.buildingType];
+      const f = worldToGridFloat(worldX, worldY);
+      return (
+        f.x >= preview.buildingAnchor.x - 0.35 &&
+        f.x <= preview.buildingAnchor.x + def.width + 0.35 &&
+        f.y >= preview.buildingAnchor.y - 0.35 &&
+        f.y <= preview.buildingAnchor.y + def.height + 0.35
+      );
+    },
+    onDragPreview: (worldX, worldY) => {
+      if (toolMode.kind !== 'build' || isRoadBuildingType(toolMode.buildingType)) return;
+      const def = BUILDINGS[toolMode.buildingType];
+      const next = computeAnchorFromWorld(worldX, worldY, def.width, def.height);
+      if (
+        !preview.buildingAnchor ||
+        preview.buildingAnchor.x !== next.x ||
+        preview.buildingAnchor.y !== next.y
+      ) {
+        preview.buildingAnchor = next;
+        hud.refreshDockActiveState();
+      }
+    },
     onTapWorld: (worldX, worldY, tile) => {
+      if (!isPlaying) return;
       if (toolMode.kind === 'build') {
         if (isRoadBuildingType(toolMode.buildingType)) {
           if (!isInBounds(tile.x, tile.y, state.mapSize)) return;
@@ -215,18 +285,8 @@ function bootstrap(): void {
           return;
         }
 
-        // Center-aligned building placement: aligns footprint center directly with tapped point!
         const def = BUILDINGS[toolMode.buildingType];
-        const f = worldToGridFloat(worldX, worldY);
-        const ax = Math.max(
-          0,
-          Math.min(state.mapSize - def.width, Math.round(f.x - def.width * 0.5))
-        );
-        const ay = Math.max(
-          0,
-          Math.min(state.mapSize - def.height, Math.round(f.y - def.height * 0.5))
-        );
-        preview.buildingAnchor = { x: ax, y: ay };
+        preview.buildingAnchor = computeAnchorFromWorld(worldX, worldY, def.width, def.height);
         sound.playClick();
         hud.refreshDockActiveState();
         return;
@@ -251,11 +311,13 @@ function bootstrap(): void {
   });
 
   window.addEventListener('keydown', (e) => {
+    if (!isPlaying) return;
     if (e.key === 'Escape') {
       toolMode = { kind: 'inspect' };
       clearPreview();
       selectedBuildingId = null;
       selectedTownieId = null;
+      hud.closeDialog();
       hud.closeModal();
       hud.refreshDockActiveState();
       bus.emit('selection:changed', { buildingId: null, townieId: null });
@@ -269,7 +331,7 @@ function bootstrap(): void {
     }
   });
 
-  const hud = new HudController(bus, messageLog, sound, {
+  const hud = new HudController(bus, messageLog, sound, updater, {
     getState: () => state,
     setState: (next) => {
       state = next;
@@ -278,11 +340,12 @@ function bootstrap(): void {
       selectedTownieId = null;
       clearPreview();
       renderer.markTerrainDirty();
+      centerOnTown();
       bus.emit('selection:changed', { buildingId: null, townieId: null });
       bus.emit('hud:update');
     },
-    resetGame: () => {
-      state = createInitialGameState();
+    startNewGame: (options: NewGameOptions) => {
+      state = createInitialGameState(options);
       lastAutoSaveDay = 1;
       selectedBuildingId = null;
       selectedTownieId = null;
@@ -290,7 +353,7 @@ function bootstrap(): void {
       clearPreview();
       messageLog.clear();
       renderer.markTerrainDirty();
-      camera.centerOnGrid(15.5, 15.5, window.innerWidth < 640 ? 0.85 : 1.05);
+      centerOnTown();
       bus.emit('selection:changed', { buildingId: null, townieId: null });
       bus.emit('hud:update');
     },
@@ -298,6 +361,9 @@ function bootstrap(): void {
     setToolMode: (mode) => {
       toolMode = mode;
       clearPreview();
+      if (mode.kind === 'build') {
+        spawnCenterPreviewForBuilding(mode);
+      }
       if (mode.kind !== 'inspect') {
         selectedBuildingId = null;
         selectedTownieId = null;
@@ -318,9 +384,7 @@ function bootstrap(): void {
       renderer.setPowerSaver(enabled);
       resizeCanvas();
     },
-    onCenterCamera: () => {
-      camera.centerOnGrid(15.5, 15.5, window.innerWidth < 640 ? 0.85 : 1.05);
-    },
+    onCenterCamera: centerOnTown,
     onPanToGrid: (gx, gy) => {
       camera.centerOnGrid(gx, gy);
     },
@@ -420,7 +484,7 @@ function bootstrap(): void {
       const def = BUILDINGS[toolMode.buildingType];
       if (!preview.buildingAnchor) {
         return {
-          text: `${def.icon} 點地圖預覽「${def.name} ${def.width}×${def.height}」中心位置`,
+          text: `${def.icon} 點地圖預覽「${def.name}」位置`,
           canConfirm: false,
           showConfirm: false,
           confirmLabel: '✅ 確認建造',
@@ -456,10 +520,20 @@ function bootstrap(): void {
         y: Math.max(0, Math.min(state.mapSize - def.height, preview.buildingAnchor.y + dy)),
       };
     },
+    onEnterGame: () => {
+      isPlaying = true;
+    },
+    onExitToHome: () => {
+      isPlaying = false;
+      toolMode = { kind: 'inspect' };
+      clearPreview();
+      selectedBuildingId = null;
+      selectedTownieId = null;
+    },
   });
 
-  hud.pushLog('info', '歡迎來到中世紀小鎮！15 種建築已開放，點選分類與地圖即可預覽建造');
-  registerServiceWorker();
+  updater.initServiceWorker();
+  updater.checkForUpdates();
   loop.start();
 }
 

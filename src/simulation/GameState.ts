@@ -92,16 +92,26 @@ function placeInitialBuilding(
   return b;
 }
 
-export function createInitialGameState(): GameState {
+export function createInitialGameState(options?: {
+  mapSize?: 24 | 32 | 48;
+  terrain?: 'valley' | 'plains' | 'archipelago' | 'highlands';
+  seed?: number;
+}): GameState {
+  const mapSize = options?.mapSize ?? MAP_SIZE;
+  const terrain = options?.terrain ?? 'valley';
+  const seed = options?.seed ?? 202605;
+  const cx = Math.floor(mapSize / 2) - 2;
+  const cy = Math.floor(mapSize / 2) - 2;
+
   const state: GameState = {
     schemaVersion: CURRENT_SCHEMA_VERSION,
-    townName: '橡木谷小鎮',
+    townName: '中世紀小鎮',
     tick: 0,
     day: 1,
     dayProgress: 0,
     nextEntityId: 1,
-    mapSize: MAP_SIZE,
-    tiles: generateValleyTiles(MAP_SIZE, 202605),
+    mapSize,
+    tiles: generateValleyTiles(mapSize, seed, terrain),
     resources: {
       gold: 180,
       log: 16,
@@ -132,17 +142,17 @@ export function createInitialGameState(): GameState {
     },
   };
 
-  // Place starter Warehouse in center of the valley
-  placeInitialBuilding(state, 'warehouse', 14, 14);
+  // Place starter Warehouse in center of the map
+  placeInitialBuilding(state, 'warehouse', cx, cy);
 
   // Place 2 starter Townhouses along a central dirt road
-  const house1 = placeInitialBuilding(state, 'townhouse', 17, 14);
-  const house2 = placeInitialBuilding(state, 'townhouse', 14, 17);
+  const house1 = placeInitialBuilding(state, 'townhouse', cx + 3, cy);
+  const house2 = placeInitialBuilding(state, 'townhouse', cx, cy + 3);
 
   // Starter dirt road plaza connecting warehouse & houses
   const starterRoads: [number, number][] = [
-    [13, 14], [13, 15], [13, 16], [14, 16], [15, 16],
-    [16, 16], [16, 15], [16, 14], [16, 13], [17, 16], [18, 16],
+    [cx - 1, cy], [cx - 1, cy + 1], [cx - 1, cy + 2], [cx, cy + 2], [cx + 1, cy + 2],
+    [cx + 2, cy + 2], [cx + 2, cy + 1], [cx + 2, cy], [cx + 2, cy - 1], [cx + 3, cy + 2], [cx + 4, cy + 2],
   ];
   for (const [rx, ry] of starterRoads) {
     const t = getTile(state, rx, ry);
@@ -154,7 +164,6 @@ export function createInitialGameState(): GameState {
     }
   }
 
-  // Spawn 3 townies per starter house (6 total)
   for (const house of [house1, house2]) {
     for (let i = 0; i < BUILDINGS.townhouse.housingCapacity; i++) {
       state.townies.push(spawnTownie(state, house));

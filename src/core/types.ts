@@ -6,6 +6,14 @@ export const LOGIC_DT = 1 / LOGIC_HZ;
 export const DAY_DURATION_SEC = 30; // 1 game day = 30 seconds at 1x speed
 
 export type TerrainType = 'grass' | 'water' | 'forest' | 'stone';
+export type TerrainPreset = 'valley' | 'plains' | 'archipelago' | 'highlands';
+export type MapSizePreset = 24 | 32 | 48;
+
+export interface NewGameOptions {
+  mapSize: MapSizePreset;
+  terrain: TerrainPreset;
+  seed?: number;
+}
 
 export type ResourceType =
   | 'log'

@@ -37,7 +37,11 @@ function mulberry32(seed: number): () => number {
  * - Organic forest clusters around the perimeter (for Woodcutters)
  * - A flat meadow clearing in the center for the starter village
  */
-export function generateValleyTiles(size = MAP_SIZE, seed = 202605): TileData[] {
+export function generateValleyTiles(
+  size = MAP_SIZE,
+  seed = 202605,
+  preset: 'valley' | 'plains' | 'archipelago' | 'highlands' = 'valley'
+): TileData[] {
   const rand = mulberry32(seed);
   const tiles: TileData[] = [];
   const center = size / 2;
@@ -48,29 +52,56 @@ export function generateValleyTiles(size = MAP_SIZE, seed = 202605): TileData[] 
       const dy = y - center;
       const distCenter = Math.hypot(dx, dy);
 
-      const riverCenter = 2.8 + Math.sin(y * 0.25) * 1.4;
-      const isRiver = x < riverCenter || (x === Math.floor(riverCenter) && rand() < 0.35);
-
-      const pondDist = Math.hypot(x - (size - 4.5), y - (size - 5));
-      const isPond = pondDist < 2.8 + Math.sin(x * 0.7 + y * 0.5) * 0.45;
-
-      // Two natural stone rock outcrops (northeast & southwest)
-      const stoneNE = Math.hypot(x - 24.5, y - 6.5) < 2.3 + (rand() - 0.5) * 0.8;
-      const stoneSW = Math.hypot(x - 8.5, y - 24.5) < 2.3 + (rand() - 0.5) * 0.8;
-
       let terrain: TileData['terrain'] = 'grass';
-      if (isRiver || isPond) {
-        terrain = 'water';
-      } else if (stoneNE || stoneSW) {
-        terrain = 'stone';
-      } else if (distCenter > 5.8) {
-        const clusterWave =
-          Math.sin(x * 0.45 + 0.5) * Math.cos(y * 0.45 - 0.3) +
-          Math.sin((x + y) * 0.3) * 0.4;
-        if (clusterWave > 0.22 && rand() < 0.72) {
-          terrain = 'forest';
-        } else if (distCenter > 9.5 && rand() < 0.28) {
-          terrain = 'forest';
+
+      if (preset === 'plains') {
+        // Lush open meadow with a gentle corner creek, light forest rim, and 2 modest rock veins
+        const creek = x + y < 4.2 + Math.sin(y * 0.4) * 1.1;
+        const s1 = Math.hypot(x - size * 0.78, y - size * 0.22) < 1.8;
+        const s2 = Math.hypot(x - size * 0.22, y - size * 0.78) < 1.8;
+        if (creek) terrain = 'water';
+        else if (s1 || s2) terrain = 'stone';
+        else if (distCenter > size * 0.34 && rand() < 0.32) terrain = 'forest';
+      } else if (preset === 'archipelago') {
+        // Island channels & coastal coves (great for Fisherman huts & bridges of land)
+        const channel1 = Math.abs(x - size * 0.25 + Math.sin(y * 0.28) * 1.8) < 1.6;
+        const channel2 = Math.abs(y - size * 0.78 + Math.cos(x * 0.28) * 1.8) < 1.6;
+        const edgeWater = x < 1.6 || y < 1.6 || x > size - 2.6 || y > size - 2.6;
+        const s1 = Math.hypot(x - size * 0.72, y - size * 0.25) < 1.8;
+        if ((channel1 || channel2 || edgeWater) && distCenter > 4.6) terrain = 'water';
+        else if (s1) terrain = 'stone';
+        else if (distCenter > 5.0 && rand() < 0.28) terrain = 'forest';
+      } else if (preset === 'highlands') {
+        // Rich stone outcrops & dense timber forests, mountain stream on edge
+        const stream = x < 2.2 + Math.sin(y * 0.3) * 1.0;
+        const s1 = Math.hypot(x - size * 0.75, y - size * 0.22) < 2.6;
+        const s2 = Math.hypot(x - size * 0.24, y - size * 0.74) < 2.6;
+        const s3 = Math.hypot(x - size * 0.76, y - size * 0.76) < 2.1;
+        if (stream) terrain = 'water';
+        else if (s1 || s2 || s3) terrain = 'stone';
+        else if (distCenter > 5.0 && rand() < 0.45) terrain = 'forest';
+      } else {
+        // Classic 'valley'
+        const riverCenter = 2.6 + Math.sin(y * 0.25) * 1.3;
+        const isRiver = x < riverCenter || (x === Math.floor(riverCenter) && rand() < 0.35);
+        const pondDist = Math.hypot(x - (size - 4.5), y - (size - 5));
+        const isPond = pondDist < 2.6 + Math.sin(x * 0.7 + y * 0.5) * 0.45;
+        const stoneNE = Math.hypot(x - size * 0.76, y - size * 0.2) < 2.2 + (rand() - 0.5) * 0.7;
+        const stoneSW = Math.hypot(x - size * 0.26, y - size * 0.76) < 2.2 + (rand() - 0.5) * 0.7;
+
+        if (isRiver || isPond) {
+          terrain = 'water';
+        } else if (stoneNE || stoneSW) {
+          terrain = 'stone';
+        } else if (distCenter > 5.4) {
+          const clusterWave =
+            Math.sin(x * 0.45 + 0.5) * Math.cos(y * 0.45 - 0.3) +
+            Math.sin((x + y) * 0.3) * 0.4;
+          if (clusterWave > 0.22 && rand() < 0.72) {
+            terrain = 'forest';
+          } else if (distCenter > 8.5 && rand() < 0.28) {
+            terrain = 'forest';
+          }
         }
       }
 

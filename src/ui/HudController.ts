@@ -2,12 +2,17 @@ import {
   BuildingCategory,
   BuildingType,
   GameState,
+  MapSizePreset,
+  NewGameOptions,
   TAX_LEVELS,
   TaxLevelId,
+  TerrainPreset,
   ToolMode,
 } from '../core/types';
 import { EventBus } from '../core/EventBus';
 import { LogCategory, MessageLog } from '../core/MessageLog';
+import { UpdateCheckResult, UpdateManager } from '../core/UpdateManager';
+import { APP_RELEASE_HIGHLIGHTS, APP_VERSION } from '../core/version';
 import { SoundSynth } from '../audio/SoundSynth';
 import {
   BUILD_CATEGORIES,
@@ -34,7 +39,7 @@ import {
 export interface HudCallbacks {
   getState: () => GameState;
   setState: (next: GameState) => void;
-  resetGame: () => void;
+  startNewGame: (options: NewGameOptions) => void;
   getToolMode: () => ToolMode;
   setToolMode: (mode: ToolMode) => void;
   getSpeed: () => number;
@@ -58,6 +63,8 @@ export interface HudCallbacks {
   onConfirmBuild: () => void;
   onResetBuildPreview: () => void;
   onNudgeBuildPreview: (dx: number, dy: number) => void;
+  onEnterGame: () => void;
+  onExitToHome: () => void;
 }
 
 export class HudController {
@@ -65,17 +72,23 @@ export class HudController {
   private logFilter: LogCategory | 'all' = 'all';
   private settingsTab: 'general' | 'guide' | 'changelog' = 'general';
   private volumeSliderLocked = true;
+  private selectedMapSize: MapSizePreset = 32;
+  private selectedTerrain: TerrainPreset = 'valley';
+  private isOnHome = true;
 
   constructor(
     private bus: EventBus,
     private messageLog: MessageLog,
     private sound: SoundSynth,
+    private updater: UpdateManager,
     private cb: HudCallbacks
   ) {
     this.buildCategoryTabs();
     this.buildDockForCategory();
     this.bindControls();
+    this.bindHomeControls();
 
+    this.updater.onUpdateStatus((info) => this.applyUpdateUI(info));
     this.bus.on('hud:update', () => this.refresh());
     this.bus.on('selection:changed', () => this.refreshInspector());
     this.bus.on('log:message', ({ message, category, gx, gy }) => {
@@ -97,11 +110,141 @@ export class HudController {
       this.sound.playAlert();
     });
 
+    this.el('home-version').textContent = `v${APP_VERSION}`;
+    this.refreshHomeContinueButton();
     this.refresh();
   }
 
   private el<T extends HTMLElement = HTMLElement>(id: string): T {
     return document.getElementById(id) as T;
+  }
+
+  showHome(): void {
+    this.isOnHome = true;
+    this.el('home-screen').classList.remove('hidden');
+    this.el('hud-root').classList.add('hidden');
+    this.refreshHomeContinueButton();
+    this.cb.onExitToHome();
+  }
+
+  enterGame(): void {
+    this.isOnHome = false;
+    this.el('home-screen').classList.add('hidden');
+    this.el('hud-root').classList.remove('hidden');
+    this.cb.onEnterGame();
+    this.refresh();
+  }
+
+  private refreshHomeContinueButton(): void {
+    const metas = listAllSlotMeta();
+    const hasAuto = Boolean(metas[AUTOSAVE_SLOT]);
+    const hasAnyManual = MANUAL_SLOTS.some((id) => Boolean(metas[id]));
+    const btn = this.el('btn-home-continue');
+    if (hasAuto || hasAnyManual) {
+      const latest = metas[AUTOSAVE_SLOT] ?? MANUAL_SLOTS.map((id) => metas[id]).find(Boolean)!;
+      btn.textContent = `▶ 繼續上次城鎮（第 ${latest.day} 天 · 人口 ${latest.population}）`;
+      btn.classList.remove('hidden');
+    } else {
+      btn.classList.add('hidden');
+    }
+  }
+
+  private applyUpdateUI(info: UpdateCheckResult): void {
+    const homeBanner = this.el('home-update-banner');
+    const homeText = this.el('home-update-text');
+    const hudBtn = this.el('btn-hud-update');
+
+    if (info.hasUpdate) {
+      homeBanner.classList.remove('hidden');
+      homeText.textContent =
+        info.latestVersion !== info.currentVersion
+          ? `🆕 發現新版本 v${info.latestVersion}！`
+          : '🆕 新版本已下載完成！';
+      hudBtn.classList.remove('hidden');
+    } else {
+      homeBanner.classList.add('hidden');
+      hudBtn.classList.add('hidden');
+    }
+  }
+
+  private bindHomeControls(): void {
+    this.el('setup-size-group').querySelectorAll<HTMLButtonElement>('.setup-opt').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.sound.playClick();
+        this.selectedMapSize = Number(btn.dataset.size) as MapSizePreset;
+        this.el('setup-size-group')
+          .querySelectorAll('.setup-opt')
+          .forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
+
+    this.el('setup-terrain-group')
+      .querySelectorAll<HTMLButtonElement>('.setup-opt')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.sound.playClick();
+          this.selectedTerrain = btn.dataset.terrain as TerrainPreset;
+          this.el('setup-terrain-group')
+            .querySelectorAll('.setup-opt')
+            .forEach((b) => b.classList.toggle('active', b === btn));
+        });
+      });
+
+    this.el('btn-home-continue').addEventListener('click', () => {
+      this.sound.playClick();
+      const loaded =
+        loadFromSlot(AUTOSAVE_SLOT) ??
+        MANUAL_SLOTS.map((id) => loadFromSlot(id)).find((s) => s !== null) ??
+        null;
+      if (loaded) {
+        this.cb.setState(loaded);
+        this.enterGame();
+        this.pushLog('info', `歡迎回來！已載入第 ${loaded.day} 天的城鎮進度`);
+      }
+    });
+
+    this.el('btn-home-new').addEventListener('click', () => {
+      this.sound.playClick();
+      this.cb.startNewGame({
+        mapSize: this.selectedMapSize,
+        terrain: this.selectedTerrain,
+        seed: Date.now() & 0x7fffffff,
+      });
+      this.enterGame();
+      this.pushLog('info', '新王國已建立！點選下方建築開始規劃你的小鎮');
+    });
+
+    this.el('btn-home-load').addEventListener('click', () => {
+      this.sound.playClick();
+      this.openModal('save');
+    });
+
+    this.el('btn-home-settings').addEventListener('click', () => {
+      this.sound.playClick();
+      this.settingsTab = 'general';
+      this.openModal('settings');
+    });
+
+    this.el('btn-home-updates').addEventListener('click', () => {
+      this.sound.playClick();
+      this.settingsTab = 'changelog';
+      this.openModal('settings');
+      this.updater.checkForUpdates().then(() => {
+        if (this.settingsTab === 'changelog' && !this.el('modal-backdrop').classList.contains('hidden')) {
+          this.renderSettingsModal();
+        }
+      });
+    });
+
+    this.el('btn-home-guide').addEventListener('click', () => {
+      this.sound.playClick();
+      this.settingsTab = 'guide';
+      this.openModal('settings');
+    });
+
+    this.el('btn-home-apply-update').addEventListener('click', () => {
+      this.updater.applyUpdate();
+    });
   }
 
   pushLog(
@@ -170,14 +313,13 @@ export class HudController {
           this.cb.setToolMode({ kind: 'inspect' });
         } else {
           this.cb.setToolMode({ kind: 'build', buildingType: type });
-          this.pushLog('info', `建造模式：${def.name}（${def.shortDesc}）`);
+          this.pushLog('info', `建造模式：${def.name}（可直接拖曳預覽框或點地圖調整位置）`);
         }
         this.refreshDockActiveState();
       });
       dock.appendChild(btn);
     }
 
-    // Persistent demolish tool button at end of every category
     const demoBtn = document.createElement('button');
     demoBtn.className = 'build-btn build-btn-danger';
     demoBtn.dataset.tool = 'demolish';
@@ -222,6 +364,11 @@ export class HudController {
       this.settingsTab = 'general';
       this.openModal('settings');
     });
+    this.el('btn-hud-update').addEventListener('click', () => {
+      this.sound.playClick();
+      this.settingsTab = 'changelog';
+      this.openModal('settings');
+    });
     this.el('msg-bar').addEventListener('click', () => {
       this.sound.playClick();
       this.openModal('log');
@@ -231,7 +378,6 @@ export class HudController {
     this.el('btn-zoom-in').addEventListener('click', () => this.cb.onZoomStep(1.2));
     this.el('btn-zoom-out').addEventListener('click', () => this.cb.onZoomStep(1 / 1.2));
 
-    // 4-way isometric 1-tile nudge controls
     this.el('btn-nudge-ul').addEventListener('click', () => {
       this.sound.playClick();
       this.cb.onNudgeBuildPreview(-1, 0);
@@ -269,6 +415,11 @@ export class HudController {
     this.el('modal-backdrop').addEventListener('click', (e) => {
       if (e.target === this.el('modal-backdrop')) {
         this.closeModal();
+      }
+    });
+    this.el('dialog-backdrop').addEventListener('click', (e) => {
+      if (e.target === this.el('dialog-backdrop')) {
+        this.closeDialog();
       }
     });
   }
@@ -411,16 +562,22 @@ export class HudController {
         <div class="insp-desc">${def.shortDesc}</div>
         ${detailsHtml}
         <div class="insp-actions">
-          <button class="btn-small btn-danger" id="insp-demolish-btn">🔨 拆除建築</button>
+          <button class="btn-small btn-danger" id="insp-demolish-btn">🔨 拆除這座建築</button>
         </div>
       `;
 
       this.el('insp-close-btn').addEventListener('click', () => this.cb.clearSelection());
       this.el('insp-demolish-btn').addEventListener('click', () => {
-        if (window.confirm(`確定要拆除「${def.name}」嗎？（退還 50% 建材）`)) {
-          this.cb.onDemolishBuilding(b.x, b.y);
-          this.cb.clearSelection();
-        }
+        this.openConfirmDialog({
+          title: `🔨 拆除「${def.name}」`,
+          body: `確定要拆除這座 ${def.icon} ${def.name} 嗎？拆除後將退還 50% 建造成本，駐點居民會自動轉為搬運工。`,
+          confirmLabel: '確認拆除',
+          danger: true,
+          onConfirm: () => {
+            this.cb.onDemolishBuilding(b.x, b.y);
+            this.cb.clearSelection();
+          },
+        });
       });
       return;
     }
@@ -454,6 +611,64 @@ export class HudController {
     }
 
     panel.classList.add('hidden');
+  }
+
+  openConfirmDialog(opts: {
+    title: string;
+    body: string;
+    confirmLabel: string;
+    danger?: boolean;
+    onConfirm: () => void;
+  }): void {
+    const backdrop = this.el('dialog-backdrop');
+    const box = this.el('dialog-box');
+    backdrop.classList.remove('hidden');
+    box.innerHTML = `
+      <h4 class="dialog-title">${opts.title}</h4>
+      <div class="dialog-body">${opts.body}</div>
+      <div class="dialog-actions">
+        <button id="dlg-cancel" class="btn-small">取消</button>
+        <button id="dlg-ok" class="btn-small ${opts.danger ? 'btn-danger' : 'btn-primary'}">${opts.confirmLabel}</button>
+      </div>
+    `;
+    this.el('dlg-cancel').addEventListener('click', () => this.closeDialog());
+    this.el('dlg-ok').addEventListener('click', () => {
+      this.closeDialog();
+      opts.onConfirm();
+    });
+  }
+
+  openInputDialog(opts: {
+    title: string;
+    body: string;
+    initialValue?: string;
+    confirmLabel: string;
+    onConfirm: (val: string) => void;
+  }): void {
+    const backdrop = this.el('dialog-backdrop');
+    const box = this.el('dialog-box');
+    backdrop.classList.remove('hidden');
+    box.innerHTML = `
+      <h4 class="dialog-title">${opts.title}</h4>
+      <div class="dialog-body">${opts.body}</div>
+      <input id="dlg-input" class="dialog-input" type="text" />
+      <div class="dialog-actions">
+        <button id="dlg-cancel" class="btn-small">關閉</button>
+        <button id="dlg-ok" class="btn-small btn-primary">${opts.confirmLabel}</button>
+      </div>
+    `;
+    const input = this.el<HTMLInputElement>('dlg-input');
+    input.value = opts.initialValue ?? '';
+    this.el('dlg-cancel').addEventListener('click', () => this.closeDialog());
+    this.el('dlg-ok').addEventListener('click', () => {
+      const val = input.value;
+      this.closeDialog();
+      opts.onConfirm(val);
+    });
+  }
+
+  closeDialog(): void {
+    this.el('dialog-backdrop').classList.add('hidden');
   }
 
   private openModal(kind: 'tax' | 'save' | 'settings' | 'log'): void {
@@ -494,7 +709,7 @@ export class HudController {
       </div>
       <div class="modal-stats">
         <div>目前滿意度：<strong>${h}%</strong>（目標 ${state.economy.targetHappiness}%）</div>
-        <div>公共設施加成（水井/市集/酒館/教堂）：<strong>+${state.economy.civicBonus}</strong></div>
+        <div>公共設施加成：<strong>+${state.economy.civicBonus}</strong></div>
         <div>居民士氣：<strong>${bonusText}</strong></div>
         <div>昨日總稅收與商業入帳：<strong>+${state.economy.lastDayTaxIncome} 💰</strong></div>
       </div>
@@ -515,6 +730,7 @@ export class HudController {
   private renderSaveModal(): void {
     const content = this.el('modal-content');
     const metas = listAllSlotMeta();
+    const canSaveCurrent = !this.isOnHome;
 
     const renderRow = (slotId: string, defaultLabel: string, allowOverwrite: boolean) => {
       const m = metas[slotId];
@@ -528,7 +744,7 @@ export class HudController {
             <div class="save-slot-sub">${info}</div>
           </div>
           <div class="save-slot-btns">
-            ${allowOverwrite ? `<button class="btn-small" data-save-slot="${slotId}" data-label="${defaultLabel}">存檔</button>` : ''}
+            ${allowOverwrite && canSaveCurrent ? `<button class="btn-small" data-save-slot="${slotId}" data-label="${defaultLabel}">存檔</button>` : ''}
             ${m ? `<button class="btn-small btn-primary" data-load-slot="${slotId}">讀檔</button>` : ''}
             ${m && allowOverwrite ? `<button class="btn-small btn-danger" data-del-slot="${slotId}">刪除</button>` : ''}
           </div>
@@ -548,7 +764,7 @@ export class HudController {
       </div>
       <div class="save-list">${rowsHtml}</div>
       <div class="save-extra">
-        <button class="btn-small" id="btn-export-json">匯出存檔碼</button>
+        ${canSaveCurrent ? '<button class="btn-small" id="btn-export-json">匯出存檔碼</button>' : ''}
         <button class="btn-small" id="btn-import-json">匯入存檔碼</button>
       </div>
     `;
@@ -560,6 +776,7 @@ export class HudController {
         const ok = saveToSlot(btn.dataset.saveSlot!, btn.dataset.label!, this.cb.getState());
         this.pushLog(ok ? 'info' : 'alert', ok ? `已儲存至「${btn.dataset.label}」` : '存檔失敗');
         this.renderSaveModal();
+        this.refreshHomeContinueButton();
       });
     });
 
@@ -568,6 +785,7 @@ export class HudController {
         const loaded = loadFromSlot(btn.dataset.loadSlot!);
         if (loaded) {
           this.cb.setState(loaded);
+          if (this.isOnHome) this.enterGame();
           this.pushLog('info', '讀檔成功！城鎮已恢復運作');
           this.closeModal();
         } else {
@@ -578,32 +796,57 @@ export class HudController {
 
     content.querySelectorAll<HTMLButtonElement>('[data-del-slot]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        if (window.confirm('確定要刪除此存檔欄位嗎？')) {
-          deleteSlot(btn.dataset.delSlot!);
-          this.renderSaveModal();
-        }
+        const slotId = btn.dataset.delSlot!;
+        this.openConfirmDialog({
+          title: '🗑️ 刪除存檔',
+          body: '確定要永久刪除此存檔欄位嗎？此動作無法復原。',
+          confirmLabel: '確認刪除',
+          danger: true,
+          onConfirm: () => {
+            deleteSlot(slotId);
+            this.renderSaveModal();
+            this.refreshHomeContinueButton();
+          },
+        });
       });
     });
 
-    this.el('btn-export-json').addEventListener('click', () => {
+    this.el('btn-export-json')?.addEventListener('click', () => {
       const code = exportStateJson(this.cb.getState());
       navigator.clipboard?.writeText(code).then(
-        () => this.pushLog('info', '已複製存檔碼至剪貼簿'),
-        () => window.prompt('請複製以下存檔碼：', code)
+        () => {
+          this.pushLog('info', '已複製存檔碼至剪貼簿');
+        },
+        () => {
+          this.openInputDialog({
+            title: '📤 匯出存檔碼',
+            body: '請全選並複製下方存檔碼：',
+            initialValue: code,
+            confirmLabel: '完成',
+            onConfirm: () => {},
+          });
+        }
       );
     });
 
     this.el('btn-import-json').addEventListener('click', () => {
-      const code = window.prompt('請貼上存檔碼：');
-      if (!code) return;
-      const loaded = importStateJson(code);
-      if (loaded) {
-        this.cb.setState(loaded);
-        this.pushLog('info', '匯入存檔成功！');
-        this.closeModal();
-      } else {
-        this.pushLog('alert', '無效的存檔碼格式');
-      }
+      this.openInputDialog({
+        title: '📥 匯入存檔碼',
+        body: '請貼上之前匯出的 JSON 存檔碼：',
+        confirmLabel: '載入存檔',
+        onConfirm: (code) => {
+          if (!code.trim()) return;
+          const loaded = importStateJson(code.trim());
+          if (loaded) {
+            this.cb.setState(loaded);
+            if (this.isOnHome) this.enterGame();
+            this.pushLog('info', '匯入存檔成功！');
+            this.closeModal();
+          } else {
+            this.pushLog('alert', '無效的存檔碼格式');
+          }
+        },
+      });
     });
   }
 
@@ -674,6 +917,7 @@ export class HudController {
     const content = this.el('modal-content');
     const audio = this.sound.getSettings();
     const powerSaver = this.cb.isPowerSaver();
+    const upd = this.updater.getLatestInfo();
 
     let bodyHtml = '';
 
@@ -705,13 +949,19 @@ export class HudController {
             </button>
           </div>
 
+          ${
+            !this.isOnHome
+              ? `
           <div class="setting-row">
             <div>
-              <div class="setting-title">🔄 重新開局</div>
-              <div class="setting-sub">重置目前小鎮並回到第 1 天（不影響已儲存的欄位）</div>
+              <div class="setting-title">🏠 返回遊戲首頁</div>
+              <div class="setting-sub">自動保存目前進度並回到首頁切換地圖或開新局</div>
             </div>
-            <button id="btn-reset-town" class="btn-small btn-danger">重開</button>
+            <button id="btn-back-home" class="btn-small">回首頁</button>
           </div>
+          `
+              : ''
+          }
         </div>
       `;
     } else if (this.settingsTab === 'guide') {
@@ -726,27 +976,39 @@ export class HudController {
             「小麥農場」→「風車磨坊 / 麵包坊 / 釀酒廠（麥酒給酒館）」；水邊「漁夫小屋」捕鮮魚；「牧羊場」→「織布坊」產衣物供「市集」貿易生財！
           </div>
           <div class="guide-card">
-            <strong>🏰 公共設施與市政</strong><br/>
-            「水井、草藥鋪（減緩飢餓）、酒館、教堂」提升民心；「市政廳」讓民宅稅收 +25%；「石板路」移速 +90%！
-          </div>
-          <div class="guide-card">
-            <strong>👆 精準建造與鋪路</strong><br/>
-            點擊地圖後建築中心對齊落點，可用「↖ ↗ ↙ ↘」微調一格，確認再按「✅ 確認建造」。
+            <strong>👆 順手建造與鋪路</strong><br/>
+            點選建築後預覽會出現在畫面中央，可直接**按住預覽框拖曳移動**，或點地圖與「↖ ↗ ↙ ↘」微調，滿意再按「✅ 確認建造」！
           </div>
         </div>
       `;
     } else {
+      const updCard = upd.hasUpdate
+        ? `
+          <div class="update-banner">
+            <span>🆕 發現新版本 v${upd.latestVersion}（目前 v${upd.currentVersion}）</span>
+            <button id="btn-modal-apply-update" class="btn-small btn-primary">🔄 立即更新</button>
+          </div>
+        `
+        : `
+          <div class="setting-row" style="margin-bottom:8px">
+            <div>
+              <div class="setting-title">目前版本：v${APP_VERSION}</div>
+              <div class="setting-sub" id="upd-check-status">點擊右側檢查是否有最新版本</div>
+            </div>
+            <button id="btn-modal-check-update" class="btn-small">🔍 檢查更新</button>
+          </div>
+        `;
+
       bodyHtml = `
+        ${updCard}
         <div class="guide-box">
           <div class="guide-card">
-            <strong>v1.3 完整中世紀產業鏈登場</strong><br/>
-            • 新增 8 種建設：牧羊場、織布坊、鐵礦場、木炭窯、鍛造坊、釀酒廠、草藥鋪與市政廳（全鎮共 23 種建設、13 種物資）！<br/>
-            • 鍛造坊支援雙原料合成「工具」，全鎮工坊效率提升 15%。<br/>
-            • 市集會自動販售衣物賺取額外金幣，酒館優先供應麥酒，市政廳提升 25% 民宅稅收。
+            <strong>v1.4 首頁、地圖選擇與順手建造</strong><br/>
+            ${APP_RELEASE_HIGHLIGHTS.map((line) => `• ${line}`).join('<br/>')}
           </div>
           <div class="guide-card">
-            <strong>v1.2 建築大擴充與精準建造</strong><br/>
-            • 新增石板路、採石場、漁夫小屋、風車磨坊、水井、酒館、市集與教堂，並升級微像素畫風與中心對齊微調。
+            <strong>v1.3 完整中世紀產業鏈登場</strong><br/>
+            • 新增牧羊場、織布坊、鐵礦場、木炭窯、鍛造坊、釀酒廠、草藥鋪與市政廳（共 23 種建設、13 種物資）。
           </div>
         </div>
       `;
@@ -760,7 +1022,7 @@ export class HudController {
       <div class="modal-tabs">
         <button class="tab-btn ${this.settingsTab === 'general' ? 'active' : ''}" data-stab="general">設定</button>
         <button class="tab-btn ${this.settingsTab === 'guide' ? 'active' : ''}" data-stab="guide">❓ 說明書</button>
-        <button class="tab-btn ${this.settingsTab === 'changelog' ? 'active' : ''}" data-stab="changelog">📜 更新紀錄</button>
+        <button class="tab-btn ${this.settingsTab === 'changelog' ? 'active' : ''}" data-stab="changelog">📜 更新</button>
       </div>
       ${bodyHtml}
     `;
@@ -797,11 +1059,23 @@ export class HudController {
         this.renderSettingsModal();
       });
 
-      this.el('btn-reset-town').addEventListener('click', () => {
-        if (window.confirm('確定要重新開局嗎？目前未儲存的進度將會遺失。')) {
-          this.cb.resetGame();
-          this.pushLog('info', '已重新建立中世紀小鎮');
-          this.closeModal();
+      this.el('btn-back-home')?.addEventListener('click', () => {
+        saveToSlot(AUTOSAVE_SLOT, '自動存檔', this.cb.getState());
+        this.closeModal();
+        this.showHome();
+      });
+    } else if (this.settingsTab === 'changelog') {
+      this.el('btn-modal-apply-update')?.addEventListener('click', () => {
+        this.updater.applyUpdate();
+      });
+      this.el('btn-modal-check-update')?.addEventListener('click', async () => {
+        const statusEl = this.el('upd-check-status');
+        if (statusEl) statusEl.textContent = '正在檢查伺服器版本...';
+        const res = await this.updater.checkForUpdates();
+        if (res.hasUpdate) {
+          this.renderSettingsModal();
+        } else if (statusEl) {
+          statusEl.textContent = `已是最新版本 (v${res.currentVersion})`;
         }
       });
     }
