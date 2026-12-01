@@ -33,6 +33,7 @@ body {
   width: 100vw;
   height: 100vh;
   touch-action: none;
+  image-rendering: pixelated;
   cursor: grab;
 }
 

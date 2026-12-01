@@ -7,7 +7,7 @@ import {
   ToolMode,
   TownieInstance,
 } from '../core/types';
-import { getFootprintDiamond, gridCenterToWorld } from '../world/IsoMath';
+import { getFootprintDiamond, gridCenterToWorld, gridToWorld } from '../world/IsoMath';
 import { getTile, isInBounds } from '../world/WorldMap';
 import { RoadPlanResult } from '../world/Pathfinder';
 import { IsoSortable, sortIsometricItems } from '../world/IsoSort';
@@ -15,7 +15,7 @@ import { BUILDINGS } from '../simulation/ResourceDef';
 import { checkPlacement } from '../simulation/BuildingSystem';
 import { Camera2D } from './Camera2D';
 import { TerrainCache } from './TerrainCache';
-import { drawBuilding, drawForestTree, drawGhostBuilding, drawTownie } from './ProceduralArt';
+import { SpriteBank } from './SpriteBank';
 
 interface RenderableItem extends IsoSortable {
   draw: (ctx: CanvasRenderingContext2D) => void;
@@ -30,6 +30,7 @@ export interface BuildPreviewState {
 
 export class IsoRenderer {
   private terrainCache = new TerrainCache();
+  private sprites = new SpriteBank();
   private floatingTexts: FloatingText[] = [];
   private smokeParticles: SmokeParticle[] = [];
   private nextFloatId = 1;
@@ -76,6 +77,9 @@ export class IsoRenderer {
     this.timeSec += realDt;
     this.updateParticles(state, realDt);
 
+    // Enforce crisp micro-pixel rendering (no bilinear blur)
+    ctx.imageSmoothingEnabled = false;
+
     // 1. Background gradient
     const bg = ctx.createLinearGradient(0, 0, 0, canvasH);
     bg.addColorStop(0, '#234459');
@@ -84,14 +88,16 @@ export class IsoRenderer {
     ctx.fillRect(0, 0, canvasW, canvasH);
 
     ctx.save();
-    ctx.translate(camera.offsetX, camera.offsetY);
+    // Snap camera translation to integer pixels to eliminate sub-pixel shimmering
+    ctx.translate(Math.round(camera.offsetX), Math.round(camera.offsetY));
     ctx.scale(camera.zoom, camera.zoom);
+    ctx.imageSmoothingEnabled = false;
 
-    // 2. Blit Offscreen Terrain Cache
+    // 2. Blit Offscreen Micro-Pixel Terrain Cache (1 single drawImage call!)
     const terrainImg = this.terrainCache.ensureBuilt(state);
     ctx.drawImage(terrainImg, -this.terrainCache.originX, -this.terrainCache.originY);
 
-    // 3. Road Start-to-End Plan Preview (drawn directly on ground layer)
+    // 3. Road Start-to-End Plan Overlay or Demolish/Hover outline
     if (toolMode.kind === 'build' && toolMode.buildingType === 'road') {
       this.drawRoadPlanOverlay(ctx, state, preview, hoverTile);
     } else if (
@@ -112,120 +118,212 @@ export class IsoRenderer {
       }
     }
 
-    // 4. Collect all dynamic renderables (trees, buildings, townies) and topologically Z-sort
+    // 4. Collect all dynamic micro-pixel sprites and topologically Z-sort
     const items: RenderableItem[] = [];
 
-    // Forest trees
+    // Forest trees (pre-baked Hi-Bit sprites)
     for (const tile of state.tiles) {
       if (tile.terrain === 'forest' && tile.buildingId === null) {
         const tx = tile.x;
         const ty = tile.y;
-        const variant = tile.variant;
-        const health = tile.treeHealth;
+        const sprite = this.sprites.getTree(tile.variant, tile.treeHealth);
+        const c = gridCenterToWorld(tx, ty);
+        const dx = Math.round(c.x - sprite.anchorX);
+        const dy = Math.round(c.y - sprite.anchorY);
         items.push({
           minX: tx,
           maxX: tx + 1,
           minY: ty,
           maxY: ty + 1,
           depth: tx + ty + 1.5,
-          draw: (c) => drawForestTree(c, tx, ty, variant, health, this.timeSec),
+          draw: (ctx2) => {
+            ctx2.drawImage(sprite.canvas, dx, dy);
+          },
         });
       }
     }
 
-    // Buildings
+    // Buildings (pre-baked Hi-Bit sprites -> 1 drawImage per building!)
     for (const b of state.buildings) {
       const selected = b.id === selectedBuildingId;
+      const sprite = this.sprites.getBuilding(b.type, b.isWorking);
+      if (!sprite) continue;
+      const anchor = gridToWorld(b.x, b.y);
+      const dx = Math.round(anchor.x - sprite.anchorX);
+      const dy = Math.round(anchor.y - sprite.anchorY);
+
       items.push({
         minX: b.x,
         maxX: b.x + b.width,
         minY: b.y,
         maxY: b.y + b.height,
         depth: b.x + b.width + b.y + b.height - 0.5,
-        draw: (c) => drawBuilding(c, b, this.timeSec, selected),
+        draw: (ctx2) => {
+          if (selected) {
+            this.drawFootprintBorder(ctx2, b.x, b.y, b.width, b.height, '#fde047');
+          }
+          ctx2.drawImage(sprite.canvas, dx, dy);
+          if (b.isWorking && b.productionProgress > 0) {
+            const barW = 34;
+            const bx = Math.round(anchor.x - barW * 0.5);
+            const by = Math.round(anchor.y - 34);
+            ctx2.fillStyle = '#1f140c';
+            ctx2.fillRect(bx, by, barW, 5);
+            ctx2.fillStyle = '#facc15';
+            ctx2.fillRect(bx + 1, by + 1, Math.round((barW - 2) * b.productionProgress), 3);
+          }
+        },
       });
     }
 
-    // Townies with smooth fixed-timestep interpolation
+    // Townies (pre-baked Hi-Bit sprites + carried bundle sprites)
     for (const t of state.townies) {
       const ix = t.prevX + (t.x - t.prevX) * alpha;
       const iy = t.prevY + (t.y - t.prevY) * alpha;
       const selected = t.id === selectedTownieId;
+      const isWalking =
+        t.state === 'WALK_TO_PICKUP' ||
+        t.state === 'WALK_TO_DELIVER' ||
+        t.state === 'WALK_TO_WORK' ||
+        t.state === 'WALK_TO_CHOP' ||
+        t.state === 'WALK_TO_EAT';
+      const stepFrame = isWalking ? Math.floor(t.walkPhase * 0.65) % 2 : 0;
+      const sprite = this.sprites.getTownie(t.tunicColor, stepFrame);
+      const pos = gridCenterToWorld(ix, iy);
+      const px = Math.round(pos.x);
+      const py = Math.round(pos.y);
+
       items.push({
         minX: ix + 0.35,
         maxX: ix + 0.65,
         minY: iy + 0.35,
         maxY: iy + 0.65,
         depth: ix + iy + 1.0,
-        draw: (c) => drawTownie(c, t, ix, iy, selected),
+        draw: (ctx2) => {
+          if (selected) {
+            ctx2.strokeStyle = '#fde047';
+            ctx2.lineWidth = 1.5;
+            ctx2.beginPath();
+            ctx2.ellipse(px, py, 8, 4, 0, 0, Math.PI * 2);
+            ctx2.stroke();
+          }
+          ctx2.drawImage(sprite.canvas, px - sprite.anchorX, py - sprite.anchorY);
+          if (t.carrying) {
+            const bundle = this.sprites.getBundle(t.carrying.resource);
+            ctx2.drawImage(
+              bundle.canvas,
+              px - bundle.anchorX,
+              py - 18 - (stepFrame === 1 ? 1 : 0) - bundle.anchorY
+            );
+          }
+        },
       });
     }
 
-    // Cycle-free topological isometric depth sort (eliminates adjacent building clipping!)
+    // Cycle-free topological isometric depth sort
     const sortedItems = sortIsometricItems(items);
     for (const item of sortedItems) {
       item.draw(ctx);
     }
 
-    // 5. Building Placement Ghost Preview (drawn clearly on top so user sees exact range)
+    // 5. Building Placement Ghost Preview (with per-tile validity grid + pre-baked sprite)
     if (toolMode.kind === 'build' && toolMode.buildingType !== 'road') {
-      const anchor = preview.buildingAnchor ?? hoverTile;
-      if (anchor && isInBounds(anchor.x, anchor.y, state.mapSize)) {
+      const anchorPt = preview.buildingAnchor ?? hoverTile;
+      if (anchorPt && isInBounds(anchorPt.x, anchorPt.y, state.mapSize)) {
         const def = BUILDINGS[toolMode.buildingType];
-        const check = checkPlacement(state, toolMode.buildingType, anchor.x, anchor.y);
-        const tileValidity: boolean[][] = [];
+        const check = checkPlacement(state, toolMode.buildingType, anchorPt.x, anchorPt.y);
+
         for (let dy = 0; dy < def.height; dy++) {
-          const row: boolean[] = [];
           for (let dx = 0; dx < def.width; dx++) {
-            const tx = anchor.x + dx;
-            const ty = anchor.y + dy;
+            const tx = anchorPt.x + dx;
+            const ty = anchorPt.y + dy;
             const t = getTile(state, tx, ty);
             const cellOk =
               t !== null && t.terrain !== 'water' && t.buildingId === null && !t.hasRoad;
-            row.push(cellOk);
+            this.drawTileOutline(
+              ctx,
+              tx,
+              ty,
+              cellOk ? 'rgba(74, 222, 128, 0.42)' : 'rgba(248, 113, 113, 0.52)',
+              cellOk ? '#86efac' : '#fca5a5'
+            );
           }
-          tileValidity.push(row);
         }
-        drawGhostBuilding(
+        this.drawFootprintBorder(
           ctx,
-          toolMode.buildingType,
-          anchor.x,
-          anchor.y,
+          anchorPt.x,
+          anchorPt.y,
           def.width,
           def.height,
-          check.ok,
-          tileValidity
+          check.ok ? '#fde047' : '#ef4444'
         );
+
+        const ghostSprite = this.sprites.getBuilding(toolMode.buildingType, false);
+        if (ghostSprite) {
+          const wPos = gridToWorld(anchorPt.x, anchorPt.y);
+          ctx.save();
+          ctx.globalAlpha = 0.72;
+          ctx.drawImage(
+            ghostSprite.canvas,
+            Math.round(wPos.x - ghostSprite.anchorX),
+            Math.round(wPos.y - ghostSprite.anchorY)
+          );
+          ctx.restore();
+        }
       }
     }
 
-    // 6. Smoke particles (Bakery & Townhouse chimneys)
+    // 6. Micro-pixel square smoke puffs (Bakery & Townhouse chimneys)
     for (const p of this.smokeParticles) {
       const pos = gridCenterToWorld(p.gx, p.gy);
       const life = 1 - p.age / p.maxAge;
-      ctx.fillStyle = `rgba(240, 236, 228, ${life * 0.45})`;
-      ctx.beginPath();
-      ctx.arc(pos.x + p.offsetX, pos.y + p.offsetY, p.size * (1 + p.age * 0.7), 0, Math.PI * 2);
-      ctx.fill();
+      const sz = Math.max(2, Math.round(p.size * (1 + p.age * 0.5)));
+      ctx.fillStyle = `rgba(240, 236, 228, ${life * 0.5})`;
+      ctx.fillRect(
+        Math.round(pos.x + p.offsetX - sz * 0.5),
+        Math.round(pos.y + p.offsetY - sz * 0.5),
+        sz,
+        sz
+      );
     }
 
     // 7. Floating feedback texts
-    ctx.font = 'bold 13px system-ui, -apple-system, sans-serif';
+    ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
     for (const ft of this.floatingTexts) {
       const pos = gridCenterToWorld(ft.gx, ft.gy);
       const progress = ft.age / ft.maxAge;
-      const rise = progress * 34;
+      const rise = Math.round(progress * 32);
       ctx.save();
       ctx.globalAlpha = Math.max(0, 1 - progress * progress);
-      ctx.fillStyle = 'rgba(20, 12, 6, 0.75)';
-      ctx.fillText(ft.text, pos.x + 1, pos.y - 26 - rise + 1);
+      ctx.fillStyle = 'rgba(20, 12, 6, 0.85)';
+      ctx.fillText(ft.text, Math.round(pos.x) + 1, Math.round(pos.y) - 26 - rise + 1);
       ctx.fillStyle = ft.color;
-      ctx.fillText(ft.text, pos.x, pos.y - 26 - rise);
+      ctx.fillText(ft.text, Math.round(pos.x), Math.round(pos.y) - 26 - rise);
       ctx.restore();
     }
 
     ctx.restore();
+  }
+
+  private drawFootprintBorder(
+    ctx: CanvasRenderingContext2D,
+    gx: number,
+    gy: number,
+    w: number,
+    h: number,
+    color: string
+  ): void {
+    const [top, right, bottom, left] = getFootprintDiamond(gx, gy, w, h);
+    ctx.beginPath();
+    ctx.moveTo(top.x, top.y);
+    ctx.lineTo(right.x, right.y);
+    ctx.lineTo(bottom.x, bottom.y);
+    ctx.lineTo(left.x, left.y);
+    ctx.closePath();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
   }
 
   private drawRoadPlanOverlay(
@@ -277,12 +375,14 @@ export class IsoRenderer {
     color: string
   ): void {
     const c = gridCenterToWorld(pt.x, pt.y);
+    const x = Math.round(c.x);
+    const y = Math.round(c.y) - 12;
     ctx.save();
     ctx.fillStyle = '#24160a';
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(c.x, c.y - 12, 10, 0, Math.PI * 2);
+    ctx.arc(x, y, 10, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
@@ -290,13 +390,10 @@ export class IsoRenderer {
     ctx.font = 'bold 11px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, c.x, c.y - 11.5);
+    ctx.fillText(label, x, y + 0.5);
     ctx.restore();
   }
 
-  /**
-   * Accurate hit-testing for buildings & townies at world coordinates.
-   */
   pickEntityAt(
     state: GameState,
     worldX: number,
@@ -379,13 +476,13 @@ export class IsoRenderer {
         this.smokeParticles.push({
           gx: b.x + 0.7,
           gy: b.y + 0.5,
-          offsetX: (Math.random() - 0.5) * 4,
-          offsetY: -44,
+          offsetX: (Math.random() - 0.5) * 3,
+          offsetY: -42,
           vx: 4 + Math.random() * 4,
-          vy: -16 - Math.random() * 6,
+          vy: -15 - Math.random() * 5,
           age: 0,
           maxAge: 1.8 + Math.random() * 0.6,
-          size: 3.2,
+          size: 3,
         });
       }
     }

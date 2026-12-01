@@ -75,13 +75,14 @@ function bootstrap(): void {
   renderer.setPowerSaver(powerSaver);
 
   const resizeCanvas = () => {
-    const maxDpr = powerSaver ? 1 : 3;
+    const maxDpr = powerSaver ? 1 : 2;
     const dpr = Math.min(maxDpr, window.devicePixelRatio || 1);
     const w = window.innerWidth;
     const h = window.innerHeight;
     canvas.width = Math.floor(w * dpr);
     canvas.height = Math.floor(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = false;
     camera.resize(w, h);
   };
 
