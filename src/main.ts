@@ -13,7 +13,9 @@ import {
   isRoadBuildingType,
   placeBuilding,
   placeRoadBatch,
+  setBuildingTargetWorkers,
   tickEnvironmentRegrowth,
+  upgradeBuilding,
 } from './simulation/BuildingSystem';
 import { cancelTownieJob, tickTownies } from './simulation/TownieAI';
 import { tickEconomy } from './simulation/EconomySystem';
@@ -49,6 +51,7 @@ function bootstrap(): void {
 
   const preview: BuildPreviewState = {
     buildingAnchor: null,
+    roadCursor: null,
     roadStart: null,
     roadEnd: null,
     roadPlan: null,
@@ -56,6 +59,7 @@ function bootstrap(): void {
 
   const clearPreview = () => {
     preview.buildingAnchor = null;
+    preview.roadCursor = null;
     preview.roadStart = null;
     preview.roadEnd = null;
     preview.roadPlan = null;
@@ -85,14 +89,8 @@ function bootstrap(): void {
     height: number
   ): GridPoint => {
     const f = worldToGridFloat(worldX, worldY);
-    const ax =
-      width === 1
-        ? Math.floor(f.x)
-        : Math.round(f.x - width * 0.5);
-    const ay =
-      height === 1
-        ? Math.floor(f.y)
-        : Math.round(f.y - height * 0.5);
+    const ax = width === 1 ? Math.floor(f.x) : Math.round(f.x - width * 0.5);
+    const ay = height === 1 ? Math.floor(f.y) : Math.round(f.y - height * 0.5);
     return {
       x: Math.max(0, Math.min(state.mapSize - width, ax)),
       y: Math.max(0, Math.min(state.mapSize - height, ay)),
@@ -100,9 +98,13 @@ function bootstrap(): void {
   };
 
   const spawnCenterPreviewForBuilding = (mode: ToolMode) => {
-    if (mode.kind !== 'build' || isRoadBuildingType(mode.buildingType)) return;
-    const def = BUILDINGS[mode.buildingType];
+    if (mode.kind !== 'build') return;
     const centerWorld = camera.screenToWorld(camera.viewportW * 0.5, camera.viewportH * 0.45);
+    if (isRoadBuildingType(mode.buildingType)) {
+      preview.roadCursor = computeAnchorFromWorld(centerWorld.x, centerWorld.y, 1, 1);
+      return;
+    }
+    const def = BUILDINGS[mode.buildingType];
     preview.buildingAnchor = computeAnchorFromWorld(
       centerWorld.x,
       centerWorld.y,
@@ -143,6 +145,20 @@ function bootstrap(): void {
     if (toolMode.kind !== 'build') return;
 
     if (isRoadBuildingType(toolMode.buildingType)) {
+      const tier = toolMode.buildingType === 'cobble_road' ? 2 : 1;
+      if (!preview.roadStart && preview.roadCursor) {
+        const t = getTile(state, preview.roadCursor.x, preview.roadCursor.y);
+        if (!t || t.terrain === 'water' || t.terrain === 'stone' || t.buildingId !== null) {
+          bus.emit('log:message', { message: '起點不可設在水域、岩脈或建築上', category: 'alert' });
+          sound.playAlert();
+          return;
+        }
+        preview.roadStart = { ...preview.roadCursor };
+        preview.roadPlan = planRoadPath(state, preview.roadStart, preview.roadCursor, tier);
+        sound.playClick();
+        return;
+      }
+
       if (preview.roadPlan && preview.roadPlan.reachable && preview.roadPlan.newTiles.length > 0) {
         placeRoadBatch(
           state,
@@ -151,6 +167,7 @@ function bootstrap(): void {
           toolMode.buildingType === 'cobble_road' ? 'cobble_road' : 'road'
         );
         clearPreview();
+        spawnCenterPreviewForBuilding(toolMode);
       }
       return;
     }
@@ -229,16 +246,21 @@ function bootstrap(): void {
       }
     },
     shouldDragPreview: (worldX, worldY) => {
-      if (
-        !isPlaying ||
-        toolMode.kind !== 'build' ||
-        isRoadBuildingType(toolMode.buildingType) ||
-        !preview.buildingAnchor
-      ) {
-        return false;
-      }
-      const def = BUILDINGS[toolMode.buildingType];
+      if (!isPlaying || toolMode.kind !== 'build') return false;
       const f = worldToGridFloat(worldX, worldY);
+
+      if (isRoadBuildingType(toolMode.buildingType)) {
+        if (!preview.roadCursor) return false;
+        return (
+          f.x >= preview.roadCursor.x - 0.5 &&
+          f.x <= preview.roadCursor.x + 1.5 &&
+          f.y >= preview.roadCursor.y - 0.5 &&
+          f.y <= preview.roadCursor.y + 1.5
+        );
+      }
+
+      if (!preview.buildingAnchor) return false;
+      const def = BUILDINGS[toolMode.buildingType];
       return (
         f.x >= preview.buildingAnchor.x - 0.35 &&
         f.x <= preview.buildingAnchor.x + def.width + 0.35 &&
@@ -247,7 +269,18 @@ function bootstrap(): void {
       );
     },
     onDragPreview: (worldX, worldY) => {
-      if (toolMode.kind !== 'build' || isRoadBuildingType(toolMode.buildingType)) return;
+      if (toolMode.kind !== 'build') return;
+      if (isRoadBuildingType(toolMode.buildingType)) {
+        const next = computeAnchorFromWorld(worldX, worldY, 1, 1);
+        preview.roadCursor = next;
+        if (preview.roadStart) {
+          preview.roadEnd = { ...next };
+          const tier = toolMode.buildingType === 'cobble_road' ? 2 : 1;
+          preview.roadPlan = planRoadPath(state, preview.roadStart, preview.roadEnd, tier);
+        }
+        hud.refreshDockActiveState();
+        return;
+      }
       const def = BUILDINGS[toolMode.buildingType];
       const next = computeAnchorFromWorld(worldX, worldY, def.width, def.height);
       if (
@@ -271,6 +304,7 @@ function bootstrap(): void {
             return;
           }
           const tier = toolMode.buildingType === 'cobble_road' ? 2 : 1;
+          preview.roadCursor = { ...tile };
           if (!preview.roadStart) {
             preview.roadStart = { ...tile };
             preview.roadEnd = null;
@@ -394,6 +428,12 @@ function bootstrap(): void {
     onDemolishBuilding: (gx, gy) => {
       demolishAt(state, bus, gx, gy, cancelTownieJob);
     },
+    onUpgradeBuilding: (buildingId) => {
+      upgradeBuilding(state, bus, buildingId);
+    },
+    onSetTargetWorkers: (buildingId, target) => {
+      setBuildingTargetWorkers(state, bus, buildingId, target);
+    },
     getSelection: () => ({ buildingId: selectedBuildingId, townieId: selectedTownieId }),
     clearSelection: () => {
       selectedBuildingId = null;
@@ -426,22 +466,22 @@ function bootstrap(): void {
         const def = BUILDINGS[toolMode.buildingType];
         if (!preview.roadStart) {
           return {
-            text: `${def.icon} 請先點選地圖設定「起點」`,
-            canConfirm: false,
-            showConfirm: false,
-            confirmLabel: '確認鋪設',
+            text: `${def.icon} 拖曳「起?」準星或點地圖定起點`,
+            canConfirm: Boolean(preview.roadCursor),
+            showConfirm: Boolean(preview.roadCursor),
+            confirmLabel: '📍 設為起點',
             showReset: false,
-            showNudge: false,
+            showNudge: Boolean(preview.roadCursor),
           };
         }
         if (!preview.roadEnd) {
           return {
-            text: `${def.icon} 起點已定，請點選「終點」`,
+            text: `${def.icon} 起點已定，拖曳「終?」或點終點`,
             canConfirm: false,
             showConfirm: false,
             confirmLabel: '確認鋪設',
             showReset: true,
-            showNudge: false,
+            showNudge: true,
           };
         }
         const plan = preview.roadPlan;
@@ -452,7 +492,7 @@ function bootstrap(): void {
             showConfirm: true,
             confirmLabel: '✅ 確認鋪設',
             showReset: true,
-            showNudge: false,
+            showNudge: true,
           };
         }
         if (plan.newTiles.length === 0) {
@@ -462,7 +502,7 @@ function bootstrap(): void {
             showConfirm: true,
             confirmLabel: '✅ 確認鋪設',
             showReset: true,
-            showNudge: false,
+            showNudge: true,
           };
         }
         const affordable =
@@ -477,7 +517,7 @@ function bootstrap(): void {
           showConfirm: true,
           confirmLabel: '✅ 確認鋪設',
           showReset: true,
-          showNudge: false,
+          showNudge: true,
         };
       }
 
@@ -511,9 +551,27 @@ function bootstrap(): void {
       };
     },
     onConfirmBuild: confirmCurrentBuild,
-    onResetBuildPreview: clearPreview,
+    onResetBuildPreview: () => {
+      clearPreview();
+      spawnCenterPreviewForBuilding(toolMode);
+    },
     onNudgeBuildPreview: (dx, dy) => {
-      if (toolMode.kind !== 'build' || !preview.buildingAnchor) return;
+      if (toolMode.kind !== 'build') return;
+      if (isRoadBuildingType(toolMode.buildingType)) {
+        const cur = preview.roadCursor ?? preview.roadStart ?? { x: 15, y: 15 };
+        const next = {
+          x: Math.max(0, Math.min(state.mapSize - 1, cur.x + dx)),
+          y: Math.max(0, Math.min(state.mapSize - 1, cur.y + dy)),
+        };
+        preview.roadCursor = next;
+        if (preview.roadStart) {
+          preview.roadEnd = { ...next };
+          const tier = toolMode.buildingType === 'cobble_road' ? 2 : 1;
+          preview.roadPlan = planRoadPath(state, preview.roadStart, preview.roadEnd, tier);
+        }
+        return;
+      }
+      if (!preview.buildingAnchor) return;
       const def = BUILDINGS[toolMode.buildingType];
       preview.buildingAnchor = {
         x: Math.max(0, Math.min(state.mapSize - def.width, preview.buildingAnchor.x + dx)),

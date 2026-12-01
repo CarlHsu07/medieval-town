@@ -1,5 +1,10 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v1.5.0 (建築升級、人力暫停、倉庫物資明細與道路引導準星)
+- **Simulation**: `BuildingInstance` 新增 `level`（1～3）與 `targetWorkers`（支援設為 `0` 立即釋放工人並暫停生產），並新增 `upgradeBuilding` 與 `setBuildingTargetWorkers`；麵包坊配方上調為 `1 麵粉 → 4 麵包 (5s)` / `2 小麥 → 3 麵包 (7s)`。
+- **HUD/Warehouse**: 頂部資源列精簡為核心指標＋`📦 物資` 總覽彈窗，倉庫與總覽視窗完整顯示 13 種物資的圖示、中文名稱、庫存與用途說明。
+- **Road UX**: 道路建造新增可拖曳/微調的 `roadCursor` 引導準星與 `📍 設為起點` 兩段式確認流程。
+
 ## v1.4.0 (首頁、地圖地形選擇、版本更新機制與順手建造)
 - **Home/Map**: 新增遊戲首頁（`#home-screen`），支援選擇地圖大小（`24×24`、`32×32`、`48×48`）與四種地形（`valley`、`plains`、`archipelago`、`highlands`），並將存檔、設定、檢查更新與說明書按鈕整合於首頁。
 - **Updates**: 新增 `src/core/UpdateManager.ts`、`src/core/version.ts` 與 `public/version.json`，支援自動與手動檢查更新、Service Worker `SKIP_WAITING` 與一鍵清快取重載。

@@ -38,12 +38,14 @@ export function computeCivicHappinessBonus(state: GameState): number {
   for (const b of state.buildings) {
     const def = BUILDINGS[b.type];
     if (!def.happinessBonus) continue;
-    if (b.type === 'well') wellBonus = Math.min(12, wellBonus + def.happinessBonus);
-    else if (b.type === 'herbary') herbaryBonus = Math.min(16, herbaryBonus + def.happinessBonus);
-    else if (b.type === 'market') marketBonus = Math.min(16, marketBonus + def.happinessBonus);
-    else if (b.type === 'tavern') tavernBonus = Math.min(24, tavernBonus + def.happinessBonus);
-    else if (b.type === 'church') churchBonus = Math.min(18, churchBonus + def.happinessBonus);
-    else if (b.type === 'town_hall') townHallBonus = Math.min(15, townHallBonus + def.happinessBonus);
+    const lvlMult = 1 + Math.max(0, (b.level ?? 1) - 1) * 0.5;
+    const bonus = Math.round(def.happinessBonus * lvlMult);
+    if (b.type === 'well') wellBonus = Math.min(18, wellBonus + bonus);
+    else if (b.type === 'herbary') herbaryBonus = Math.min(24, herbaryBonus + bonus);
+    else if (b.type === 'market') marketBonus = Math.min(24, marketBonus + bonus);
+    else if (b.type === 'tavern') tavernBonus = Math.min(32, tavernBonus + bonus);
+    else if (b.type === 'church') churchBonus = Math.min(27, churchBonus + bonus);
+    else if (b.type === 'town_hall') townHallBonus = Math.min(25, townHallBonus + bonus);
   }
   return wellBonus + herbaryBonus + marketBonus + tavernBonus + churchBonus + townHallBonus;
 }

@@ -253,6 +253,18 @@ body {
   font-size: 12px;
 }
 
+.res-more-btn {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--gold);
+  background: rgba(110, 74, 30, 0.85);
+  color: var(--gold);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 .res-sep {
   width: 1px;
   height: 16px;
@@ -509,11 +521,68 @@ body {
 }
 
 .insp-actions {
-  margin-top: 12px;
+  margin-top: 10px;
   padding-top: 8px;
   border-top: 1px dashed rgba(180, 138, 86, 0.3);
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.worker-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.worker-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  border: 1px solid var(--oak-border);
+  background: var(--oak-mid);
+  color: var(--gold);
+  font-weight: 800;
+  cursor: pointer;
+  padding: 0;
+  line-height: 1;
+}
+
+.res-grid-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.res-card-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(180, 138, 86, 0.28);
+}
+
+.res-card-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--parchment);
+}
+
+.res-card-desc {
+  font-size: 11px;
+  color: var(--parchment-dim);
+  margin-top: 1px;
+}
+
+.res-card-qty {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--gold);
+  flex-shrink: 0;
 }
 
 /* Bottom Build Dock */

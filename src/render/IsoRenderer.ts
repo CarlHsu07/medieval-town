@@ -23,6 +23,7 @@ interface RenderableItem extends IsoSortable {
 
 export interface BuildPreviewState {
   buildingAnchor: GridPoint | null;
+  roadCursor: GridPoint | null;
   roadStart: GridPoint | null;
   roadEnd: GridPoint | null;
   roadPlan: RoadPlanResult | null;
@@ -188,6 +189,22 @@ export class IsoRenderer {
             this.drawFootprintBorder(ctx2, b.x, b.y, b.width, b.height, '#fde047');
           }
           ctx2.drawImage(sprite.canvas, dx, dy);
+          if ((b.level ?? 1) > 1) {
+            ctx2.fillStyle = 'rgba(36, 22, 10, 0.85)';
+            ctx2.fillRect(Math.round(anchor.x + 12), Math.round(anchor.y - 34), 22, 11);
+            ctx2.fillStyle = '#fde047';
+            ctx2.font = 'bold 9px system-ui, sans-serif';
+            ctx2.textAlign = 'center';
+            ctx2.fillText(`Lv${b.level}`, Math.round(anchor.x + 23), Math.round(anchor.y - 25.5));
+          }
+          if ((b.targetWorkers ?? 1) === 0 && BUILDINGS[b.type].workersNeeded > 0) {
+            ctx2.fillStyle = 'rgba(120, 30, 30, 0.88)';
+            ctx2.fillRect(Math.round(anchor.x - 10), Math.round(anchor.y - 38), 20, 12);
+            ctx2.fillStyle = '#fecaca';
+            ctx2.font = 'bold 9px system-ui, sans-serif';
+            ctx2.textAlign = 'center';
+            ctx2.fillText('⏸', Math.round(anchor.x), Math.round(anchor.y - 29));
+          }
           if (b.isWorking && b.productionProgress > 0) {
             const barW = 34;
             const bx = Math.round(anchor.x - barW * 0.5);
@@ -419,6 +436,11 @@ export class IsoRenderer {
     }
     if (preview.roadEnd) {
       this.drawRoadPin(ctx, preview.roadEnd, '終', '#4ade80');
+    }
+    if (preview.roadCursor && (!preview.roadStart || !preview.roadEnd)) {
+      const label = !preview.roadStart ? '起?' : '終?';
+      this.drawTileOutline(ctx, preview.roadCursor.x, preview.roadCursor.y, 'rgba(250, 204, 21, 0.25)', '#fde047');
+      this.drawRoadPin(ctx, preview.roadCursor, label, '#fef08a');
     }
   }
 

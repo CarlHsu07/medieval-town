@@ -8,9 +8,12 @@ import { sortIsometricItems } from '../src/world/IsoSort';
 import { createInitialGameState } from '../src/simulation/GameState';
 import {
   demolishAt,
+  getBuildingMaxWorkers,
   placeBuilding,
   placeRoadBatch,
+  setBuildingTargetWorkers,
   tickEnvironmentRegrowth,
+  upgradeBuilding,
 } from '../src/simulation/BuildingSystem';
 import { cancelTownieJob, tickTownies } from '../src/simulation/TownieAI';
 import { setTaxLevel, tickEconomy } from '../src/simulation/EconomySystem';
@@ -271,5 +274,30 @@ describe('v1.4 Map Sizes & Terrain Presets', () => {
         assert.equal(s.townies.length, 6, 'Should spawn 6 starter townies');
       }
     }
+  });
+});
+
+describe('v1.5 Worker Pause & Building Upgrade', () => {
+  it('pauses production when targetWorkers is set to 0 and upgrades buildings to Lv.2', () => {
+    const bus = new EventBus();
+    const state = createInitialGameState();
+    state.resources.gold = 300;
+    state.resources.plank = 50;
+
+    assert.equal(placeBuilding(state, bus, 'bakery', 11, 14), true);
+    const bakery = state.buildings.find((b) => b.type === 'bakery')!;
+    tickTownies(state, bus, 0.1);
+    assert.equal(bakery.assignedWorkerIds.length, 1);
+
+    // Pause by setting targetWorkers to 0
+    setBuildingTargetWorkers(state, bus, bakery.id, 0);
+    tickTownies(state, bus, 0.1);
+    assert.equal(bakery.assignedWorkerIds.length, 0, 'Worker should be unassigned when paused');
+    assert.ok(bakery.statusText.includes('停工'));
+
+    // Upgrade bakery to Lv.2 -> maxWorkers becomes 2
+    assert.equal(upgradeBuilding(state, bus, bakery.id), true);
+    assert.equal(bakery.level, 2);
+    assert.equal(getBuildingMaxWorkers(bakery), 2);
   });
 });

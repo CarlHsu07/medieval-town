@@ -1,4 +1,5 @@
 import { GameState } from '../core/types';
+import { BUILDINGS } from '../simulation/ResourceDef';
 import { CURRENT_SCHEMA_VERSION } from '../simulation/GameState';
 
 export interface SaveSlotMeta {
@@ -116,6 +117,10 @@ function sanitizeLoadedState(state: GameState): GameState {
     if (tile.roadTier === undefined) {
       tile.roadTier = tile.hasRoad ? 1 : 0;
     }
+  }
+  for (const b of state.buildings) {
+    b.level ??= 1;
+    b.targetWorkers ??= BUILDINGS[b.type]?.workersNeeded ?? 0;
   }
   for (const t of state.townies) {
     t.prevX = t.x;

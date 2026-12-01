@@ -5,22 +5,23 @@ export interface ResourceMeta {
   name: string;
   color: string;
   icon: string;
+  desc: string;
 }
 
 export const RESOURCES: Record<ResourceType, ResourceMeta> = {
-  log: { type: 'log', name: '原木', color: '#8b5a2b', icon: '🪵' },
-  plank: { type: 'plank', name: '木板', color: '#d4a76a', icon: '🪚' },
-  stone: { type: 'stone', name: '石材', color: '#94a3b8', icon: '🪨' },
-  charcoal: { type: 'charcoal', name: '木炭', color: '#334155', icon: '⚫' },
-  iron_ore: { type: 'iron_ore', name: '鐵礦', color: '#64748b', icon: '⛓️' },
-  tools: { type: 'tools', name: '工具', color: '#cbd5e1', icon: '🔧' },
-  wheat: { type: 'wheat', name: '小麥', color: '#e6c24a', icon: '🌾' },
-  flour: { type: 'flour', name: '麵粉', color: '#f1f5f9', icon: '🥣' },
-  bread: { type: 'bread', name: '麵包', color: '#c87d32', icon: '🥖' },
-  fish: { type: 'fish', name: '鮮魚', color: '#60a5fa', icon: '🐟' },
-  ale: { type: 'ale', name: '麥酒', color: '#d97706', icon: '🍺' },
-  wool: { type: 'wool', name: '羊毛', color: '#e2e8f0', icon: '🧶' },
-  cloth: { type: 'cloth', name: '衣物', color: '#ec4899', icon: '🧥' },
+  log: { type: 'log', name: '原木', color: '#8b5a2b', icon: '🪵', desc: '伐木取得，可鋸成木板或燒製木炭' },
+  plank: { type: 'plank', name: '木板', color: '#d4a76a', icon: '🪚', desc: '基礎建材，用於興建與升級各類建築' },
+  stone: { type: 'stone', name: '石材', color: '#94a3b8', icon: '🪨', desc: '高級建材，用於石板路與大型地標' },
+  charcoal: { type: 'charcoal', name: '木炭', color: '#334155', icon: '⚫', desc: '高溫燃料，與鐵礦於鍛造坊合成工具' },
+  iron_ore: { type: 'iron_ore', name: '鐵礦', color: '#64748b', icon: '⛓️', desc: '岩脈開採，與木炭於鍛造坊合成工具' },
+  tools: { type: 'tools', name: '工具', color: '#cbd5e1', icon: '🔧', desc: '高階建材；有庫存時全鎮工坊產速 +15%' },
+  wheat: { type: 'wheat', name: '小麥', color: '#e6c24a', icon: '🌾', desc: '可磨成麵粉、直接烘焙麵包或釀造麥酒' },
+  flour: { type: 'flour', name: '麵粉', color: '#f1f5f9', icon: '🥣', desc: '風車磨坊產出，讓麵包坊產量倍增' },
+  bread: { type: 'bread', name: '麵包', color: '#c87d32', icon: '🥖', desc: '主食糧草，維持居民飽足與高滿意度' },
+  fish: { type: 'fish', name: '鮮魚', color: '#60a5fa', icon: '🐟', desc: '水邊捕撈的糧食，可替代麵包供居民食用' },
+  ale: { type: 'ale', name: '麥酒', color: '#d97706', icon: '🍺', desc: '釀酒廠產出，供應酒館維持民心與稅收' },
+  wool: { type: 'wool', name: '羊毛', color: '#e2e8f0', icon: '🧶', desc: '牧羊場產出，可於織布坊織成衣物' },
+  cloth: { type: 'cloth', name: '衣物', color: '#ec4899', icon: '🧥', desc: '高級商品，市集每日自動販售換取金幣' },
 };
 
 export const RESOURCE_LIST: ResourceType[] = [
@@ -329,19 +330,19 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     type: 'bakery',
     category: 'craft',
     name: '麵包坊',
-    shortDesc: '優先 1 麵粉 → 2 麵包 (6秒)；或 2 小麥 → 2 麵包 (8秒)',
+    shortDesc: '1 麵粉 → 5秒烤製 4 麵包；或 2 小麥 → 7秒烤製 3 麵包',
     width: 2,
     height: 2,
     cost: { plank: 5, gold: 25 },
     workersNeeded: 1,
     housingCapacity: 0,
-    inputMax: 6,
-    outputMax: 6,
+    inputMax: 8,
+    outputMax: 12,
     recipe: {
       input: { resource: 'flour', amount: 1 },
-      altInput: { resource: 'wheat', amount: 2, durationSec: 8 },
-      output: { resource: 'bread', amount: 2 },
-      durationSec: 6,
+      altInput: { resource: 'wheat', amount: 2, durationSec: 7 },
+      output: { resource: 'bread', amount: 4 },
+      durationSec: 5,
     },
     icon: '🥖',
   },

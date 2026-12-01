@@ -21,7 +21,12 @@ import {
   RESOURCES,
   RESOURCE_LIST,
 } from '../simulation/ResourceDef';
-import { canAfford } from '../simulation/BuildingSystem';
+import {
+  canAfford,
+  getBuildingMaxWorkers,
+  getUpgradeCost,
+  MAX_BUILDING_LEVEL,
+} from '../simulation/BuildingSystem';
 import { getBufferAmount } from '../simulation/LogisticsManager';
 import { getTaxConfig, setTaxLevel } from '../simulation/EconomySystem';
 import { getTownieStateLabel } from '../simulation/TownieAI';
@@ -50,6 +55,8 @@ export interface HudCallbacks {
   onPanToGrid: (gx: number, gy: number) => void;
   onZoomStep: (factor: number) => void;
   onDemolishBuilding: (gx: number, gy: number) => void;
+  onUpgradeBuilding: (buildingId: string) => void;
+  onSetTargetWorkers: (buildingId: string, target: number) => void;
   getSelection: () => { buildingId: string | null; townieId: string | null };
   clearSelection: () => void;
   getBuildBannerState: () => {
@@ -351,6 +358,10 @@ export class HudController {
       });
     }
 
+    this.el('btn-resources').addEventListener('click', () => {
+      this.sound.playClick();
+      this.openModal('resources');
+    });
     this.el('btn-tax').addEventListener('click', () => {
       this.sound.playClick();
       this.openModal('tax');
@@ -429,9 +440,10 @@ export class HudController {
     this.el('res-gold').textContent = String(Math.floor(state.resources.gold));
     this.el('res-pop').textContent = String(state.townies.length);
     this.el('res-happy').textContent = `${Math.round(state.economy.happiness)}%`;
-    for (const r of RESOURCE_LIST) {
-      this.el(`res-${r}`).textContent = String(state.resources[r]);
-    }
+    this.el('res-log').textContent = String(state.resources.log);
+    this.el('res-plank').textContent = String(state.resources.plank);
+    this.el('res-stone').textContent = String(state.resources.stone);
+    this.el('res-food').textContent = String(state.resources.bread + state.resources.fish);
     this.el('hud-day').textContent = `第 ${state.day} 天`;
     this.el('hud-day-bar').style.width = `${Math.round(state.dayProgress * 100)}%`;
 
@@ -502,22 +514,36 @@ export class HudController {
         return;
       }
       const def = BUILDINGS[b.type];
+      const lvl = b.level ?? 1;
+      const maxW = getBuildingMaxWorkers(b);
+      const targetW = b.targetWorkers ?? def.workersNeeded;
       panel.classList.remove('hidden');
 
       let detailsHtml = `<div class="insp-row"><span>狀態</span><strong>${b.statusText}</strong></div>`;
 
-      if (def.workersNeeded > 0) {
-        detailsHtml += `<div class="insp-row"><span>駐點工人</span><strong>${b.assignedWorkerIds.length} / ${def.workersNeeded}</strong></div>`;
+      if (maxW > 0) {
+        detailsHtml += `
+          <div class="insp-row">
+            <span>人力指派 (0=停工)</span>
+            <span class="worker-ctrl">
+              <button class="worker-btn" id="insp-w-minus">−</button>
+              <strong>${b.assignedWorkerIds.length} / ${targetW} (上限${maxW})</strong>
+              <button class="worker-btn" id="insp-w-plus">＋</button>
+            </span>
+          </div>
+        `;
       }
       if (def.housingCapacity > 0) {
+        const cap = def.housingCapacity + (lvl - 1) * 2;
         const resCount = state.townies.filter((t) => t.homeBuildingId === b.id).length;
         const taxCfg = getTaxConfig(state.economy.taxLevel);
         const estTax = Math.max(1, Math.round(resCount * 3 * taxCfg.multiplier));
-        detailsHtml += `<div class="insp-row"><span>入住居民</span><strong>${resCount} / ${def.housingCapacity}</strong></div>`;
+        detailsHtml += `<div class="insp-row"><span>入住居民</span><strong>${resCount} / ${cap}</strong></div>`;
         detailsHtml += `<div class="insp-row"><span>每日自動稅收</span><strong>+${estTax} 💰</strong></div>`;
       }
       if (def.happinessBonus) {
-        detailsHtml += `<div class="insp-row"><span>民心加成</span><strong>+${def.happinessBonus} 😊</strong></div>`;
+        const bonus = Math.round(def.happinessBonus * (1 + (lvl - 1) * 0.5));
+        detailsHtml += `<div class="insp-row"><span>民心加成</span><strong>+${bonus} 😊</strong></div>`;
       }
       if (def.dailyCommerceGold) {
         detailsHtml += `<div class="insp-row"><span>每日商業收益</span><strong>+${def.dailyCommerceGold} 💰</strong></div>`;
@@ -530,7 +556,8 @@ export class HudController {
       } else if (def.recipe?.input) {
         const res = def.recipe.input.resource;
         const cur = getBufferAmount(b.inputBuffer, res);
-        detailsHtml += `<div class="insp-row"><span>原料槽 (${RESOURCES[res].icon} ${RESOURCES[res].name})</span><strong>${cur} / ${def.inputMax}</strong></div>`;
+        const cap = def.inputMax + (lvl - 1) * 2;
+        detailsHtml += `<div class="insp-row"><span>原料槽 (${RESOURCES[res].icon} ${RESOURCES[res].name})</span><strong>${cur} / ${cap}</strong></div>`;
       }
       if (def.recipe?.altInput) {
         const res = def.recipe.altInput.resource;
@@ -540,11 +567,15 @@ export class HudController {
       if (def.recipe?.output) {
         const res = def.recipe.output.resource;
         const cur = getBufferAmount(b.outputBuffer, res);
-        detailsHtml += `<div class="insp-row"><span>產物槽 (${RESOURCES[res].icon} ${RESOURCES[res].name})</span><strong>${cur} / ${def.outputMax}</strong></div>`;
+        const cap = def.outputMax + (lvl - 1) * 3;
+        detailsHtml += `<div class="insp-row"><span>產物槽 (${RESOURCES[res].icon} ${RESOURCES[res].name})</span><strong>${cur} / ${cap}</strong></div>`;
       }
       if (b.type === 'warehouse') {
-        const list = RESOURCE_LIST.map((r) => `${RESOURCES[r].icon}${state.resources[r]}`).join(' ');
-        detailsHtml += `<div class="insp-row"><span>庫存總覽</span><strong>${list}</strong></div>`;
+        const nonZero = RESOURCE_LIST.filter((r) => state.resources[r] > 0)
+          .slice(0, 6)
+          .map((r) => `${RESOURCES[r].icon}${RESOURCES[r].name}:${state.resources[r]}`)
+          .join(' · ');
+        detailsHtml += `<div class="insp-row" style="flex-direction:column;gap:4px"><span>倉庫主要物資</span><strong style="font-size:11px;line-height:1.4">${nonZero || '目前空倉'}</strong></div>`;
       }
       if (b.isWorking) {
         detailsHtml += `
@@ -554,23 +585,53 @@ export class HudController {
         `;
       }
 
+      const canUpgrade = lvl < MAX_BUILDING_LEVEL;
+      const upgCost = canUpgrade ? getUpgradeCost(b) : null;
+      const upgAffordable = upgCost ? canAfford(state, upgCost) : false;
+      const upgCostText = upgCost
+        ? Object.entries(upgCost)
+            .map(([k, v]) => (k === 'gold' ? `💰${v}` : `${RESOURCES[k as keyof typeof RESOURCES].icon}${v}`))
+            .join(' ')
+        : '';
+
       panel.innerHTML = `
         <div class="insp-header">
-          <span>${def.icon} ${def.name}</span>
+          <span>${def.icon} ${def.name} <small style="color:var(--parchment-dim)">Lv.${lvl}</small></span>
           <button class="insp-close" id="insp-close-btn">✕</button>
         </div>
         <div class="insp-desc">${def.shortDesc}</div>
         ${detailsHtml}
         <div class="insp-actions">
-          <button class="btn-small btn-danger" id="insp-demolish-btn">🔨 拆除這座建築</button>
+          ${b.type === 'warehouse' ? `<button class="btn-small btn-primary" id="insp-all-res-btn">📦 物資明細</button>` : ''}
+          ${
+            canUpgrade
+              ? `<button class="btn-small btn-primary" id="insp-upgrade-btn" ${upgAffordable ? '' : 'disabled style="opacity:0.5"'}>⬆️ 升級 (${upgCostText})</button>`
+              : `<span style="font-size:11px;color:var(--gold)">✨ 已滿級</span>`
+          }
+          <button class="btn-small btn-danger" id="insp-demolish-btn">🔨 拆除</button>
         </div>
       `;
 
       this.el('insp-close-btn').addEventListener('click', () => this.cb.clearSelection());
+      this.el('insp-w-minus')?.addEventListener('click', () => {
+        this.sound.playClick();
+        this.cb.onSetTargetWorkers(b.id, targetW - 1);
+      });
+      this.el('insp-w-plus')?.addEventListener('click', () => {
+        this.sound.playClick();
+        this.cb.onSetTargetWorkers(b.id, targetW + 1);
+      });
+      this.el('insp-all-res-btn')?.addEventListener('click', () => {
+        this.sound.playClick();
+        this.openModal('resources');
+      });
+      this.el('insp-upgrade-btn')?.addEventListener('click', () => {
+        this.cb.onUpgradeBuilding(b.id);
+      });
       this.el('insp-demolish-btn').addEventListener('click', () => {
         this.openConfirmDialog({
           title: `🔨 拆除「${def.name}」`,
-          body: `確定要拆除這座 ${def.icon} ${def.name} 嗎？拆除後將退還 50% 建造成本，駐點居民會自動轉為搬運工。`,
+          body: `確定要拆除這座 ${def.icon} ${def.name} (Lv.${lvl}) 嗎？拆除後將退還 50% 基礎建造成本，駐點居民會自動轉為搬運工。`,
           confirmLabel: '確認拆除',
           danger: true,
           onConfirm: () => {
@@ -671,13 +732,40 @@ export class HudController {
     this.el('dialog-backdrop').classList.add('hidden');
   }
 
-  private openModal(kind: 'tax' | 'save' | 'settings' | 'log'): void {
+  private openModal(kind: 'tax' | 'save' | 'settings' | 'log' | 'resources'): void {
     const backdrop = this.el('modal-backdrop');
     backdrop.classList.remove('hidden');
     if (kind === 'tax') this.renderTaxModal();
     else if (kind === 'save') this.renderSaveModal();
     else if (kind === 'settings') this.renderSettingsModal();
+    else if (kind === 'resources') this.renderResourcesModal();
     else this.renderLogModal();
+  }
+
+  private renderResourcesModal(): void {
+    const state = this.cb.getState();
+    const content = this.el('modal-content');
+    const rowsHtml = RESOURCE_LIST.map((r) => {
+      const meta = RESOURCES[r];
+      return `
+        <div class="res-card-row">
+          <div>
+            <div class="res-card-name">${meta.icon} ${meta.name}</div>
+            <div class="res-card-desc">${meta.desc}</div>
+          </div>
+          <div class="res-card-qty">${state.resources[r]}</div>
+        </div>
+      `;
+    }).join('');
+
+    content.innerHTML = `
+      <div class="modal-header">
+        <h3>📦 倉庫物資總覽（共 13 種）</h3>
+        <button class="insp-close" id="modal-close-btn">✕</button>
+      </div>
+      <div class="res-grid-list">${rowsHtml}</div>
+    `;
+    this.el('modal-close-btn').addEventListener('click', () => this.closeModal());
   }
 
   closeModal(): void {

@@ -30,6 +30,8 @@ export function createBuildingInstance(
     y,
     width: def.width,
     height: def.height,
+    level: 1,
+    targetWorkers: def.workersNeeded,
     inputBuffer: {},
     outputBuffer: {},
     reservedIn: {},

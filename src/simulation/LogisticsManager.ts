@@ -19,8 +19,19 @@ export function addBufferAmount(
 
 export function rebalanceWorkers(state: GameState): void {
   const validTownieIds = new Set(state.townies.map((t) => t.id));
+  const townieMap = new Map(state.townies.map((t) => [t.id, t]));
+
   for (const b of state.buildings) {
     b.assignedWorkerIds = b.assignedWorkerIds.filter((id) => validTownieIds.has(id));
+    const target = b.targetWorkers ?? BUILDINGS[b.type].workersNeeded;
+    while (b.assignedWorkerIds.length > target) {
+      const removedId = b.assignedWorkerIds.pop()!;
+      const t = townieMap.get(removedId);
+      if (t) t.workBuildingId = null;
+    }
+    if (BUILDINGS[b.type].workersNeeded > 0 && target === 0) {
+      b.statusText = '已停工（未指派人力）';
+    }
   }
 
   const freeTownies = state.townies.filter((t) => t.workBuildingId === null);
@@ -28,8 +39,9 @@ export function rebalanceWorkers(state: GameState): void {
 
   for (const b of state.buildings) {
     const def = BUILDINGS[b.type];
-    if (def.workersNeeded <= 0) continue;
-    while (b.assignedWorkerIds.length < def.workersNeeded && freeTownies.length > 0) {
+    const target = b.targetWorkers ?? def.workersNeeded;
+    if (target <= 0) continue;
+    while (b.assignedWorkerIds.length < target && freeTownies.length > 0) {
       const candidate = freeTownies.shift()!;
       candidate.workBuildingId = b.id;
       b.assignedWorkerIds.push(candidate.id);
@@ -168,6 +180,8 @@ export function findBestHaulJob(
     if (dst.unreachableCooldown > 0) continue;
     const def = BUILDINGS[dst.type];
     if (!def.recipe) continue;
+    if (def.workersNeeded > 0 && (dst.targetWorkers ?? def.workersNeeded) === 0) continue;
+    const levelInputMax = def.inputMax + Math.max(0, (dst.level ?? 1) - 1) * 2;
 
     if (def.recipe.inputs && def.recipe.inputs.length > 0) {
       let totalIn = 0;
@@ -176,7 +190,7 @@ export function findBestHaulJob(
           getBufferAmount(dst.inputBuffer, ing.resource) +
           getBufferAmount(dst.reservedIn, ing.resource);
       }
-      const spaceLeft = def.inputMax - totalIn;
+      const spaceLeft = levelInputMax - totalIn;
       if (spaceLeft <= 0) continue;
 
       // Supply whichever ingredient currently has the lowest stock in the workshop
@@ -194,7 +208,7 @@ export function findBestHaulJob(
         const cur =
           getBufferAmount(dst.inputBuffer, ing.resource) +
           getBufferAmount(dst.reservedIn, ing.resource);
-        if (cur >= Math.ceil(def.inputMax / def.recipe.inputs.length)) continue;
+        if (cur >= Math.ceil(levelInputMax / def.recipe.inputs.length)) continue;
         const job = tryCreateSupplyJob(state, warehouse, dst, ing.resource, spaceLeft);
         if (job) return job;
       }
@@ -211,7 +225,7 @@ export function findBestHaulJob(
       (altRes
         ? getBufferAmount(dst.inputBuffer, altRes) + getBufferAmount(dst.reservedIn, altRes)
         : 0);
-    const spaceLeft = def.inputMax - totalIn;
+    const spaceLeft = levelInputMax - totalIn;
     if (spaceLeft <= 0) continue;
 
     const primaryJob = tryCreateSupplyJob(state, warehouse, dst, primaryRes, spaceLeft);

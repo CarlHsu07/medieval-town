@@ -143,6 +143,8 @@ export interface BuildingInstance {
   y: number;
   width: number;
   height: number;
+  level: number;
+  targetWorkers: number;
   inputBuffer: Partial<Record<ResourceType, number>>;
   outputBuffer: Partial<Record<ResourceType, number>>;
   reservedIn: Partial<Record<ResourceType, number>>;

@@ -104,9 +104,12 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
     const wb = getBuildingById(state, townie.workBuildingId);
     if (wb) {
       const def = BUILDINGS[wb.type];
-      if (def.isGatherer && def.recipe?.output) {
+      const levelOutMax = def.outputMax + Math.max(0, (wb.level ?? 1) - 1) * 3;
+      if ((wb.targetWorkers ?? def.workersNeeded) === 0) {
+        wb.statusText = '已停工（未指派人力）';
+      } else if (def.isGatherer && def.recipe?.output) {
         const outCount = getBufferAmount(wb.outputBuffer, def.recipe.output.resource);
-        if (outCount < def.outputMax) {
+        if (outCount < levelOutMax) {
           const forestTile = findNearestForestTile(state, wb.x, wb.y, 12);
           if (forestTile) {
             const path = findPathToAny(state, { x: townie.x, y: townie.y }, [forestTile]);
@@ -132,7 +135,7 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
       } else if (def.recipe) {
         const out = def.recipe.output;
         const hasSpace = out
-          ? getBufferAmount(wb.outputBuffer, out.resource) + out.amount <= def.outputMax
+          ? getBufferAmount(wb.outputBuffer, out.resource) + out.amount <= levelOutMax
           : true;
 
         let hasInputs = true;
@@ -363,8 +366,9 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
             }
           }
 
+          const levelMult = 1 + Math.max(0, (wb.level ?? 1) - 1) * 0.25;
           townie.state = 'WORKING';
-          townie.actionTimer = duration / (moodMult * toolsMult);
+          townie.actionTimer = duration / (moodMult * toolsMult * levelMult);
           wb.isWorking = true;
           wb.productionProgress = 0;
           wb.statusText = def.recipe.output
@@ -381,7 +385,8 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           break;
         }
         const def = BUILDINGS[wb.type];
-        const totalDur = (def.recipe?.durationSec ?? 6) / moodMult;
+        const levelMult = 1 + Math.max(0, (wb.level ?? 1) - 1) * 0.25;
+        const totalDur = (def.recipe?.durationSec ?? 6) / (moodMult * toolsMult * levelMult);
         townie.actionTimer -= dt;
         wb.productionProgress = Math.max(0, Math.min(1, 1 - townie.actionTimer / totalDur));
 

@@ -369,3 +369,104 @@ export function tickEnvironmentRegrowth(state: GameState, dt: number): void {
     }
   }
 }
+
+export const MAX_BUILDING_LEVEL = 3;
+
+export function getBuildingMaxWorkers(b: BuildingInstance): number {
+  const def = BUILDINGS[b.type];
+  if (def.workersNeeded <= 0) return 0;
+  return def.workersNeeded + Math.max(0, (b.level ?? 1) - 1);
+}
+
+export function setBuildingTargetWorkers(
+  state: GameState,
+  bus: EventBus,
+  buildingId: string,
+  target: number
+): void {
+  const b = state.buildings.find((x) => x.id === buildingId);
+  if (!b) return;
+  const maxW = getBuildingMaxWorkers(b);
+  const clamped = Math.max(0, Math.min(maxW, target));
+  b.targetWorkers = clamped;
+  if (clamped === 0) {
+    b.isWorking = false;
+    b.productionProgress = 0;
+    b.statusText = '已停工（未指派人力）';
+  } else {
+    b.statusText = '待機中';
+  }
+  bus.emit('hud:update');
+}
+
+export function getUpgradeCost(b: BuildingInstance): ResourceCost {
+  const def = BUILDINGS[b.type];
+  const lvl = b.level ?? 1;
+  const mult = lvl === 1 ? 0.8 : 1.4;
+  const cost: ResourceCost = {};
+  for (const [k, v] of Object.entries(def.cost)) {
+    if (!v) continue;
+    (cost as any)[k] = Math.max(1, Math.ceil(v * mult));
+  }
+  if (!cost.gold) cost.gold = 20 * lvl;
+  return cost;
+}
+
+export function upgradeBuilding(
+  state: GameState,
+  bus: EventBus,
+  buildingId: string
+): boolean {
+  const b = state.buildings.find((x) => x.id === buildingId);
+  if (!b) return false;
+  const curLvl = b.level ?? 1;
+  if (curLvl >= MAX_BUILDING_LEVEL) {
+    bus.emit('log:message', { message: '此建築已達最高等級 Lv.3', category: 'info' });
+    return false;
+  }
+
+  const cost = getUpgradeCost(b);
+  if (!canAfford(state, cost)) {
+    bus.emit('log:message', { message: '升級資源不足', category: 'alert' });
+    bus.emit('sound:play', 'alert');
+    return false;
+  }
+
+  spendCost(state, cost);
+  b.level = curLvl + 1;
+  const def = BUILDINGS[b.type];
+
+  if (def.workersNeeded > 0 && b.targetWorkers > 0) {
+    b.targetWorkers = Math.min(getBuildingMaxWorkers(b), b.targetWorkers + 1);
+  }
+
+  if (def.housingCapacity > 0) {
+    const newResidents = 2;
+    for (let i = 0; i < newResidents; i++) {
+      state.townies.push(spawnTownie(state, b));
+    }
+    bus.emit('floating:spawn', {
+      gx: b.x + b.width * 0.5,
+      gy: b.y + b.height * 0.5,
+      text: `Lv.${b.level} (+${newResidents} 居民)`,
+      color: '#d9f99d',
+    });
+  } else {
+    bus.emit('floating:spawn', {
+      gx: b.x + b.width * 0.5,
+      gy: b.y + b.height * 0.5,
+      text: `升級至 Lv.${b.level}!`,
+      color: '#fde047',
+    });
+  }
+
+  bus.emit('log:message', {
+    message: `「${def.name}」已升級至 Lv.${b.level}`,
+    category: 'production',
+    gx: b.x + b.width * 0.5,
+    gy: b.y + b.height * 0.5,
+  });
+  bus.emit('sound:play', 'build');
+  bus.emit('hud:update');
+  return true;
+}
