@@ -218,3 +218,37 @@ describe('Phase 2 Civic Happiness & Windmill-Bakery Flour Chain', () => {
     assert.ok(state.economy.targetHappiness >= 75);
   });
 });
+
+describe('v1.3 Complete Medieval Industries (Blacksmith, Sheep/Weaver, Brewery, Town Hall)', () => {
+  it('crafts Tools from Iron Ore + Charcoal, weaves Cloth, and boosts tax with Town Hall', () => {
+    const bus = new EventBus();
+    const state = createInitialGameState();
+    state.resources.gold = 400;
+    state.resources.plank = 80;
+    state.resources.stone = 50;
+    state.resources.tools = 10;
+    state.resources.iron_ore = 4;
+    state.resources.charcoal = 4;
+    state.resources.wool = 6;
+
+    // Add extra townhouses so we have plenty of workers & carriers
+    assert.equal(placeBuilding(state, bus, 'townhouse', 17, 11), true);
+    assert.equal(placeBuilding(state, bus, 'townhouse', 11, 11), true);
+    assert.equal(placeBuilding(state, bus, 'blacksmith', 11, 14), true);
+    assert.equal(placeBuilding(state, bus, 'weaver', 11, 17), true);
+    assert.equal(placeBuilding(state, bus, 'town_hall', 17, 17), true);
+
+    const toolsBefore = state.resources.tools;
+    const clothBefore = state.resources.cloth;
+
+    for (let i = 0; i < 600; i++) {
+      state.tick += 1;
+      tickTownies(state, bus, 0.1);
+      tickEconomy(state, bus, 0.1);
+    }
+
+    assert.ok(state.resources.tools > toolsBefore, 'Blacksmith should craft tools from iron_ore + charcoal');
+    assert.ok(state.resources.cloth > clothBefore, 'Weaver should craft cloth from wool');
+    assert.ok(state.economy.civicBonus >= 15, 'Town Hall should contribute +15 civic bonus');
+  });
+});

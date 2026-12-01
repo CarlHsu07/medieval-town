@@ -103,8 +103,14 @@ export function importStateJson(jsonStr: string): GameState | null {
 function sanitizeLoadedState(state: GameState): GameState {
   state.schemaVersion = CURRENT_SCHEMA_VERSION;
   state.resources.stone ??= 0;
+  state.resources.charcoal ??= 0;
+  state.resources.iron_ore ??= 0;
+  state.resources.tools ??= 0;
   state.resources.flour ??= 0;
   state.resources.fish ??= 0;
+  state.resources.ale ??= 0;
+  state.resources.wool ??= 0;
+  state.resources.cloth ??= 0;
   state.economy.civicBonus ??= 0;
   for (const tile of state.tiles) {
     if (tile.roadTier === undefined) {

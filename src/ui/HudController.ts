@@ -155,6 +155,7 @@ export class HudController {
       if (def.cost.log) costParts.push(`🪵${def.cost.log}`);
       if (def.cost.plank) costParts.push(`🪚${def.cost.plank}`);
       if (def.cost.stone) costParts.push(`🪨${def.cost.stone}`);
+      if (def.cost.tools) costParts.push(`🔧${def.cost.tools}`);
 
       btn.innerHTML = `
         <span class="b-icon">${def.icon}</span>
@@ -277,13 +278,9 @@ export class HudController {
     this.el('res-gold').textContent = String(Math.floor(state.resources.gold));
     this.el('res-pop').textContent = String(state.townies.length);
     this.el('res-happy').textContent = `${Math.round(state.economy.happiness)}%`;
-    this.el('res-log').textContent = String(state.resources.log);
-    this.el('res-plank').textContent = String(state.resources.plank);
-    this.el('res-stone').textContent = String(state.resources.stone);
-    this.el('res-wheat').textContent = String(state.resources.wheat);
-    this.el('res-flour').textContent = String(state.resources.flour);
-    this.el('res-bread').textContent = String(state.resources.bread);
-    this.el('res-fish').textContent = String(state.resources.fish);
+    for (const r of RESOURCE_LIST) {
+      this.el(`res-${r}`).textContent = String(state.resources[r]);
+    }
     this.el('hud-day').textContent = `第 ${state.day} 天`;
     this.el('hud-day-bar').style.width = `${Math.round(state.dayProgress * 100)}%`;
 
@@ -374,7 +371,12 @@ export class HudController {
       if (def.dailyCommerceGold) {
         detailsHtml += `<div class="insp-row"><span>每日商業收益</span><strong>+${def.dailyCommerceGold} 💰</strong></div>`;
       }
-      if (def.recipe?.input) {
+      if (def.recipe?.inputs && def.recipe.inputs.length > 0) {
+        for (const ing of def.recipe.inputs) {
+          const cur = getBufferAmount(b.inputBuffer, ing.resource);
+          detailsHtml += `<div class="insp-row"><span>原料槽 (${RESOURCES[ing.resource].icon} ${RESOURCES[ing.resource].name})</span><strong>${cur}</strong></div>`;
+        }
+      } else if (def.recipe?.input) {
         const res = def.recipe.input.resource;
         const cur = getBufferAmount(b.inputBuffer, res);
         detailsHtml += `<div class="insp-row"><span>原料槽 (${RESOURCES[res].icon} ${RESOURCES[res].name})</span><strong>${cur} / ${def.inputMax}</strong></div>`;
@@ -716,20 +718,20 @@ export class HudController {
       bodyHtml = `
         <div class="guide-box">
           <div class="guide-card">
-            <strong>🪵 建材產線（木材 & 石材）</strong><br/>
-            森林旁建「伐木小屋」→「鋸木廠」產出木板；岩石礦脈旁建「採石場」開採石材，用來建造石板路、酒館、市集與教堂！
+            <strong>🪵 建材與鍛造產線</strong><br/>
+            「伐木小屋」→「鋸木廠」產木板；「木炭窯」燒原木成木炭；岩脈旁「採石場 / 鐵礦場」→「鍛造坊」合製工具（有工具庫存時全鎮產速 +15%）！
           </div>
           <div class="guide-card">
-            <strong>🥖 糧食產線（麵包 & 鮮魚）</strong><br/>
-            「小麥農場」→「風車磨坊」磨成麵粉 →「麵包坊」可加倍烤製麵包；水邊還可建「漁夫小屋」捕撈鮮魚讓居民吃飽！
+            <strong>🥖 糧食、釀酒與衣物鏈</strong><br/>
+            「小麥農場」→「風車磨坊 / 麵包坊 / 釀酒廠（麥酒給酒館）」；水邊「漁夫小屋」捕鮮魚；「牧羊場」→「織布坊」產衣物供「市集」貿易生財！
           </div>
           <div class="guide-card">
-            <strong>⛪ 民心與商業設施</strong><br/>
-            建造「水井、市集、酒館、教堂」可大幅提升民心與每日商業金幣收入；鋪設「石板路」讓搬運速度提升 90%！
+            <strong>🏰 公共設施與市政</strong><br/>
+            「水井、草藥鋪（減緩飢餓）、酒館、教堂」提升民心；「市政廳」讓民宅稅收 +25%；「石板路」移速 +90%！
           </div>
           <div class="guide-card">
             <strong>👆 精準建造與鋪路</strong><br/>
-            點擊地圖後建築中心會自動對齊落點，並可使用「↖ ↗ ↙ ↘」微調一格，確認滿意再按下「✅ 確認建造」。
+            點擊地圖後建築中心對齊落點，可用「↖ ↗ ↙ ↘」微調一格，確認再按「✅ 確認建造」。
           </div>
         </div>
       `;
@@ -737,15 +739,14 @@ export class HudController {
       bodyHtml = `
         <div class="guide-box">
           <div class="guide-card">
-            <strong>v1.2 建築大擴充與精準建造</strong><br/>
-            • 新增 8 種中世紀建設：石板路、採石場、漁夫小屋、風車磨坊、水井、酒館、市集與教堂！<br/>
-            • 底部建造列升級為五大分類分頁，找建築更順手。<br/>
-            • 修正建築點擊定位改為中心對齊，並新增「↖ ↗ ↙ ↘」四方向一格微調鍵。<br/>
-            • 全面升級精緻微像素畫風，畫面更銳利、手機遊玩更省電流暢。
+            <strong>v1.3 完整中世紀產業鏈登場</strong><br/>
+            • 新增 8 種建設：牧羊場、織布坊、鐵礦場、木炭窯、鍛造坊、釀酒廠、草藥鋪與市政廳（全鎮共 23 種建設、13 種物資）！<br/>
+            • 鍛造坊支援雙原料合成「工具」，全鎮工坊效率提升 15%。<br/>
+            • 市集會自動販售衣物賺取額外金幣，酒館優先供應麥酒，市政廳提升 25% 民宅稅收。
           </div>
           <div class="guide-card">
-            <strong>v1.1 行動體驗強化</strong><br/>
-            • 新增固定單行訊息列與城鎮歷史日誌、省電模式、靜音預設音效與斷糧自動降速保護。
+            <strong>v1.2 建築大擴充與精準建造</strong><br/>
+            • 新增石板路、採石場、漁夫小屋、風車磨坊、水井、酒館、市集與教堂，並升級微像素畫風與中心對齊微調。
           </div>
         </div>
       `;

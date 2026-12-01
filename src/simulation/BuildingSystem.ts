@@ -17,37 +17,32 @@ import {
 } from '../world/WorldMap';
 
 export function canAfford(state: GameState, cost: ResourceCost): boolean {
-  if (cost.gold && state.resources.gold < cost.gold) return false;
-  if (cost.log && state.resources.log < cost.log) return false;
-  if (cost.plank && state.resources.plank < cost.plank) return false;
-  if (cost.stone && state.resources.stone < cost.stone) return false;
-  if (cost.wheat && state.resources.wheat < cost.wheat) return false;
-  if (cost.flour && state.resources.flour < cost.flour) return false;
-  if (cost.bread && state.resources.bread < cost.bread) return false;
-  if (cost.fish && state.resources.fish < cost.fish) return false;
+  for (const [key, val] of Object.entries(cost)) {
+    if (!val) continue;
+    if (key === 'gold') {
+      if (state.resources.gold < val) return false;
+    } else if (state.resources[key as ResourceType] < val) {
+      return false;
+    }
+  }
   return true;
 }
 
 export function spendCost(state: GameState, cost: ResourceCost): void {
-  if (cost.gold) state.resources.gold -= cost.gold;
-  if (cost.log) state.resources.log -= cost.log;
-  if (cost.plank) state.resources.plank -= cost.plank;
-  if (cost.stone) state.resources.stone -= cost.stone;
-  if (cost.wheat) state.resources.wheat -= cost.wheat;
-  if (cost.flour) state.resources.flour -= cost.flour;
-  if (cost.bread) state.resources.bread -= cost.bread;
-  if (cost.fish) state.resources.fish -= cost.fish;
+  for (const [key, val] of Object.entries(cost)) {
+    if (!val) continue;
+    if (key === 'gold') state.resources.gold -= val;
+    else state.resources[key as ResourceType] -= val;
+  }
 }
 
 export function refundHalfCost(state: GameState, cost: ResourceCost): void {
-  if (cost.gold) state.resources.gold += Math.floor(cost.gold * 0.5);
-  if (cost.log) state.resources.log += Math.floor(cost.log * 0.5);
-  if (cost.plank) state.resources.plank += Math.floor(cost.plank * 0.5);
-  if (cost.stone) state.resources.stone += Math.floor(cost.stone * 0.5);
-  if (cost.wheat) state.resources.wheat += Math.floor(cost.wheat * 0.5);
-  if (cost.flour) state.resources.flour += Math.floor(cost.flour * 0.5);
-  if (cost.bread) state.resources.bread += Math.floor(cost.bread * 0.5);
-  if (cost.fish) state.resources.fish += Math.floor(cost.fish * 0.5);
+  for (const [key, val] of Object.entries(cost)) {
+    if (!val) continue;
+    const refund = Math.floor(val * 0.5);
+    if (key === 'gold') state.resources.gold += refund;
+    else state.resources[key as ResourceType] += refund;
+  }
 }
 
 export interface PlacementCheck {
@@ -139,7 +134,13 @@ export function placeBuilding(
   }
 
   const building = createBuildingInstance(state, type, gx, gy);
-  if (type === 'well' || type === 'church' || type === 'market') {
+  if (
+    type === 'well' ||
+    type === 'herbary' ||
+    type === 'church' ||
+    type === 'market' ||
+    type === 'town_hall'
+  ) {
     building.statusText = '正常運作中';
   }
   for (let dy = 0; dy < def.height; dy++) {

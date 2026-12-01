@@ -163,13 +163,46 @@ export function findBestHaulJob(
   const warehouse = getNearestWarehouse(state, townie.x, townie.y);
   if (!warehouse) return null;
 
-  // Priority 1: Supply workshops & service buildings (e.g., Sawmill, Windmill, Bakery, Tavern)
+  // Priority 1: Supply workshops & service buildings (supports single, dual-alt, and multi-ingredient recipes)
   for (const dst of state.buildings) {
     if (dst.unreachableCooldown > 0) continue;
     const def = BUILDINGS[dst.type];
-    if (!def.recipe?.input) continue;
+    if (!def.recipe) continue;
 
-    // Support dual-input recipes (e.g. Bakery prefers Flour, falls back to Wheat)
+    if (def.recipe.inputs && def.recipe.inputs.length > 0) {
+      let totalIn = 0;
+      for (const ing of def.recipe.inputs) {
+        totalIn +=
+          getBufferAmount(dst.inputBuffer, ing.resource) +
+          getBufferAmount(dst.reservedIn, ing.resource);
+      }
+      const spaceLeft = def.inputMax - totalIn;
+      if (spaceLeft <= 0) continue;
+
+      // Supply whichever ingredient currently has the lowest stock in the workshop
+      const sortedIngs = [...def.recipe.inputs].sort((a, b) => {
+        const ca =
+          getBufferAmount(dst.inputBuffer, a.resource) +
+          getBufferAmount(dst.reservedIn, a.resource);
+        const cb =
+          getBufferAmount(dst.inputBuffer, b.resource) +
+          getBufferAmount(dst.reservedIn, b.resource);
+        return ca - cb;
+      });
+
+      for (const ing of sortedIngs) {
+        const cur =
+          getBufferAmount(dst.inputBuffer, ing.resource) +
+          getBufferAmount(dst.reservedIn, ing.resource);
+        if (cur >= Math.ceil(def.inputMax / def.recipe.inputs.length)) continue;
+        const job = tryCreateSupplyJob(state, warehouse, dst, ing.resource, spaceLeft);
+        if (job) return job;
+      }
+      continue;
+    }
+
+    if (!def.recipe.input) continue;
+
     const primaryRes = def.recipe.input.resource;
     const altRes = def.recipe.altInput?.resource;
     const totalIn =

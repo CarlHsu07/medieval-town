@@ -29,19 +29,23 @@ export function getProductivityMultiplier(state: GameState): number {
 
 export function computeCivicHappinessBonus(state: GameState): number {
   let wellBonus = 0;
+  let herbaryBonus = 0;
   let marketBonus = 0;
   let tavernBonus = 0;
   let churchBonus = 0;
+  let townHallBonus = 0;
 
   for (const b of state.buildings) {
     const def = BUILDINGS[b.type];
     if (!def.happinessBonus) continue;
     if (b.type === 'well') wellBonus = Math.min(12, wellBonus + def.happinessBonus);
+    else if (b.type === 'herbary') herbaryBonus = Math.min(16, herbaryBonus + def.happinessBonus);
     else if (b.type === 'market') marketBonus = Math.min(16, marketBonus + def.happinessBonus);
     else if (b.type === 'tavern') tavernBonus = Math.min(24, tavernBonus + def.happinessBonus);
     else if (b.type === 'church') churchBonus = Math.min(18, churchBonus + def.happinessBonus);
+    else if (b.type === 'town_hall') townHallBonus = Math.min(15, townHallBonus + def.happinessBonus);
   }
-  return wellBonus + marketBonus + tavernBonus + churchBonus;
+  return wellBonus + herbaryBonus + marketBonus + tavernBonus + churchBonus + townHallBonus;
 }
 
 export function recalculateTargetHappiness(state: GameState): void {
@@ -75,13 +79,18 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
     state.day += 1;
 
     const taxCfg = getTaxConfig(state.economy.taxLevel);
+    const hasTownHall = state.buildings.some((b) => b.type === 'town_hall');
+    const townHallMult = hasTownHall ? 1.25 : 1.0;
     let totalTax = 0;
 
     for (const b of state.buildings) {
       if (b.type === 'townhouse') {
         const residents = state.townies.filter((t) => t.homeBuildingId === b.id).length;
         if (residents <= 0) continue;
-        const houseTax = Math.max(1, Math.round(residents * BASE_TAX_PER_RESIDENT * taxCfg.multiplier));
+        const houseTax = Math.max(
+          1,
+          Math.round(residents * BASE_TAX_PER_RESIDENT * taxCfg.multiplier * townHallMult)
+        );
         totalTax += houseTax;
         bus.emit('floating:spawn', {
           gx: b.x + b.width * 0.5,
@@ -91,8 +100,14 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
         });
       } else if (b.type === 'market' || b.type === 'tavern') {
         const def = BUILDINGS[b.type];
-        const bonus =
+        let bonus =
           (def.dailyCommerceGold ?? 0) + (b.type === 'market' ? Math.floor(pop * 0.6) : 0);
+        // Market trades surplus Cloth for extra gold each day
+        if (b.type === 'market' && state.resources.cloth > 0) {
+          const sold = Math.min(state.resources.cloth, Math.max(1, Math.floor(pop / 4)));
+          state.resources.cloth -= sold;
+          bonus += sold * 8;
+        }
         if (bonus > 0) {
           totalTax += bonus;
           bus.emit('floating:spawn', {

@@ -960,6 +960,192 @@ function bakeChurch(): BakedSprite {
   return { canvas, anchorX: ax, anchorY: ay };
 }
 
+function bakeHerbary(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(76, 80);
+  const ax = 38;
+  const ay = 40;
+  drawGroundPad(ctx, ax, ay, 1, 1, 'rgba(72,110,56,0.55)', 'rgba(56,88,44,0.45)');
+  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.16, 0.68, 0.64, 0, 12, 'timber');
+  drawPixelGableRoof(ctx, ax, ay, 0.14, 0.14, 0.72, 0.68, 11, 10, 'shingle_green', 'timber');
+  // Herb planter boxes in front
+  const p = isoPt(ax, ay, 0.45, 0.88, 0);
+  ctx.fillStyle = '#5c381c';
+  ctx.fillRect(p[0] - 6, p[1] - 3, 12, 3);
+  ctx.fillStyle = '#4ade80';
+  ctx.fillRect(p[0] - 5, p[1] - 5, 3, 2);
+  ctx.fillStyle = '#c084fc';
+  ctx.fillRect(p[0] + 1, p[1] - 5, 3, 2);
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeSheepFarm(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(136, 132);
+  const ax = 68;
+  const ay = 64;
+  drawGroundPad(ctx, ax, ay, 2, 2, '#629440', '#588738');
+  // Wooden pasture fence perimeter
+  const corners = [
+    isoPt(ax, ay, 0.08, 0.08),
+    isoPt(ax, ay, 1.92, 0.08),
+    isoPt(ax, ay, 1.92, 1.92),
+    isoPt(ax, ay, 0.08, 1.92),
+  ];
+  ctx.strokeStyle = '#5c3c21';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(corners[0][0], corners[0][1]);
+  ctx.lineTo(corners[1][0], corners[1][1]);
+  ctx.lineTo(corners[2][0], corners[2][1]);
+  ctx.lineTo(corners[3][0], corners[3][1]);
+  ctx.closePath();
+  ctx.stroke();
+
+  // Shepherd barn
+  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 0.85, 0.85, 0, 14, 'wood');
+  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 0.89, 0.89, 13, 11, 'shingle_orange', 'wood');
+
+  // Tiny fluffy pixel sheep in pasture
+  const sheepPts = [
+    isoPt(ax, ay, 1.35, 0.65),
+    isoPt(ax, ay, 0.65, 1.45),
+    isoPt(ax, ay, 1.4, 1.4),
+  ];
+  for (const s of sheepPts) {
+    ctx.fillStyle = '#24140a';
+    ctx.fillRect(s[0] - 4, s[1] - 5, 8, 5);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(s[0] - 3, s[1] - 4, 6, 3);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(s[0] + 2, s[1] - 4, 2, 2);
+  }
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeIronMine(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(136, 132);
+  const ax = 68;
+  const ay = 64;
+  drawGroundPad(ctx, ax, ay, 2, 2, 'rgba(84,88,94,0.62)', 'rgba(66,70,76,0.52)');
+  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.16, 1.05, 1.0, 0, 16, 'stone');
+  drawPixelGableRoof(ctx, ax, ay, 0.14, 0.14, 1.09, 1.04, 15, 12, 'shingle_brown', 'stone');
+  // Dark mine shaft portal + ore cart
+  const portal = isoPt(ax, ay, 0.68, 1.18, 0);
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(portal[0] - 5, portal[1] - 10, 10, 10);
+  ctx.fillStyle = '#5c3c21';
+  ctx.fillRect(portal[0] - 6, portal[1] - 11, 12, 2);
+
+  const cart = isoPt(ax, ay, 1.42, 1.42, 0);
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(cart[0] - 6, cart[1] - 6, 11, 6);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(cart[0] - 4, cart[1] - 8, 7, 3);
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeCharcoalKiln(working: boolean): BakedSprite {
+  const { canvas, ctx } = makeCanvas(76, 80);
+  const ax = 38;
+  const ay = 40;
+  drawGroundPad(ctx, ax, ay, 1, 1, 'rgba(62,56,52,0.58)', 'rgba(46,42,38,0.48)');
+  drawPixelIsoBox(ctx, ax, ay, 0.18, 0.18, 0.64, 0.64, 0, 12, 'stone', '#475569');
+  drawPixelGableRoof(ctx, ax, ay, 0.22, 0.22, 0.56, 0.56, 12, 9, 'stone', 'stone');
+  // Glowing charcoal vent
+  const vent = isoPt(ax, ay, 0.5, 0.82, 0);
+  ctx.fillStyle = working ? '#f97316' : '#1e293b';
+  ctx.fillRect(vent[0] - 3, vent[1] - 5, 6, 5);
+  if (working) {
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(vent[0] - 1, vent[1] - 3, 2, 2);
+  }
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeBrewery(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(136, 132);
+  const ax = 68;
+  const ay = 64;
+  drawGroundPad(ctx, ax, ay, 2, 2, 'rgba(92,76,54,0.5)', 'rgba(72,58,40,0.4)');
+  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.16, 1.54, 1.46, 0, 10, 'stone');
+  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.16, 1.54, 1.46, 10, 12, 'timber');
+  drawPixelGableRoof(ctx, ax, ay, 0.14, 0.14, 1.58, 1.5, 21, 16, 'shingle_orange', 'timber');
+  const ch = isoPt(ax, ay, 0.55, 0.55, 29);
+  drawPixelChimney(ctx, ch[0], ch[1], 13);
+  // Copper mash barrel in front
+  const br = isoPt(ax, ay, 1.45, 1.65, 0);
+  ctx.fillStyle = '#451a03';
+  ctx.fillRect(br[0] - 5, br[1] - 8, 9, 8);
+  ctx.fillStyle = '#d97706';
+  ctx.fillRect(br[0] - 4, br[1] - 7, 7, 6);
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeWeaver(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(136, 132);
+  const ax = 68;
+  const ay = 64;
+  drawGroundPad(ctx, ax, ay, 2, 2, 'rgba(88,74,58,0.48)', 'rgba(70,58,44,0.38)');
+  drawPixelIsoBox(ctx, ax, ay, 0.18, 0.2, 1.54, 1.48, 0, 20, 'timber');
+  drawPixelGableRoof(ctx, ax, ay, 0.16, 0.18, 1.58, 1.52, 19, 16, 'shingle_red', 'timber');
+  // Colorful cloth bolts displayed outside
+  const rack = isoPt(ax, ay, 1.38, 1.68, 0);
+  ctx.fillStyle = '#ec4899';
+  ctx.fillRect(rack[0] - 7, rack[1] - 7, 4, 7);
+  ctx.fillStyle = '#3b82f6';
+  ctx.fillRect(rack[0] - 2, rack[1] - 7, 4, 7);
+  ctx.fillStyle = '#eab308';
+  ctx.fillRect(rack[0] + 3, rack[1] - 7, 4, 7);
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeBlacksmith(working: boolean): BakedSprite {
+  const { canvas, ctx } = makeCanvas(136, 132);
+  const ax = 68;
+  const ay = 64;
+  drawGroundPad(ctx, ax, ay, 2, 2, 'rgba(76,72,70,0.58)', 'rgba(58,54,52,0.48)');
+  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.16, 1.38, 1.32, 0, 18, 'stone');
+  drawPixelGableRoof(ctx, ax, ay, 0.14, 0.14, 1.42, 1.36, 17, 15, 'shingle_brown', 'stone');
+  const ch = isoPt(ax, ay, 0.55, 0.55, 25);
+  drawPixelChimney(ctx, ch[0], ch[1], 16);
+  // Glowing forge hearth + anvil in yard
+  const hearth = isoPt(ax, ay, 1.15, 1.5, 0);
+  ctx.fillStyle = '#292524';
+  ctx.fillRect(hearth[0] - 5, hearth[1] - 8, 10, 8);
+  ctx.fillStyle = working ? '#fb923c' : '#44403c';
+  ctx.fillRect(hearth[0] - 3, hearth[1] - 6, 6, 5);
+
+  const anvil = isoPt(ax, ay, 1.62, 1.25, 0);
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(anvil[0] - 4, anvil[1] - 5, 8, 5);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(anvil[0] - 5, anvil[1] - 6, 10, 2);
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeTownHall(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(148, 162);
+  const ax = 74;
+  const ay = 86;
+  drawGroundPad(ctx, ax, ay, 2, 2, 'rgba(104,96,86,0.55)', 'rgba(84,78,70,0.45)');
+  drawPixelIsoBox(ctx, ax, ay, 0.12, 0.14, 1.76, 1.68, 0, 16, 'stone');
+  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.18, 1.68, 1.6, 16, 16, 'timber');
+  drawPixelGableRoof(ctx, ax, ay, 0.14, 0.16, 1.72, 1.64, 31, 18, 'shingle_red', 'timber');
+  // Central clock / bell tower
+  drawPixelIsoBox(ctx, ax, ay, 0.62, 0.62, 0.72, 0.72, 34, 22, 'stone');
+  drawPixelGableRoof(ctx, ax, ay, 0.58, 0.58, 0.8, 0.8, 55, 14, 'shingle_blue', 'stone');
+  // Clock face & golden banner
+  const clk = isoPt(ax, ay, 0.98, 1.35, 45);
+  ctx.fillStyle = '#fef3c7';
+  ctx.fillRect(clk[0] - 3, clk[1] - 3, 6, 6);
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(clk[0], clk[1] - 2, 1, 2);
+  ctx.fillRect(clk[0], clk[1], 2, 1);
+
+  const door = isoPt(ax, ay, 1.0, 1.82, 0);
+  drawPixelDoor(ctx, door[0] - 4, door[1] - 12, 8, 11);
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
 function bakeCarryBundle(res: ResourceType): BakedSprite {
   const { canvas, ctx } = makeCanvas(14, 10);
   const ax = 7;
@@ -983,6 +1169,23 @@ function bakeCarryBundle(res: ResourceType): BakedSprite {
     ctx.fillRect(3, 3, 8, 4);
     ctx.fillStyle = '#cbd5e1';
     ctx.fillRect(3, 3, 4, 2);
+  } else if (res === 'charcoal') {
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(3, 3, 8, 4);
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(4, 3, 3, 2);
+  } else if (res === 'iron_ore') {
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(3, 3, 8, 4);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(4, 3, 4, 2);
+    ctx.fillStyle = '#f97316';
+    ctx.fillRect(7, 5, 2, 1);
+  } else if (res === 'tools') {
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(3, 3, 8, 2);
+    ctx.fillStyle = '#855a32';
+    ctx.fillRect(6, 5, 2, 2);
   } else if (res === 'wheat') {
     ctx.fillStyle = '#eab308';
     ctx.fillRect(3, 3, 8, 4);
@@ -1000,6 +1203,21 @@ function bakeCarryBundle(res: ResourceType): BakedSprite {
     ctx.fillRect(3, 3, 7, 4);
     ctx.fillStyle = '#dbeafe';
     ctx.fillRect(4, 4, 4, 2);
+  } else if (res === 'ale') {
+    ctx.fillStyle = '#d97706';
+    ctx.fillRect(3, 3, 8, 4);
+    ctx.fillStyle = '#fef3c7';
+    ctx.fillRect(3, 3, 8, 1);
+  } else if (res === 'wool') {
+    ctx.fillStyle = '#f1f5f9';
+    ctx.fillRect(3, 3, 8, 4);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(5, 5, 4, 2);
+  } else if (res === 'cloth') {
+    ctx.fillStyle = '#ec4899';
+    ctx.fillRect(3, 3, 8, 4);
+    ctx.fillStyle = '#fbcfe8';
+    ctx.fillRect(3, 3, 8, 2);
   } else {
     ctx.fillStyle = '#c87d32';
     ctx.fillRect(3, 3, 8, 4);
@@ -1030,13 +1248,23 @@ export class SpriteBank {
     this.buildings.set('bakery_idle', bakeBakery(false));
     this.buildings.set('bakery_work', bakeBakery(true));
     this.buildings.set('well', bakeWell());
+    this.buildings.set('herbary', bakeHerbary());
     this.buildings.set('quarry', bakeQuarry());
+    this.buildings.set('sheep_farm', bakeSheepFarm());
+    this.buildings.set('iron_mine', bakeIronMine());
     this.buildings.set('fisherman', bakeFisherman());
+    this.buildings.set('charcoal_kiln_idle', bakeCharcoalKiln(false));
+    this.buildings.set('charcoal_kiln_work', bakeCharcoalKiln(true));
     this.buildings.set('windmill_0', bakeWindmill(0));
     this.buildings.set('windmill_1', bakeWindmill(1));
+    this.buildings.set('brewery', bakeBrewery());
+    this.buildings.set('weaver', bakeWeaver());
+    this.buildings.set('blacksmith_idle', bakeBlacksmith(false));
+    this.buildings.set('blacksmith_work', bakeBlacksmith(true));
     this.buildings.set('tavern', bakeTavern());
     this.buildings.set('market', bakeMarket());
     this.buildings.set('church', bakeChurch());
+    this.buildings.set('town_hall', bakeTownHall());
 
     for (const isPine of [true, false]) {
       for (const tier of [0, 1, 2]) {
@@ -1053,7 +1281,22 @@ export class SpriteBank {
       this.townies.set(`${col}_1`, bakeTownie(col, 1));
     }
 
-    for (const res of ['log', 'plank', 'stone', 'wheat', 'flour', 'bread', 'fish'] as ResourceType[]) {
+    const allRes: ResourceType[] = [
+      'log',
+      'plank',
+      'stone',
+      'charcoal',
+      'iron_ore',
+      'tools',
+      'wheat',
+      'flour',
+      'bread',
+      'fish',
+      'ale',
+      'wool',
+      'cloth',
+    ];
+    for (const res of allRes) {
       this.bundles.set(res, bakeCarryBundle(res));
     }
   }
@@ -1062,6 +1305,12 @@ export class SpriteBank {
     this.ensureBaked();
     if (type === 'bakery') {
       return this.buildings.get(isWorking ? 'bakery_work' : 'bakery_idle') ?? null;
+    }
+    if (type === 'charcoal_kiln') {
+      return this.buildings.get(isWorking ? 'charcoal_kiln_work' : 'charcoal_kiln_idle') ?? null;
+    }
+    if (type === 'blacksmith') {
+      return this.buildings.get(isWorking ? 'blacksmith_work' : 'blacksmith_idle') ?? null;
     }
     if (type === 'windmill') {
       return this.buildings.get(`windmill_${animFrame % 2}`) ?? null;

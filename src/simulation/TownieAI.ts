@@ -135,21 +135,36 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
           ? getBufferAmount(wb.outputBuffer, out.resource) + out.amount <= def.outputMax
           : true;
 
-        const hasPrimary = def.recipe.input
-          ? getBufferAmount(wb.inputBuffer, def.recipe.input.resource) >= def.recipe.input.amount
-          : true;
-        const hasAlt = def.recipe.altInput
-          ? getBufferAmount(wb.inputBuffer, def.recipe.altInput.resource) >=
-            def.recipe.altInput.amount
-          : false;
+        let hasInputs = true;
+        let missingHint = '';
+        if (def.recipe.inputs && def.recipe.inputs.length > 0) {
+          const missing = def.recipe.inputs.filter(
+            (ing) => getBufferAmount(wb.inputBuffer, ing.resource) < ing.amount
+          );
+          if (missing.length > 0) {
+            hasInputs = false;
+            missingHint = missing.map((m) => RESOURCES[m.resource].name).join(' + ');
+          }
+        } else if (def.recipe.input) {
+          const hasPrimary =
+            getBufferAmount(wb.inputBuffer, def.recipe.input.resource) >= def.recipe.input.amount;
+          const hasAlt = def.recipe.altInput
+            ? getBufferAmount(wb.inputBuffer, def.recipe.altInput.resource) >=
+              def.recipe.altInput.amount
+            : false;
+          if (!hasPrimary && !hasAlt) {
+            hasInputs = false;
+            const altHint = def.recipe.altInput
+              ? ` / ${RESOURCES[def.recipe.altInput.resource].name}`
+              : '';
+            missingHint = `${RESOURCES[def.recipe.input.resource].name}${altHint}`;
+          }
+        }
 
         if (!hasSpace && out) {
           wb.statusText = `輸出槽已滿 (${RESOURCES[out.resource].name})`;
-        } else if (!hasPrimary && !hasAlt && def.recipe.input) {
-          const altHint = def.recipe.altInput
-            ? ` / ${RESOURCES[def.recipe.altInput.resource].name}`
-            : '';
-          wb.statusText = `等待原料: ${RESOURCES[def.recipe.input.resource].name}${altHint}`;
+        } else if (!hasInputs) {
+          wb.statusText = `等待原料: ${missingHint}`;
         } else {
           const access = getBuildingAccessTiles(state, wb);
           const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
@@ -195,11 +210,14 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
 export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
   rebalanceWorkers(state);
   const moodMult = getProductivityMultiplier(state);
+  const hasHerbary = state.buildings.some((b) => b.type === 'herbary');
+  const hungerRate = hasHerbary ? 2.55 : 3.1;
+  const toolsMult = state.resources.tools > 0 ? 1.15 : 1.0;
 
   for (const townie of state.townies) {
     townie.prevX = townie.x;
     townie.prevY = townie.y;
-    townie.hunger = Math.min(100, townie.hunger + dt * 3.1);
+    townie.hunger = Math.min(100, townie.hunger + dt * hungerRate);
 
     switch (townie.state) {
       case 'IDLE': {
@@ -309,7 +327,20 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           }
 
           let duration = def.recipe.durationSec;
-          if (def.recipe.input) {
+          if (def.recipe.inputs && def.recipe.inputs.length > 0) {
+            const ready = def.recipe.inputs.every(
+              (ing) => getBufferAmount(wb.inputBuffer, ing.resource) >= ing.amount
+            );
+            if (!ready) {
+              townie.job = null;
+              townie.state = 'IDLE';
+              wb.statusText = '等待鍛造原料';
+              break;
+            }
+            for (const ing of def.recipe.inputs) {
+              addBufferAmount(wb.inputBuffer, ing.resource, -ing.amount);
+            }
+          } else if (def.recipe.input) {
             const primaryAvail = getBufferAmount(wb.inputBuffer, def.recipe.input.resource);
             if (primaryAvail >= def.recipe.input.amount) {
               addBufferAmount(wb.inputBuffer, def.recipe.input.resource, -def.recipe.input.amount);
@@ -333,12 +364,12 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           }
 
           townie.state = 'WORKING';
-          townie.actionTimer = duration / moodMult;
+          townie.actionTimer = duration / (moodMult * toolsMult);
           wb.isWorking = true;
           wb.productionProgress = 0;
           wb.statusText = def.recipe.output
             ? `生產中 (${RESOURCES[def.recipe.output.resource].name})`
-            : '釀酒營業中 🍺';
+            : '營業服務中 🍺';
         }
         break;
       }
