@@ -3,9 +3,15 @@ import assert from 'node:assert/strict';
 import { EventBus } from '../src/core/EventBus';
 import { MessageLog } from '../src/core/MessageLog';
 import { gridCenterToWorld, worldToGrid } from '../src/world/IsoMath';
-import { findPathToAny } from '../src/world/Pathfinder';
+import { planRoadPath, findPathToAny } from '../src/world/Pathfinder';
+import { sortIsometricItems } from '../src/world/IsoSort';
 import { createInitialGameState } from '../src/simulation/GameState';
-import { demolishAt, placeBuilding, tickEnvironmentRegrowth } from '../src/simulation/BuildingSystem';
+import {
+  demolishAt,
+  placeBuilding,
+  placeRoadBatch,
+  tickEnvironmentRegrowth,
+} from '../src/simulation/BuildingSystem';
 import { cancelTownieJob, tickTownies } from '../src/simulation/TownieAI';
 import { setTaxLevel, tickEconomy } from '../src/simulation/EconomySystem';
 import { exportStateJson, importStateJson } from '../src/storage/SaveManager';
@@ -138,5 +144,45 @@ describe('MessageLog filtering', () => {
     assert.equal(log.getLatest()?.category, 'alert');
     assert.equal(log.getAll('economy').length, 1);
     assert.equal(log.getAll('all').length, 3);
+  });
+});
+
+describe('IsoSort topological Z-ordering for adjacent multi-tile buildings', () => {
+  it('orders adjacent 2x2 buildings and surrounding townies without clipping cycles', () => {
+    const backBuilding = { id: 'B_back', minX: 14, maxX: 16, minY: 14, maxY: 16, depth: 31.5 };
+    const rightAdj = { id: 'B_right', minX: 16, maxX: 18, minY: 14, maxY: 16, depth: 33.5 };
+    const frontAdj = { id: 'B_front', minX: 14, maxX: 16, minY: 16, maxY: 18, depth: 33.5 };
+    const townieBehind = { id: 'T_behind', minX: 14.35, maxX: 14.65, minY: 13.35, maxY: 13.65, depth: 29 };
+    const townieInFront = { id: 'T_front', minX: 14.35, maxX: 14.65, minY: 16.35, maxY: 16.65, depth: 32 };
+
+    const sorted = sortIsometricItems([
+      rightAdj,
+      townieInFront,
+      backBuilding,
+      frontAdj,
+      townieBehind,
+    ]);
+    const idx = (id: string) => sorted.findIndex((x) => x.id === id);
+
+    assert.ok(idx('T_behind') < idx('B_back'), 'Townie behind must draw before back building');
+    assert.ok(idx('B_back') < idx('B_right'), 'Back building must draw before +X adjacent building');
+    assert.ok(idx('B_back') < idx('B_front'), 'Back building must draw before +Y adjacent building');
+    assert.ok(idx('B_back') < idx('T_front'), 'Back building must draw before townie in front');
+  });
+});
+
+describe('Road Start-to-End Planner & Batch Build', () => {
+  it('plans a multi-tile road segment and builds all new tiles in one batch', () => {
+    const bus = new EventBus();
+    const state = createInitialGameState();
+    const goldBefore = state.resources.gold;
+
+    const plan = planRoadPath(state, { x: 10, y: 14 }, { x: 12, y: 16 });
+    assert.equal(plan.reachable, true);
+    assert.ok(plan.newTiles.length >= 5, 'Expected at least 5 road tiles');
+
+    const built = placeRoadBatch(state, bus, plan.tiles);
+    assert.equal(built, plan.newTiles.length);
+    assert.equal(state.resources.gold, goldBefore - built);
   });
 });

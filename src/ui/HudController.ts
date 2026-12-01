@@ -40,6 +40,15 @@ export interface HudCallbacks {
   onDemolishBuilding: (gx: number, gy: number) => void;
   getSelection: () => { buildingId: string | null; townieId: string | null };
   clearSelection: () => void;
+  getBuildBannerState: () => {
+    text: string;
+    canConfirm: boolean;
+    showConfirm: boolean;
+    confirmLabel: string;
+    showReset: boolean;
+  };
+  onConfirmBuild: () => void;
+  onResetBuildPreview: () => void;
 }
 
 export class HudController {
@@ -181,6 +190,15 @@ export class HudController {
     this.el('btn-center').addEventListener('click', () => this.cb.onCenterCamera());
     this.el('btn-zoom-in').addEventListener('click', () => this.cb.onZoomStep(1.2));
     this.el('btn-zoom-out').addEventListener('click', () => this.cb.onZoomStep(1 / 1.2));
+    this.el('btn-confirm-mode').addEventListener('click', () => {
+      this.cb.onConfirmBuild();
+      this.refreshDockActiveState();
+    });
+    this.el('btn-reset-mode').addEventListener('click', () => {
+      this.sound.playClick();
+      this.cb.onResetBuildPreview();
+      this.refreshDockActiveState();
+    });
     this.el('btn-cancel-mode').addEventListener('click', () => {
       this.cb.setToolMode({ kind: 'inspect' });
       this.refreshDockActiveState();
@@ -233,14 +251,20 @@ export class HudController {
     });
 
     const banner = this.el('mode-banner');
+    const confirmBtn = this.el<HTMLButtonElement>('btn-confirm-mode');
+    const resetBtn = this.el<HTMLButtonElement>('btn-reset-mode');
+
     if (mode.kind === 'inspect') {
       banner.classList.add('hidden');
     } else {
       banner.classList.remove('hidden');
-      this.el('mode-banner-text').textContent =
-        mode.kind === 'build'
-          ? `正在建造：${BUILDINGS[mode.buildingType].name}`
-          : '拆除模式：點擊物件移除';
+      const info = this.cb.getBuildBannerState();
+      this.el('mode-banner-text').textContent = info.text;
+      confirmBtn.classList.toggle('hidden', !info.showConfirm);
+      confirmBtn.textContent = info.confirmLabel;
+      confirmBtn.disabled = !info.canConfirm;
+      confirmBtn.style.opacity = info.canConfirm ? '1' : '0.45';
+      resetBtn.classList.toggle('hidden', !info.showReset);
     }
   }
 

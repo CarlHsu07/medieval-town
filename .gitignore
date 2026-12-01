@@ -4,3 +4,4 @@ dist-single/
 .vercel/
 .DS_Store
 *.log
+.vercel

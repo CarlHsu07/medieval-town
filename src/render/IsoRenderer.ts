@@ -8,19 +8,24 @@ import {
   TownieInstance,
 } from '../core/types';
 import { getFootprintDiamond, gridCenterToWorld } from '../world/IsoMath';
+import { getTile, isInBounds } from '../world/WorldMap';
+import { RoadPlanResult } from '../world/Pathfinder';
+import { IsoSortable, sortIsometricItems } from '../world/IsoSort';
 import { BUILDINGS } from '../simulation/ResourceDef';
 import { checkPlacement } from '../simulation/BuildingSystem';
 import { Camera2D } from './Camera2D';
 import { TerrainCache } from './TerrainCache';
 import { drawBuilding, drawForestTree, drawGhostBuilding, drawTownie } from './ProceduralArt';
 
-interface RenderableItem {
-  minX: number;
-  maxX: number;
-  minY: number;
-  maxY: number;
-  depth: number;
+interface RenderableItem extends IsoSortable {
   draw: (ctx: CanvasRenderingContext2D) => void;
+}
+
+export interface BuildPreviewState {
+  buildingAnchor: GridPoint | null;
+  roadStart: GridPoint | null;
+  roadEnd: GridPoint | null;
+  roadPlan: RoadPlanResult | null;
 }
 
 export class IsoRenderer {
@@ -64,13 +69,14 @@ export class IsoRenderer {
     realDt: number,
     toolMode: ToolMode,
     hoverTile: GridPoint | null,
+    preview: BuildPreviewState,
     selectedBuildingId: string | null,
     selectedTownieId: string | null
   ): void {
     this.timeSec += realDt;
     this.updateParticles(state, realDt);
 
-    // 1. Background gradient (deep medieval ocean / parchment sky framing)
+    // 1. Background gradient
     const bg = ctx.createLinearGradient(0, 0, 0, canvasH);
     bg.addColorStop(0, '#234459');
     bg.addColorStop(1, '#182f3f');
@@ -85,28 +91,28 @@ export class IsoRenderer {
     const terrainImg = this.terrainCache.ensureBuilt(state);
     ctx.drawImage(terrainImg, -this.terrainCache.originX, -this.terrainCache.originY);
 
-    // 3. Hover tile highlight or build placement preview
-    if (hoverTile && hoverTile.x >= 0 && hoverTile.y >= 0 && hoverTile.x < state.mapSize && hoverTile.y < state.mapSize) {
-      if (toolMode.kind === 'build') {
-        const def = BUILDINGS[toolMode.buildingType];
-        const check = checkPlacement(state, toolMode.buildingType, hoverTile.x, hoverTile.y);
-        drawGhostBuilding(
-          ctx,
-          toolMode.buildingType,
-          hoverTile.x,
-          hoverTile.y,
-          def.width,
-          def.height,
-          check.ok
-        );
-      } else if (toolMode.kind === 'demolish') {
+    // 3. Road Start-to-End Plan Preview (drawn directly on ground layer)
+    if (toolMode.kind === 'build' && toolMode.buildingType === 'road') {
+      this.drawRoadPlanOverlay(ctx, state, preview, hoverTile);
+    } else if (
+      hoverTile &&
+      isInBounds(hoverTile.x, hoverTile.y, state.mapSize) &&
+      toolMode.kind !== 'build'
+    ) {
+      if (toolMode.kind === 'demolish') {
         this.drawTileOutline(ctx, hoverTile.x, hoverTile.y, 'rgba(248, 113, 113, 0.45)', '#ef4444');
       } else {
-        this.drawTileOutline(ctx, hoverTile.x, hoverTile.y, 'rgba(255, 255, 255, 0.14)', 'rgba(255,255,255,0.45)');
+        this.drawTileOutline(
+          ctx,
+          hoverTile.x,
+          hoverTile.y,
+          'rgba(255, 255, 255, 0.14)',
+          'rgba(255,255,255,0.45)'
+        );
       }
     }
 
-    // 4. Collect all dynamic renderables (trees, buildings, townies) and Z-sort accurately
+    // 4. Collect all dynamic renderables (trees, buildings, townies) and topologically Z-sort
     const items: RenderableItem[] = [];
 
     // Forest trees
@@ -155,18 +161,45 @@ export class IsoRenderer {
       });
     }
 
-    // Footprint-aware isometric depth sort (handles multi-tile buildings vs moving townies)
-    items.sort((a, b) => {
-      if (a.maxX <= b.minX || a.maxY <= b.minY) return -1;
-      if (b.maxX <= a.minX || b.maxY <= a.minY) return 1;
-      return a.depth - b.depth;
-    });
-
-    for (const item of items) {
+    // Cycle-free topological isometric depth sort (eliminates adjacent building clipping!)
+    const sortedItems = sortIsometricItems(items);
+    for (const item of sortedItems) {
       item.draw(ctx);
     }
 
-    // 5. Smoke particles (Bakery & Townhouse chimneys)
+    // 5. Building Placement Ghost Preview (drawn clearly on top so user sees exact range)
+    if (toolMode.kind === 'build' && toolMode.buildingType !== 'road') {
+      const anchor = preview.buildingAnchor ?? hoverTile;
+      if (anchor && isInBounds(anchor.x, anchor.y, state.mapSize)) {
+        const def = BUILDINGS[toolMode.buildingType];
+        const check = checkPlacement(state, toolMode.buildingType, anchor.x, anchor.y);
+        const tileValidity: boolean[][] = [];
+        for (let dy = 0; dy < def.height; dy++) {
+          const row: boolean[] = [];
+          for (let dx = 0; dx < def.width; dx++) {
+            const tx = anchor.x + dx;
+            const ty = anchor.y + dy;
+            const t = getTile(state, tx, ty);
+            const cellOk =
+              t !== null && t.terrain !== 'water' && t.buildingId === null && !t.hasRoad;
+            row.push(cellOk);
+          }
+          tileValidity.push(row);
+        }
+        drawGhostBuilding(
+          ctx,
+          toolMode.buildingType,
+          anchor.x,
+          anchor.y,
+          def.width,
+          def.height,
+          check.ok,
+          tileValidity
+        );
+      }
+    }
+
+    // 6. Smoke particles (Bakery & Townhouse chimneys)
     for (const p of this.smokeParticles) {
       const pos = gridCenterToWorld(p.gx, p.gy);
       const life = 1 - p.age / p.maxAge;
@@ -176,7 +209,7 @@ export class IsoRenderer {
       ctx.fill();
     }
 
-    // 6. Floating feedback texts (+12g, +2 🪵, etc.)
+    // 7. Floating feedback texts
     ctx.font = 'bold 13px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
     for (const ft of this.floatingTexts) {
@@ -195,6 +228,72 @@ export class IsoRenderer {
     ctx.restore();
   }
 
+  private drawRoadPlanOverlay(
+    ctx: CanvasRenderingContext2D,
+    state: GameState,
+    preview: BuildPreviewState,
+    hoverTile: GridPoint | null
+  ): void {
+    const plan = preview.roadPlan;
+    if (plan && plan.tiles.length > 0) {
+      const affordable = state.resources.gold >= plan.totalCost;
+      for (const pt of plan.tiles) {
+        const tile = getTile(state, pt.x, pt.y);
+        const alreadyRoad = tile?.hasRoad ?? false;
+        if (!plan.reachable) {
+          this.drawTileOutline(ctx, pt.x, pt.y, 'rgba(248, 113, 113, 0.5)', '#ef4444');
+        } else if (alreadyRoad) {
+          this.drawTileOutline(ctx, pt.x, pt.y, 'rgba(148, 163, 184, 0.35)', '#cbd5e1');
+        } else if (affordable) {
+          this.drawTileOutline(ctx, pt.x, pt.y, 'rgba(74, 222, 128, 0.45)', '#4ade80');
+        } else {
+          this.drawTileOutline(ctx, pt.x, pt.y, 'rgba(251, 146, 60, 0.45)', '#fb923c');
+        }
+      }
+    } else if (hoverTile && isInBounds(hoverTile.x, hoverTile.y, state.mapSize)) {
+      const tile = getTile(state, hoverTile.x, hoverTile.y);
+      const ok = tile !== null && tile.terrain !== 'water' && tile.buildingId === null;
+      this.drawTileOutline(
+        ctx,
+        hoverTile.x,
+        hoverTile.y,
+        ok ? 'rgba(74, 222, 128, 0.38)' : 'rgba(248, 113, 113, 0.48)',
+        ok ? '#4ade80' : '#ef4444'
+      );
+    }
+
+    if (preview.roadStart) {
+      this.drawRoadPin(ctx, preview.roadStart, '起', '#facc15');
+    }
+    if (preview.roadEnd) {
+      this.drawRoadPin(ctx, preview.roadEnd, '終', '#4ade80');
+    }
+  }
+
+  private drawRoadPin(
+    ctx: CanvasRenderingContext2D,
+    pt: GridPoint,
+    label: string,
+    color: string
+  ): void {
+    const c = gridCenterToWorld(pt.x, pt.y);
+    ctx.save();
+    ctx.fillStyle = '#24160a';
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(c.x, c.y - 12, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = color;
+    ctx.font = 'bold 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, c.x, c.y - 11.5);
+    ctx.restore();
+  }
+
   /**
    * Accurate hit-testing for buildings & townies at world coordinates.
    */
@@ -204,7 +303,6 @@ export class IsoRenderer {
     worldY: number,
     gridTile: GridPoint
   ): { building: BuildingInstance | null; townie: TownieInstance | null } {
-    // First check townies within small screen radius
     for (let i = state.townies.length - 1; i >= 0; i--) {
       const t = state.townies[i];
       const pos = gridCenterToWorld(t.x, t.y);
@@ -213,7 +311,6 @@ export class IsoRenderer {
       }
     }
 
-    // Next check direct footprint tile
     for (const b of state.buildings) {
       if (
         gridTile.x >= b.x &&
@@ -225,7 +322,6 @@ export class IsoRenderer {
       }
     }
 
-    // Also allow clicking upper roof area of buildings (front-to-back)
     const sorted = [...state.buildings].sort(
       (a, b) => b.x + b.width + b.y + b.height - (a.x + a.width + a.y + a.height)
     );
@@ -267,7 +363,6 @@ export class IsoRenderer {
   }
 
   private updateParticles(state: GameState, dt: number): void {
-    // Update floating texts
     for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
       this.floatingTexts[i].age += dt;
       if (this.floatingTexts[i].age >= this.floatingTexts[i].maxAge) {
@@ -275,7 +370,6 @@ export class IsoRenderer {
       }
     }
 
-    // Spawn chimney smoke for active bakeries & townhouses (disabled in power saver mode)
     if (!this.powerSaver && Math.random() < dt * 4.5 && this.smokeParticles.length < 40) {
       const smokers = state.buildings.filter(
         (b) => (b.type === 'bakery' && b.isWorking) || b.type === 'townhouse'

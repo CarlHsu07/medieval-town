@@ -160,6 +160,54 @@ export function placeBuilding(
   return true;
 }
 
+/**
+ * Builds a batch of planned road tiles in one go, skipping already-paved tiles.
+ */
+export function placeRoadBatch(
+  state: GameState,
+  bus: EventBus,
+  tiles: { x: number; y: number }[]
+): number {
+  let built = 0;
+  for (const pt of tiles) {
+    const tile = getTile(state, pt.x, pt.y);
+    if (!tile || tile.terrain === 'water' || tile.buildingId !== null || tile.hasRoad) {
+      continue;
+    }
+    if (state.resources.gold < 1) {
+      bus.emit('log:message', { message: '金幣不足，部分土路未能鋪設完成', category: 'alert' });
+      break;
+    }
+    state.resources.gold -= 1;
+    tile.terrain = 'grass';
+    tile.treeHealth = 0;
+    tile.hasRoad = true;
+    built++;
+  }
+
+  if (built > 0) {
+    const last = tiles[tiles.length - 1];
+    bus.emit('floating:spawn', {
+      gx: last.x + 0.5,
+      gy: last.y + 0.5,
+      text: `鋪設 ${built} 格土路`,
+      color: '#fde68a',
+    });
+    bus.emit('log:message', {
+      message: `已鋪設 ${built} 格土路（花費 ${built} 金幣）`,
+      category: 'production',
+      gx: last.x + 0.5,
+      gy: last.y + 0.5,
+    });
+    bus.emit('sound:play', 'build');
+    bus.emit('terrain:dirty');
+    bus.emit('hud:update');
+  } else {
+    bus.emit('log:message', { message: '此區段沒有可新鋪設的土路', category: 'info' });
+  }
+  return built;
+}
+
 export function demolishAt(
   state: GameState,
   bus: EventBus,

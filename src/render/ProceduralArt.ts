@@ -69,7 +69,7 @@ function drawGableRoof(
   slopeDark: string,
   gableColor: string
 ): void {
-  const [top, right, bottom, left] = getFootprintDiamond(gx - 0.06, gy - 0.06, w + 0.12, h + 0.12);
+  const [top, right, bottom, left] = getFootprintDiamond(gx - 0.01, gy - 0.01, w + 0.02, h + 0.02);
 
   // Ridge runs from mid(top,left) to mid(right,bottom)
   const ridgeBackX = (top.x + left.x) * 0.5;
@@ -240,24 +240,43 @@ export function drawGhostBuilding(
   gy: number,
   width: number,
   height: number,
-  valid: boolean
+  valid: boolean,
+  tileValidity?: boolean[][]
 ): void {
-  const [top, right, bottom, left] = getFootprintDiamond(gx, gy, width, height);
   ctx.save();
+
+  // Draw individual tile cells so players can see exact 1x1 / 2x2 footprint & which tile is blocked
+  for (let dy = 0; dy < height; dy++) {
+    for (let dx = 0; dx < width; dx++) {
+      const cellOk = tileValidity ? tileValidity[dy][dx] : valid;
+      const [ct, cr, cb, cl] = getFootprintDiamond(gx + dx, gy + dy, 1, 1);
+      ctx.beginPath();
+      ctx.moveTo(ct.x, ct.y);
+      ctx.lineTo(cr.x, cr.y);
+      ctx.lineTo(cb.x, cb.y);
+      ctx.lineTo(cl.x, cl.y);
+      ctx.closePath();
+      ctx.fillStyle = cellOk ? 'rgba(74, 222, 128, 0.42)' : 'rgba(248, 113, 113, 0.52)';
+      ctx.fill();
+      ctx.strokeStyle = cellOk ? '#86efac' : '#fca5a5';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+  }
+
+  const [top, right, bottom, left] = getFootprintDiamond(gx, gy, width, height);
   ctx.beginPath();
   ctx.moveTo(top.x, top.y);
   ctx.lineTo(right.x, right.y);
   ctx.lineTo(bottom.x, bottom.y);
   ctx.lineTo(left.x, left.y);
   ctx.closePath();
-  ctx.fillStyle = valid ? 'rgba(74, 222, 128, 0.36)' : 'rgba(248, 113, 113, 0.42)';
-  ctx.fill();
-  ctx.strokeStyle = valid ? '#4ade80' : '#f87171';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = valid ? '#fde047' : '#ef4444';
+  ctx.lineWidth = 2.5;
   ctx.stroke();
 
   if (type !== 'road') {
-    ctx.globalAlpha = 0.65;
+    ctx.globalAlpha = 0.7;
     const dummy: BuildingInstance = {
       id: 'ghost',
       type,

@@ -126,3 +126,117 @@ export function findPathToAny(
 
   return null;
 }
+
+export interface RoadPlanResult {
+  tiles: GridPoint[];
+  newTiles: GridPoint[];
+  totalCost: number;
+  reachable: boolean;
+}
+
+/**
+ * Computes a clean, obstacle-avoiding road path from `start` to `end` with a slight turn penalty
+ * so planned roads form neat straight segments like Townsmen.
+ */
+export function planRoadPath(
+  state: GameState,
+  start: GridPoint,
+  end: GridPoint
+): RoadPlanResult {
+  const size = state.mapSize;
+  if (!isInBounds(start.x, start.y, size) || !isInBounds(end.x, end.y, size)) {
+    return { tiles: [], newTiles: [], totalCost: 0, reachable: false };
+  }
+
+  const canPlaceOrTraverseRoad = (x: number, y: number): boolean => {
+    const t = getTile(state, x, y);
+    if (!t) return false;
+    if (t.terrain === 'water') return false;
+    if (t.buildingId !== null) return false;
+    return true;
+  };
+
+  if (!canPlaceOrTraverseRoad(start.x, start.y) || !canPlaceOrTraverseRoad(end.x, end.y)) {
+    return { tiles: [start, end], newTiles: [], totalCost: 0, reachable: false };
+  }
+
+  if (start.x === end.x && start.y === end.y) {
+    const t = getTile(state, start.x, start.y)!;
+    const newTiles = t.hasRoad ? [] : [start];
+    return { tiles: [start], newTiles, totalCost: newTiles.length, reachable: true };
+  }
+
+  // A* with slight turn penalty for clean straight road layouts
+  interface RoadNode {
+    x: number;
+    y: number;
+    dir: number; // -1 none, 0..3 index in DIRS
+    g: number;
+    f: number;
+  }
+
+  const startIdx = tileIndex(start.x, start.y, size);
+  const endIdx = tileIndex(end.x, end.y, size);
+  const gScore = new Float32Array(size * size);
+  gScore.fill(Infinity);
+  gScore[startIdx] = 0;
+
+  const cameFrom = new Int32Array(size * size);
+  cameFrom.fill(-1);
+  const closed = new Uint8Array(size * size);
+
+  const h = (x: number, y: number) => Math.abs(x - end.x) + Math.abs(y - end.y);
+  const open: RoadNode[] = [{ x: start.x, y: start.y, dir: -1, g: 0, f: h(start.x, start.y) }];
+  let iter = 0;
+
+  while (open.length > 0 && iter < 1200) {
+    iter++;
+    let best = 0;
+    for (let i = 1; i < open.length; i++) {
+      if (open[i].f < open[best].f) best = i;
+    }
+    const cur = open[best];
+    open[best] = open[open.length - 1];
+    open.pop();
+
+    const cIdx = tileIndex(cur.x, cur.y, size);
+    if (closed[cIdx]) continue;
+    closed[cIdx] = 1;
+
+    if (cIdx === endIdx) {
+      const tiles: GridPoint[] = [];
+      let trace = cIdx;
+      while (trace !== -1) {
+        tiles.push({ x: trace % size, y: Math.floor(trace / size) });
+        if (trace === startIdx) break;
+        trace = cameFrom[trace];
+      }
+      tiles.reverse();
+      const newTiles = tiles.filter((pt) => !getTile(state, pt.x, pt.y)?.hasRoad);
+      return { tiles, newTiles, totalCost: newTiles.length, reachable: true };
+    }
+
+    for (let di = 0; di < DIRS.length; di++) {
+      const d = DIRS[di];
+      const nx = cur.x + d.x;
+      const ny = cur.y + d.y;
+      if (!isInBounds(nx, ny, size) || !canPlaceOrTraverseRoad(nx, ny)) continue;
+
+      const nIdx = tileIndex(nx, ny, size);
+      if (closed[nIdx]) continue;
+
+      const nt = getTile(state, nx, ny)!;
+      const baseStep = nt.hasRoad ? 0.6 : 1.0;
+      const turnPenalty = cur.dir !== -1 && cur.dir !== di ? 0.15 : 0;
+      const nextG = cur.g + baseStep + turnPenalty;
+
+      if (nextG < gScore[nIdx]) {
+        gScore[nIdx] = nextG;
+        cameFrom[nIdx] = cIdx;
+        open.push({ x: nx, y: ny, dir: di, g: nextG, f: nextG + h(nx, ny) });
+      }
+    }
+  }
+
+  return { tiles: [], newTiles: [], totalCost: 0, reachable: false };
+}

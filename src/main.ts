@@ -5,15 +5,20 @@ import { GameLoop } from './core/GameLoop';
 import { MessageLog } from './core/MessageLog';
 import { SoundSynth } from './audio/SoundSynth';
 import { createInitialGameState } from './simulation/GameState';
+import { BUILDINGS } from './simulation/ResourceDef';
 import {
+  checkPlacement,
   demolishAt,
   placeBuilding,
+  placeRoadBatch,
   tickEnvironmentRegrowth,
 } from './simulation/BuildingSystem';
 import { cancelTownieJob, tickTownies } from './simulation/TownieAI';
 import { tickEconomy } from './simulation/EconomySystem';
+import { isInBounds, getTile } from './world/WorldMap';
+import { planRoadPath } from './world/Pathfinder';
 import { Camera2D } from './render/Camera2D';
-import { IsoRenderer } from './render/IsoRenderer';
+import { BuildPreviewState, IsoRenderer } from './render/IsoRenderer';
 import { PointerManager } from './input/PointerManager';
 import { AUTOSAVE_SLOT, saveToSlot } from './storage/SaveManager';
 import { HudController } from './ui/HudController';
@@ -45,6 +50,20 @@ function bootstrap(): void {
   let lastAutoSaveDay = 1;
   let powerSaver = false;
 
+  const preview: BuildPreviewState = {
+    buildingAnchor: null,
+    roadStart: null,
+    roadEnd: null,
+    roadPlan: null,
+  };
+
+  const clearPreview = () => {
+    preview.buildingAnchor = null;
+    preview.roadStart = null;
+    preview.roadEnd = null;
+    preview.roadPlan = null;
+  };
+
   try {
     powerSaver = localStorage.getItem(POWER_SAVER_KEY) === '1';
   } catch {
@@ -56,7 +75,6 @@ function bootstrap(): void {
   renderer.setPowerSaver(powerSaver);
 
   const resizeCanvas = () => {
-    // High-DPI up to 3x retina in normal mode; 1x in power saver mode
     const maxDpr = powerSaver ? 1 : 3;
     const dpr = Math.min(maxDpr, window.devicePixelRatio || 1);
     const w = window.innerWidth;
@@ -83,6 +101,31 @@ function bootstrap(): void {
     else if (kind === 'alert') sound.playAlert();
   });
 
+  const confirmCurrentBuild = () => {
+    if (toolMode.kind !== 'build') return;
+
+    if (toolMode.buildingType === 'road') {
+      if (preview.roadPlan && preview.roadPlan.reachable && preview.roadPlan.newTiles.length > 0) {
+        placeRoadBatch(state, bus, preview.roadPlan.tiles);
+        clearPreview();
+      }
+      return;
+    }
+
+    if (preview.buildingAnchor) {
+      const ok = placeBuilding(
+        state,
+        bus,
+        toolMode.buildingType,
+        preview.buildingAnchor.x,
+        preview.buildingAnchor.y
+      );
+      if (ok) {
+        clearPreview();
+      }
+    }
+  };
+
   const loop = new GameLoop(
     (dt) => {
       state.tick += 1;
@@ -94,7 +137,6 @@ function bootstrap(): void {
         bus.emit('hud:update');
       }
 
-      // Automatic backup save every 2 game days
       if (state.day >= lastAutoSaveDay + 2) {
         lastAutoSaveDay = state.day;
         saveToSlot(AUTOSAVE_SLOT, '自動存檔', state);
@@ -112,6 +154,7 @@ function bootstrap(): void {
         realDt,
         toolMode,
         hoverTile,
+        preview,
         selectedBuildingId,
         selectedTownieId
       );
@@ -122,18 +165,57 @@ function bootstrap(): void {
   new PointerManager(canvas, camera, {
     onHoverTile: (tile) => {
       hoverTile = tile;
+      // Live desktop hover preview for road end when start is already chosen
+      if (
+        toolMode.kind === 'build' &&
+        toolMode.buildingType === 'road' &&
+        preview.roadStart &&
+        !preview.roadEnd &&
+        tile &&
+        isInBounds(tile.x, tile.y, state.mapSize)
+      ) {
+        preview.roadPlan = planRoadPath(state, preview.roadStart, tile);
+      }
     },
     onRightClick: () => {
       if (toolMode.kind !== 'inspect') {
         toolMode = { kind: 'inspect' };
+        clearPreview();
         hud.refreshDockActiveState();
       }
     },
     onTapWorld: (worldX, worldY, tile) => {
       if (toolMode.kind === 'build') {
-        placeBuilding(state, bus, toolMode.buildingType, tile.x, tile.y);
+        if (!isInBounds(tile.x, tile.y, state.mapSize)) return;
+
+        if (toolMode.buildingType === 'road') {
+          const t = getTile(state, tile.x, tile.y);
+          if (!t || t.terrain === 'water' || t.buildingId !== null) {
+            bus.emit('log:message', { message: '無法在該處鋪設土路，請選擇空地', category: 'alert' });
+            sound.playAlert();
+            return;
+          }
+          if (!preview.roadStart) {
+            preview.roadStart = { ...tile };
+            preview.roadEnd = null;
+            preview.roadPlan = planRoadPath(state, tile, tile);
+            sound.playClick();
+          } else {
+            preview.roadEnd = { ...tile };
+            preview.roadPlan = planRoadPath(state, preview.roadStart, preview.roadEnd);
+            sound.playClick();
+          }
+          hud.refreshDockActiveState();
+          return;
+        }
+
+        // Two-step building placement: tap moves & locks preview, confirm button actually builds!
+        preview.buildingAnchor = { ...tile };
+        sound.playClick();
+        hud.refreshDockActiveState();
         return;
       }
+
       if (toolMode.kind === 'demolish') {
         demolishAt(state, bus, tile.x, tile.y, cancelTownieJob);
         return;
@@ -155,11 +237,15 @@ function bootstrap(): void {
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       toolMode = { kind: 'inspect' };
+      clearPreview();
       selectedBuildingId = null;
       selectedTownieId = null;
       hud.closeModal();
       hud.refreshDockActiveState();
       bus.emit('selection:changed', { buildingId: null, townieId: null });
+    } else if (e.key === 'Enter' && toolMode.kind === 'build') {
+      confirmCurrentBuild();
+      hud.refreshDockActiveState();
     } else if (e.key === ' ') {
       e.preventDefault();
       loop.setSpeed(loop.getSpeed() === 0 ? 1 : 0);
@@ -174,6 +260,7 @@ function bootstrap(): void {
       lastAutoSaveDay = state.day;
       selectedBuildingId = null;
       selectedTownieId = null;
+      clearPreview();
       renderer.markTerrainDirty();
       bus.emit('selection:changed', { buildingId: null, townieId: null });
       bus.emit('hud:update');
@@ -184,6 +271,7 @@ function bootstrap(): void {
       selectedBuildingId = null;
       selectedTownieId = null;
       toolMode = { kind: 'inspect' };
+      clearPreview();
       messageLog.clear();
       renderer.markTerrainDirty();
       camera.centerOnGrid(15.5, 15.5, window.innerWidth < 640 ? 0.85 : 1.05);
@@ -193,6 +281,7 @@ function bootstrap(): void {
     getToolMode: () => toolMode,
     setToolMode: (mode) => {
       toolMode = mode;
+      clearPreview();
       if (mode.kind !== 'inspect') {
         selectedBuildingId = null;
         selectedTownieId = null;
@@ -231,9 +320,102 @@ function bootstrap(): void {
       selectedTownieId = null;
       bus.emit('selection:changed', { buildingId: null, townieId: null });
     },
+    getBuildBannerState: () => {
+      if (toolMode.kind === 'demolish') {
+        return {
+          text: '拆除模式：點選建築或土路移除',
+          canConfirm: false,
+          showConfirm: false,
+          confirmLabel: '確認',
+          showReset: false,
+        };
+      }
+      if (toolMode.kind !== 'build') {
+        return { text: '', canConfirm: false, showConfirm: false, confirmLabel: '確認', showReset: false };
+      }
+
+      if (toolMode.buildingType === 'road') {
+        if (!preview.roadStart) {
+          return {
+            text: '🛤️ 請先點選地圖設定「起點」',
+            canConfirm: false,
+            showConfirm: false,
+            confirmLabel: '確認鋪設',
+            showReset: false,
+          };
+        }
+        if (!preview.roadEnd) {
+          return {
+            text: '🛤️ 起點已定，請點選「終點」規劃路徑',
+            canConfirm: false,
+            showConfirm: false,
+            confirmLabel: '確認鋪設',
+            showReset: true,
+          };
+        }
+        const plan = preview.roadPlan;
+        if (!plan || !plan.reachable) {
+          return {
+            text: '🛤️ 起訖點間有障礙無法連通',
+            canConfirm: false,
+            showConfirm: true,
+            confirmLabel: '✅ 確認鋪設',
+            showReset: true,
+          };
+        }
+        if (plan.newTiles.length === 0) {
+          return {
+            text: '🛤️ 此路徑皆已鋪設土路',
+            canConfirm: false,
+            showConfirm: true,
+            confirmLabel: '✅ 確認鋪設',
+            showReset: true,
+          };
+        }
+        const affordable = state.resources.gold >= plan.totalCost;
+        return {
+          text: affordable
+            ? `🛤️ 規劃 ${plan.newTiles.length} 格 (💰${plan.totalCost})`
+            : `🛤️ 需 💰${plan.totalCost}（金幣不足）`,
+          canConfirm: affordable,
+          showConfirm: true,
+          confirmLabel: `✅ 確認鋪設`,
+          showReset: true,
+        };
+      }
+
+      const def = BUILDINGS[toolMode.buildingType];
+      if (!preview.buildingAnchor) {
+        return {
+          text: `${def.icon} 點地圖預覽「${def.name} ${def.width}×${def.height}」位置`,
+          canConfirm: false,
+          showConfirm: false,
+          confirmLabel: '✅ 確認建造',
+          showReset: false,
+        };
+      }
+
+      const check = checkPlacement(
+        state,
+        toolMode.buildingType,
+        preview.buildingAnchor.x,
+        preview.buildingAnchor.y
+      );
+      return {
+        text: check.ok
+          ? `${def.icon} ${def.name} (${def.width}×${def.height}) 可建造`
+          : `${def.icon} 無法建造：${check.reason ?? '地塊受阻'}`,
+        canConfirm: check.ok,
+        showConfirm: true,
+        confirmLabel: '✅ 確認建造',
+        showReset: false,
+      };
+    },
+    onConfirmBuild: confirmCurrentBuild,
+    onResetBuildPreview: clearPreview,
   });
 
-  hud.pushLog('info', '歡迎來到中世紀小鎮！試著建造伐木小屋、鋸木廠與農場建立產線');
+  hud.pushLog('info', '歡迎來到中世紀小鎮！選擇下方建築後點地圖預覽範圍，確認即可建造');
   registerServiceWorker();
   loop.start();
 }
