@@ -103,11 +103,14 @@ export function createInitialGameState(): GameState {
     mapSize: MAP_SIZE,
     tiles: generateValleyTiles(MAP_SIZE, 202605),
     resources: {
-      gold: 135,
+      gold: 160,
       log: 16,
-      plank: 22,
-      wheat: 8,
-      bread: 18,
+      plank: 24,
+      stone: 8,
+      wheat: 10,
+      flour: 0,
+      bread: 16,
+      fish: 6,
     },
     buildings: [],
     townies: [],
@@ -116,6 +119,7 @@ export function createInitialGameState(): GameState {
       happiness: 75,
       targetHappiness: 75,
       foodSatisfaction: 20,
+      civicBonus: 0,
       lastDayTaxIncome: 0,
       fedCountThisDay: 0,
       hungryCountThisDay: 0,
@@ -140,6 +144,7 @@ export function createInitialGameState(): GameState {
       t.terrain = 'grass';
       t.treeHealth = 0;
       t.hasRoad = true;
+      t.roadTier = 1;
     }
   }
 

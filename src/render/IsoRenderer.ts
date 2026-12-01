@@ -8,11 +8,11 @@ import {
   TownieInstance,
 } from '../core/types';
 import { getFootprintDiamond, gridCenterToWorld, gridToWorld } from '../world/IsoMath';
-import { getTile, isInBounds } from '../world/WorldMap';
+import { getTile, getTileRoadTier, isInBounds } from '../world/WorldMap';
 import { RoadPlanResult } from '../world/Pathfinder';
 import { IsoSortable, sortIsometricItems } from '../world/IsoSort';
 import { BUILDINGS } from '../simulation/ResourceDef';
-import { checkPlacement } from '../simulation/BuildingSystem';
+import { checkPlacement, isRoadBuildingType } from '../simulation/BuildingSystem';
 import { Camera2D } from './Camera2D';
 import { TerrainCache } from './TerrainCache';
 import { SpriteBank } from './SpriteBank';
@@ -98,8 +98,14 @@ export class IsoRenderer {
     ctx.drawImage(terrainImg, -this.terrainCache.originX, -this.terrainCache.originY);
 
     // 3. Road Start-to-End Plan Overlay or Demolish/Hover outline
-    if (toolMode.kind === 'build' && toolMode.buildingType === 'road') {
-      this.drawRoadPlanOverlay(ctx, state, preview, hoverTile);
+    if (toolMode.kind === 'build' && isRoadBuildingType(toolMode.buildingType)) {
+      this.drawRoadPlanOverlay(
+        ctx,
+        state,
+        preview,
+        hoverTile,
+        toolMode.buildingType === 'cobble_road' ? 2 : 1
+      );
     } else if (
       hoverTile &&
       isInBounds(hoverTile.x, hoverTile.y, state.mapSize) &&
@@ -121,12 +127,30 @@ export class IsoRenderer {
     // 4. Collect all dynamic micro-pixel sprites and topologically Z-sort
     const items: RenderableItem[] = [];
 
-    // Forest trees (pre-baked Hi-Bit sprites)
+    // Forest trees & rocky stone veins (pre-baked Hi-Bit sprites)
     for (const tile of state.tiles) {
-      if (tile.terrain === 'forest' && tile.buildingId === null) {
+      if (tile.buildingId !== null) continue;
+      if (tile.terrain === 'forest') {
         const tx = tile.x;
         const ty = tile.y;
         const sprite = this.sprites.getTree(tile.variant, tile.treeHealth);
+        const c = gridCenterToWorld(tx, ty);
+        const dx = Math.round(c.x - sprite.anchorX);
+        const dy = Math.round(c.y - sprite.anchorY);
+        items.push({
+          minX: tx,
+          maxX: tx + 1,
+          minY: ty,
+          maxY: ty + 1,
+          depth: tx + ty + 1.5,
+          draw: (ctx2) => {
+            ctx2.drawImage(sprite.canvas, dx, dy);
+          },
+        });
+      } else if (tile.terrain === 'stone') {
+        const tx = tile.x;
+        const ty = tile.y;
+        const sprite = this.sprites.getStoneVein(tile.variant);
         const c = gridCenterToWorld(tx, ty);
         const dx = Math.round(c.x - sprite.anchorX);
         const dy = Math.round(c.y - sprite.anchorY);
@@ -144,9 +168,10 @@ export class IsoRenderer {
     }
 
     // Buildings (pre-baked Hi-Bit sprites -> 1 drawImage per building!)
+    const windmillFrame = Math.floor(this.timeSec * 2.5) % 2;
     for (const b of state.buildings) {
       const selected = b.id === selectedBuildingId;
-      const sprite = this.sprites.getBuilding(b.type, b.isWorking);
+      const sprite = this.sprites.getBuilding(b.type, b.isWorking, b.isWorking ? windmillFrame : 0);
       if (!sprite) continue;
       const anchor = gridToWorld(b.x, b.y);
       const dx = Math.round(anchor.x - sprite.anchorX);
@@ -226,11 +251,18 @@ export class IsoRenderer {
       item.draw(ctx);
     }
 
-    // 5. Building Placement Ghost Preview (with per-tile validity grid + pre-baked sprite)
-    if (toolMode.kind === 'build' && toolMode.buildingType !== 'road') {
-      const anchorPt = preview.buildingAnchor ?? hoverTile;
+    // 5. Building Placement Ghost Preview (with per-tile validity grid + center crosshair + pre-baked sprite)
+    if (toolMode.kind === 'build' && !isRoadBuildingType(toolMode.buildingType)) {
+      const def = BUILDINGS[toolMode.buildingType];
+      const anchorPt =
+        preview.buildingAnchor ??
+        (hoverTile
+          ? {
+              x: Math.max(0, Math.min(state.mapSize - def.width, hoverTile.x - Math.floor((def.width - 1) / 2))),
+              y: Math.max(0, Math.min(state.mapSize - def.height, hoverTile.y - Math.floor((def.height - 1) / 2))),
+            }
+          : null);
       if (anchorPt && isInBounds(anchorPt.x, anchorPt.y, state.mapSize)) {
-        const def = BUILDINGS[toolMode.buildingType];
         const check = checkPlacement(state, toolMode.buildingType, anchorPt.x, anchorPt.y);
 
         for (let dy = 0; dy < def.height; dy++) {
@@ -239,12 +271,16 @@ export class IsoRenderer {
             const ty = anchorPt.y + dy;
             const t = getTile(state, tx, ty);
             const cellOk =
-              t !== null && t.terrain !== 'water' && t.buildingId === null && !t.hasRoad;
+              t !== null &&
+              t.terrain !== 'water' &&
+              t.terrain !== 'stone' &&
+              t.buildingId === null &&
+              getTileRoadTier(t) === 0;
             this.drawTileOutline(
               ctx,
               tx,
               ty,
-              cellOk ? 'rgba(74, 222, 128, 0.42)' : 'rgba(248, 113, 113, 0.52)',
+              cellOk ? 'rgba(74, 222, 128, 0.44)' : 'rgba(248, 113, 113, 0.54)',
               cellOk ? '#86efac' : '#fca5a5'
             );
           }
@@ -270,6 +306,18 @@ export class IsoRenderer {
           );
           ctx.restore();
         }
+
+        // Crisp footprint center marker so ground position is unmistakable beneath tall roofs
+        const centerWorld = gridCenterToWorld(
+          anchorPt.x + (def.width - 1) * 0.5,
+          anchorPt.y + (def.height - 1) * 0.5
+        );
+        const cx = Math.round(centerWorld.x);
+        const cy = Math.round(centerWorld.y);
+        ctx.fillStyle = '#24140a';
+        ctx.fillRect(cx - 3, cy - 3, 6, 6);
+        ctx.fillStyle = check.ok ? '#fde047' : '#f87171';
+        ctx.fillRect(cx - 2, cy - 2, 4, 4);
       }
     }
 
@@ -330,17 +378,19 @@ export class IsoRenderer {
     ctx: CanvasRenderingContext2D,
     state: GameState,
     preview: BuildPreviewState,
-    hoverTile: GridPoint | null
+    hoverTile: GridPoint | null,
+    targetTier: 1 | 2
   ): void {
     const plan = preview.roadPlan;
     if (plan && plan.tiles.length > 0) {
-      const affordable = state.resources.gold >= plan.totalCost;
+      const affordable =
+        state.resources.gold >= plan.totalCost && state.resources.stone >= plan.stoneCost;
       for (const pt of plan.tiles) {
         const tile = getTile(state, pt.x, pt.y);
-        const alreadyRoad = tile?.hasRoad ?? false;
+        const alreadyDone = getTileRoadTier(tile) >= targetTier;
         if (!plan.reachable) {
           this.drawTileOutline(ctx, pt.x, pt.y, 'rgba(248, 113, 113, 0.5)', '#ef4444');
-        } else if (alreadyRoad) {
+        } else if (alreadyDone) {
           this.drawTileOutline(ctx, pt.x, pt.y, 'rgba(148, 163, 184, 0.35)', '#cbd5e1');
         } else if (affordable) {
           this.drawTileOutline(ctx, pt.x, pt.y, 'rgba(74, 222, 128, 0.45)', '#4ade80');
@@ -350,7 +400,11 @@ export class IsoRenderer {
       }
     } else if (hoverTile && isInBounds(hoverTile.x, hoverTile.y, state.mapSize)) {
       const tile = getTile(state, hoverTile.x, hoverTile.y);
-      const ok = tile !== null && tile.terrain !== 'water' && tile.buildingId === null;
+      const ok =
+        tile !== null &&
+        tile.terrain !== 'water' &&
+        tile.terrain !== 'stone' &&
+        tile.buildingId === null;
       this.drawTileOutline(
         ctx,
         hoverTile.x,

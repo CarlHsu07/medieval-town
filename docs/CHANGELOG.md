@@ -1,5 +1,11 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v1.2.0 (Phase 2 — 建築大擴充、微像素烘焙與精準定位)
+- **Visual/Perf**: 新增 `src/render/SpriteBank.ts` 離屏 Hi-Bit 微像素貼圖庫，所有建築、岩脈、森林與小人全面改採 `drawImage` 整數像素對齊繪製並移除舊向量渲染檔。
+- **Content**: 擴充至 15 種建設與 7 種資源，新增石板路（+90% 移速）、採石場（天然岩脈）、漁夫小屋（水邊捕魚）、風車磨坊（小麥→麵粉→麵包加速鏈）、水井、酒館、市集與教堂。
+- **UX**: 建築放置改為中心點對齊點擊座標，加入四方向一格微調鍵（`↖ ↗ ↙ ↘`）與底部五大分類建造分頁。
+- **Save**: `SaveManager` 加入向下相容遷移，舊版存檔自動補齊新資源與道路層級。
+
 ## v1.1.0 (Phase 1.5 — 行動端 UX 與工程化強化)
 - **Architecture**: 新增 `src/core/MessageLog.ts`、`src/audio/SoundSynth.ts`、`tests/simulation.test.ts`。
 - **UX**: 移除浮動 Toast，改採固定單行訊息列 `#msg-bar` + 歷史日誌彈窗（支援分類與座標跳轉）；次要選項統一收納於 `⚙️` 設定彈窗。

@@ -13,9 +13,12 @@ export function getTile(state: GameState, x: number, y: number): TileData | null
   return state.tiles[tileIndex(x, y, state.mapSize)];
 }
 
-/**
- * Deterministic pseudo-random generator for scenic map generation.
- */
+export function getTileRoadTier(tile: TileData | null): 0 | 1 | 2 {
+  if (!tile) return 0;
+  if (tile.roadTier !== undefined) return tile.roadTier;
+  return tile.hasRoad ? 1 : 0;
+}
+
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -28,8 +31,11 @@ function mulberry32(seed: number): () => number {
 }
 
 /**
- * Generates a scenic 32x32 medieval valley with a gentle river on the northwest edge,
- * a small pond on the southeast, rich forest clusters around the perimeter, and a flat clearing in the center.
+ * Generates a scenic 32x32 medieval valley with:
+ * - A gentle river along the northwest edge & pond on the southeast (for Fisherman huts)
+ * - Two natural rocky stone veins on the northeast & southwest slopes (for Quarries)
+ * - Organic forest clusters around the perimeter (for Woodcutters)
+ * - A flat meadow clearing in the center for the starter village
  */
 export function generateValleyTiles(size = MAP_SIZE, seed = 202605): TileData[] {
   const rand = mulberry32(seed);
@@ -42,19 +48,22 @@ export function generateValleyTiles(size = MAP_SIZE, seed = 202605): TileData[] 
       const dy = y - center;
       const distCenter = Math.hypot(dx, dy);
 
-      // Gentle river curving near top-left edge
       const riverCenter = 2.8 + Math.sin(y * 0.25) * 1.4;
       const isRiver = x < riverCenter || (x === Math.floor(riverCenter) && rand() < 0.35);
 
-      // Small scenic pond near bottom-right corner
       const pondDist = Math.hypot(x - (size - 4.5), y - (size - 5));
       const isPond = pondDist < 2.8 + Math.sin(x * 0.7 + y * 0.5) * 0.45;
+
+      // Two natural stone rock outcrops (northeast & southwest)
+      const stoneNE = Math.hypot(x - 24.5, y - 6.5) < 2.3 + (rand() - 0.5) * 0.8;
+      const stoneSW = Math.hypot(x - 8.5, y - 24.5) < 2.3 + (rand() - 0.5) * 0.8;
 
       let terrain: TileData['terrain'] = 'grass';
       if (isRiver || isPond) {
         terrain = 'water';
+      } else if (stoneNE || stoneSW) {
+        terrain = 'stone';
       } else if (distCenter > 5.8) {
-        // Organic forest clusters around the central valley
         const clusterWave =
           Math.sin(x * 0.45 + 0.5) * Math.cos(y * 0.45 - 0.3) +
           Math.sin((x + y) * 0.3) * 0.4;
@@ -73,6 +82,7 @@ export function generateValleyTiles(size = MAP_SIZE, seed = 202605): TileData[] 
         treeHealth: terrain === 'forest' ? 100 : 0,
         buildingId: null,
         hasRoad: false,
+        roadTier: 0,
       });
     }
   }
@@ -80,20 +90,48 @@ export function generateValleyTiles(size = MAP_SIZE, seed = 202605): TileData[] 
   return tiles;
 }
 
-/**
- * Checks whether a tile is walkable for townies.
- */
 export function isTileWalkable(state: GameState, x: number, y: number): boolean {
   const tile = getTile(state, x, y);
   if (!tile) return false;
-  if (tile.terrain === 'water') return false;
+  if (tile.terrain === 'water' || tile.terrain === 'stone') return false;
   if (tile.buildingId !== null) return false;
   return true;
 }
 
-/**
- * Finds all walkable tiles immediately adjacent to a building's footprint (its entrance perimeter).
- */
+export function isAdjacentToWater(
+  state: GameState,
+  gx: number,
+  gy: number,
+  w: number,
+  h: number
+): boolean {
+  for (let y = gy - 1; y <= gy + h; y++) {
+    for (let x = gx - 1; x <= gx + w; x++) {
+      if (x >= gx && x < gx + w && y >= gy && y < gy + h) continue;
+      const t = getTile(state, x, y);
+      if (t && t.terrain === 'water') return true;
+    }
+  }
+  return false;
+}
+
+export function isNearStoneVein(
+  state: GameState,
+  gx: number,
+  gy: number,
+  w: number,
+  h: number,
+  radius = 3
+): boolean {
+  for (let y = gy - radius; y <= gy + h - 1 + radius; y++) {
+    for (let x = gx - radius; x <= gx + w - 1 + radius; x++) {
+      const t = getTile(state, x, y);
+      if (t && t.terrain === 'stone') return true;
+    }
+  }
+  return false;
+}
+
 export function getBuildingAccessTiles(state: GameState, building: BuildingInstance): GridPoint[] {
   const results: GridPoint[] = [];
   const minX = building.x;
@@ -110,21 +148,15 @@ export function getBuildingAccessTiles(state: GameState, building: BuildingInsta
     if (isTileWalkable(state, maxX + 1, y)) results.push({ x: maxX + 1, y });
   }
 
-  // Prefer road tiles first so townies naturally use roads as building entrances
   results.sort((a, b) => {
-    const ta = getTile(state, a.x, a.y);
-    const tb = getTile(state, b.x, b.y);
-    const ra = ta?.hasRoad ? 0 : 1;
-    const rb = tb?.hasRoad ? 0 : 1;
-    return ra - rb;
+    const ra = getTileRoadTier(getTile(state, a.x, a.y));
+    const rb = getTileRoadTier(getTile(state, b.x, b.y));
+    return rb - ra; // prefer cobble (2) > dirt (1) > grass (0)
   });
 
   return results;
 }
 
-/**
- * Finds the nearest forest tile with healthy trees around a given origin.
- */
 export function findNearestForestTile(
   state: GameState,
   originX: number,

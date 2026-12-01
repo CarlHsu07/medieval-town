@@ -7,7 +7,16 @@ export interface BakedSprite {
   anchorY: number; // pixel Y corresponding to footprint top-vertex (gx, gy)
 }
 
-type TextureKind = 'stone' | 'timber' | 'shingle_red' | 'shingle_orange' | 'shingle_green' | 'shingle_brown' | 'thatch' | 'wood';
+type TextureKind =
+  | 'stone'
+  | 'timber'
+  | 'shingle_red'
+  | 'shingle_orange'
+  | 'shingle_green'
+  | 'shingle_brown'
+  | 'shingle_blue'
+  | 'thatch'
+  | 'wood';
 
 function hash2d(x: number, y: number): number {
   let n = (x * 374761393 + y * 668265263) ^ 0x5bf03635;
@@ -160,6 +169,13 @@ function textureColor(kind: TextureKind, x: number, y: number, shade: 'light' | 
       if (seam) return shade === 'dark' ? '#3d2511' : '#523318';
       if (shade === 'dark') return n > 0.5 ? '#613d1e' : '#573619';
       return n > 0.6 ? '#875930' : '#784d27';
+    }
+    case 'shingle_blue': {
+      const r = Math.floor(y / 3);
+      const seam = y % 3 === 0 || (x + (r % 2) * 2) % 4 === 0;
+      if (seam) return shade === 'dark' ? '#1e2c3d' : '#2a3d54';
+      if (shade === 'dark') return n > 0.5 ? '#354d6b' : '#2d425c';
+      return n > 0.6 ? '#4e6f96' : '#415e80';
     }
     case 'thatch': {
       const streak = (x + y * 2) % 3 === 0;
@@ -648,6 +664,302 @@ function bakeTownie(tunicColor: string, stepFrame: number): BakedSprite {
   return { canvas, anchorX: ax, anchorY: ay };
 }
 
+function bakeStoneVein(variant: number): BakedSprite {
+  const { canvas, ctx } = makeCanvas(56, 44);
+  const ax = 28;
+  const ay = 28;
+
+  // Dithered shadow
+  for (let y = -5; y <= 5; y++) {
+    for (let x = -16; x <= 16; x++) {
+      if ((x * x) / 256 + (y * y) / 25 <= 1 && (x + y) % 2 === 0) {
+        ctx.fillStyle = 'rgba(20,24,28,0.42)';
+        ctx.fillRect(ax + x + 2, ay + y + 2, 1, 1);
+      }
+    }
+  }
+
+  const rocks =
+    variant % 2 === 0
+      ? [
+          [
+            [ax - 13, ay + 2],
+            [ax - 6, ay - 12],
+            [ax + 5, ay - 10],
+            [ax + 12, ay + 1],
+            [ax + 2, ay + 5],
+          ],
+          [
+            [ax - 4, ay + 3],
+            [ax + 3, ay - 6],
+            [ax + 14, ay - 2],
+            [ax + 11, ay + 5],
+          ],
+        ]
+      : [
+          [
+            [ax - 12, ay + 1],
+            [ax - 2, ay - 14],
+            [ax + 10, ay - 7],
+            [ax + 13, ay + 3],
+            [ax - 1, ay + 5],
+          ],
+        ];
+
+  for (const poly of rocks) {
+    fillPixelPoly(
+      ctx,
+      poly as [number, number][],
+      (x, y) => {
+        const n = hash2d(x, y);
+        if (x < ax) return n > 0.72 ? '#cbd5e1' : n > 0.3 ? '#94a3b8' : '#7c8a99';
+        return n > 0.65 ? '#64748b' : '#475569';
+      },
+      '#1e293b'
+    );
+  }
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeWell(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(72, 76);
+  const ax = 36;
+  const ay = 38;
+
+  drawGroundPad(ctx, ax, ay, 1, 1, 'rgba(110,104,92,0.55)', 'rgba(90,84,74,0.45)');
+  // Stone well rim
+  drawPixelIsoBox(ctx, ax, ay, 0.24, 0.24, 0.52, 0.52, 0, 8, 'stone', '#38bdf8');
+  // Wooden canopy posts
+  const p1 = isoPt(ax, ay, 0.26, 0.5, 8);
+  const p2 = isoPt(ax, ay, 0.74, 0.5, 8);
+  ctx.fillStyle = '#4a2e16';
+  ctx.fillRect(p1[0] - 1, p1[1] - 12, 2, 12);
+  ctx.fillRect(p2[0] - 1, p2[1] - 12, 2, 12);
+  // Mini roof
+  drawPixelGableRoof(ctx, ax, ay, 0.2, 0.2, 0.6, 0.6, 18, 8, 'shingle_brown', 'wood');
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeQuarry(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(136, 132);
+  const ax = 68;
+  const ay = 64;
+
+  drawGroundPad(ctx, ax, ay, 2, 2, 'rgba(105,108,112,0.6)', 'rgba(84,88,92,0.5)');
+  // Timber quarry office shed
+  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 0.95, 0.95, 0, 15, 'wood');
+  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 0.99, 0.99, 14, 11, 'shingle_brown', 'wood');
+
+  // Stacked cut stone blocks in yard
+  drawPixelIsoBox(ctx, ax, ay, 1.15, 0.35, 0.62, 0.55, 0, 7, 'stone', '#cbd5e1');
+  drawPixelIsoBox(ctx, ax, ay, 1.25, 1.15, 0.55, 0.55, 0, 6, 'stone', '#cbd5e1');
+
+  // Wooden crane hoist
+  const cr = isoPt(ax, ay, 0.55, 1.45, 0);
+  ctx.fillStyle = '#4a2e16';
+  ctx.fillRect(cr[0] - 1, cr[1] - 26, 3, 26);
+  ctx.fillRect(cr[0], cr[1] - 26, 16, 2);
+  ctx.fillStyle = '#d4a76a';
+  ctx.fillRect(cr[0] + 13, cr[1] - 24, 1, 14);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(cr[0] + 10, cr[1] - 11, 7, 5);
+
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeFisherman(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(76, 80);
+  const ax = 38;
+  const ay = 40;
+
+  drawGroundPad(ctx, ax, ay, 1, 1, 'rgba(98,78,52,0.58)', 'rgba(78,60,38,0.48)');
+  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 0.72, 0.68, 0, 12, 'wood');
+  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 0.76, 0.72, 11, 10, 'shingle_blue', 'wood');
+
+  // Fish barrel & fishing pole
+  const b = isoPt(ax, ay, 0.72, 0.86, 0);
+  ctx.fillStyle = '#2b180b';
+  ctx.fillRect(b[0] - 4, b[1] - 6, 7, 6);
+  ctx.fillStyle = '#855a32';
+  ctx.fillRect(b[0] - 3, b[1] - 5, 5, 4);
+  ctx.fillStyle = '#60a5fa';
+  ctx.fillRect(b[0] - 2, b[1] - 6, 3, 2);
+
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeWindmill(frame: number): BakedSprite {
+  const { canvas, ctx } = makeCanvas(140, 146);
+  const ax = 70;
+  const ay = 78;
+
+  drawGroundPad(ctx, ax, ay, 2, 2, 'rgba(96,82,56,0.48)', 'rgba(76,64,44,0.38)');
+  // Tall stone base + timber mill tower
+  drawPixelIsoBox(ctx, ax, ay, 0.4, 0.4, 1.2, 1.2, 0, 16, 'stone');
+  drawPixelIsoBox(ctx, ax, ay, 0.5, 0.5, 1.0, 1.0, 16, 22, 'timber');
+  drawPixelGableRoof(ctx, ax, ay, 0.46, 0.46, 1.08, 1.08, 37, 14, 'shingle_brown', 'wood');
+
+  const door = isoPt(ax, ay, 1.0, 1.6, 0);
+  drawPixelDoor(ctx, door[0] - 3, door[1] - 10, 6, 9);
+
+  // Rotating wooden lattice sails on front-left facade
+  const hub = isoPt(ax, ay, 0.65, 1.52, 34);
+  const hx = hub[0];
+  const hy = hub[1];
+  const diag = frame % 2 === 1;
+  const arms: [number, number][] = diag
+    ? [
+        [15, -15],
+        [-15, 15],
+        [15, 15],
+        [-15, -15],
+      ]
+    : [
+        [0, -21],
+        [0, 21],
+        [21, 0],
+        [-21, 0],
+      ];
+
+  for (const [dx, dy] of arms) {
+    const steps = 20;
+    for (let s = 2; s <= steps; s++) {
+      const px = Math.round(hx + (dx * s) / steps);
+      const py = Math.round(hy + (dy * s) / steps);
+      ctx.fillStyle = '#3b2412';
+      ctx.fillRect(px, py, 2, 2);
+      if (s > 5) {
+        // Cream cloth sail lattice beside spar
+        ctx.fillStyle = s % 2 === 0 ? '#f5eedc' : '#d6ccb4';
+        ctx.fillRect(px + (dy >= 0 ? 2 : -2), py + (dx >= 0 ? -2 : 2), 2, 2);
+      }
+    }
+  }
+  ctx.fillStyle = '#24140a';
+  ctx.fillRect(hx - 2, hy - 2, 5, 5);
+  ctx.fillStyle = '#eab308';
+  ctx.fillRect(hx - 1, hy - 1, 3, 3);
+
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeTavern(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(140, 140);
+  const ax = 70;
+  const ay = 68;
+
+  drawGroundPad(ctx, ax, ay, 2, 2, 'rgba(88,72,54,0.5)', 'rgba(68,54,40,0.4)');
+  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.18, 1.66, 1.6, 0, 12, 'stone');
+  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.16, 1.7, 1.64, 12, 16, 'timber');
+  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.14, 1.74, 1.68, 27, 20, 'shingle_blue', 'timber');
+
+  const ch = isoPt(ax, ay, 0.6, 0.55, 36);
+  drawPixelChimney(ctx, ch[0], ch[1], 14);
+
+  const w1 = isoPt(ax, ay, 0.55, 1.8, 16);
+  drawPixelWindow(ctx, w1[0] - 2, w1[1] - 3, true);
+  const w2 = isoPt(ax, ay, 1.15, 1.8, 16);
+  drawPixelWindow(ctx, w2[0] - 2, w2[1] - 3, true);
+
+  const door = isoPt(ax, ay, 1.38, 1.78, 0);
+  drawPixelDoor(ctx, door[0] - 3, door[1] - 11, 7, 10);
+
+  // Hanging golden mug tavern sign
+  const sign = isoPt(ax, ay, 1.85, 1.35, 13);
+  ctx.fillStyle = '#3b2412';
+  ctx.fillRect(sign[0], sign[1], 7, 1);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(sign[0] + 2, sign[1] + 1, 5, 6);
+  ctx.fillStyle = '#fef9c3';
+  ctx.fillRect(sign[0] + 2, sign[1] + 1, 5, 2);
+
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeMarket(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(136, 126);
+  const ax = 68;
+  const ay = 60;
+
+  // Stone cobblestone market plaza
+  const plaza = [
+    isoPt(ax, ay, 0.04, 0.04),
+    isoPt(ax, ay, 1.96, 0.04),
+    isoPt(ax, ay, 1.96, 1.96),
+    isoPt(ax, ay, 0.04, 1.96),
+  ];
+  fillPixelPoly(
+    ctx,
+    plaza,
+    (x, y) => ((x + y) % 3 === 0 ? '#a8a29e' : (x * 2 + y) % 2 === 0 ? '#8c8680' : '#78716c'),
+    '#44403c'
+  );
+
+  // Two striped medieval merchant stalls
+  const stalls = [
+    { gx: 0.18, gy: 0.18, w: 0.78, h: 0.72, stripe: '#b91c1c' },
+    { gx: 1.05, gy: 0.22, w: 0.78, h: 0.72, stripe: '#1d4ed8' },
+    { gx: 0.25, gy: 1.08, w: 0.8, h: 0.7, stripe: '#15803d' },
+  ];
+  for (const s of stalls) {
+    drawPixelIsoBox(ctx, ax, ay, s.gx, s.gy, s.w, s.h, 0, 7, 'wood', '#eab308');
+    // Awning posts + striped canopy
+    const t = isoPt(ax, ay, s.gx, s.gy, 15);
+    const r = isoPt(ax, ay, s.gx + s.w, s.gy, 15);
+    const b = isoPt(ax, ay, s.gx + s.w, s.gy + s.h, 13);
+    const l = isoPt(ax, ay, s.gx, s.gy + s.h, 13);
+    fillPixelPoly(
+      ctx,
+      [t, r, b, l],
+      (x) => (Math.floor(x / 3) % 2 === 0 ? s.stripe : '#f8f4e6'),
+      '#29140c'
+    );
+  }
+
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeChurch(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(144, 162);
+  const ax = 72;
+  const ay = 90;
+
+  drawGroundPad(ctx, ax, ay, 2, 2, 'rgba(98,94,88,0.52)', 'rgba(78,74,68,0.42)');
+  // Stone nave hall
+  drawPixelIsoBox(ctx, ax, ay, 0.2, 0.22, 1.56, 1.48, 0, 24, 'stone');
+  drawPixelGableRoof(ctx, ax, ay, 0.18, 0.2, 1.6, 1.52, 23, 18, 'shingle_blue', 'stone');
+
+  // Tall front bell tower & spire
+  drawPixelIsoBox(ctx, ax, ay, 0.22, 0.24, 0.76, 0.76, 22, 24, 'stone');
+  const t = isoPt(ax, ay, 0.22, 0.24, 46);
+  const r = isoPt(ax, ay, 0.98, 0.24, 46);
+  const b = isoPt(ax, ay, 0.98, 1.0, 46);
+  const l = isoPt(ax, ay, 0.22, 1.0, 46);
+  const apex: [number, number] = [Math.round((t[0] + b[0]) * 0.5), Math.round((t[1] + b[1]) * 0.5 - 26)];
+
+  fillPixelPoly(ctx, [l, b, apex], (x, y) => textureColor('shingle_blue', x, y, 'dark'), '#1e293b');
+  fillPixelPoly(ctx, [b, r, apex], (x, y) => textureColor('shingle_blue', x, y, 'light'), '#1e293b');
+
+  // Golden cross atop spire
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(apex[0], apex[1] - 9, 2, 9);
+  ctx.fillRect(apex[0] - 3, apex[1] - 6, 8, 2);
+
+  // Stained glass rose window & arched oak portal
+  const rose = isoPt(ax, ay, 1.38, 1.68, 15);
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(rose[0] - 4, rose[1] - 4, 8, 8);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(rose[0] - 3, rose[1] - 3, 6, 6);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(rose[0] - 1, rose[1] - 1, 2, 2);
+
+  const door = isoPt(ax, ay, 1.38, 1.7, 0);
+  drawPixelDoor(ctx, door[0] - 4, door[1] - 11, 8, 10);
+
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
 function bakeCarryBundle(res: ResourceType): BakedSprite {
   const { canvas, ctx } = makeCanvas(14, 10);
   const ax = 7;
@@ -666,6 +978,11 @@ function bakeCarryBundle(res: ResourceType): BakedSprite {
     ctx.fillRect(3, 3, 8, 2);
     ctx.fillStyle = '#c99b59';
     ctx.fillRect(3, 5, 8, 2);
+  } else if (res === 'stone') {
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(3, 3, 8, 4);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(3, 3, 4, 2);
   } else if (res === 'wheat') {
     ctx.fillStyle = '#eab308';
     ctx.fillRect(3, 3, 8, 4);
@@ -673,8 +990,17 @@ function bakeCarryBundle(res: ResourceType): BakedSprite {
     ctx.fillRect(4, 3, 3, 2);
     ctx.fillStyle = '#854d0e';
     ctx.fillRect(6, 3, 2, 4);
+  } else if (res === 'flour') {
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(3, 3, 8, 4);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(3, 6, 8, 1);
+  } else if (res === 'fish') {
+    ctx.fillStyle = '#60a5fa';
+    ctx.fillRect(3, 3, 7, 4);
+    ctx.fillStyle = '#dbeafe';
+    ctx.fillRect(4, 4, 4, 2);
   } else {
-    // Bread loaf
     ctx.fillStyle = '#c87d32';
     ctx.fillRect(3, 3, 8, 4);
     ctx.fillStyle = '#f5c069';
@@ -687,6 +1013,7 @@ function bakeCarryBundle(res: ResourceType): BakedSprite {
 export class SpriteBank {
   private buildings = new Map<string, BakedSprite>();
   private trees = new Map<string, BakedSprite>();
+  private stones = new Map<number, BakedSprite>();
   private townies = new Map<string, BakedSprite>();
   private bundles = new Map<ResourceType, BakedSprite>();
   private initialized = false;
@@ -702,6 +1029,14 @@ export class SpriteBank {
     this.buildings.set('farm', bakeFarm());
     this.buildings.set('bakery_idle', bakeBakery(false));
     this.buildings.set('bakery_work', bakeBakery(true));
+    this.buildings.set('well', bakeWell());
+    this.buildings.set('quarry', bakeQuarry());
+    this.buildings.set('fisherman', bakeFisherman());
+    this.buildings.set('windmill_0', bakeWindmill(0));
+    this.buildings.set('windmill_1', bakeWindmill(1));
+    this.buildings.set('tavern', bakeTavern());
+    this.buildings.set('market', bakeMarket());
+    this.buildings.set('church', bakeChurch());
 
     for (const isPine of [true, false]) {
       for (const tier of [0, 1, 2]) {
@@ -709,20 +1044,27 @@ export class SpriteBank {
       }
     }
 
+    for (const v of [0, 1]) {
+      this.stones.set(v, bakeStoneVein(v));
+    }
+
     for (const col of TUNIC_COLORS) {
       this.townies.set(`${col}_0`, bakeTownie(col, 0));
       this.townies.set(`${col}_1`, bakeTownie(col, 1));
     }
 
-    for (const res of ['log', 'plank', 'wheat', 'bread'] as ResourceType[]) {
+    for (const res of ['log', 'plank', 'stone', 'wheat', 'flour', 'bread', 'fish'] as ResourceType[]) {
       this.bundles.set(res, bakeCarryBundle(res));
     }
   }
 
-  getBuilding(type: BuildingType, isWorking: boolean): BakedSprite | null {
+  getBuilding(type: BuildingType, isWorking: boolean, animFrame = 0): BakedSprite | null {
     this.ensureBaked();
     if (type === 'bakery') {
       return this.buildings.get(isWorking ? 'bakery_work' : 'bakery_idle') ?? null;
+    }
+    if (type === 'windmill') {
+      return this.buildings.get(`windmill_${animFrame % 2}`) ?? null;
     }
     return this.buildings.get(type) ?? null;
   }
@@ -732,6 +1074,11 @@ export class SpriteBank {
     const isPine = variant % 2 === 0;
     const tier = health < 45 ? 0 : health < 80 ? 1 : 2;
     return this.trees.get(`${isPine ? 'p' : 'o'}_${tier}`)!;
+  }
+
+  getStoneVein(variant: number): BakedSprite {
+    this.ensureBaked();
+    return this.stones.get(variant % 2)!;
   }
 
   getTownie(tunicColor: string, stepFrame: number): BakedSprite {

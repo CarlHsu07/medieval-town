@@ -8,14 +8,23 @@ import {
 import { EventBus } from '../core/EventBus';
 import { BUILDINGS } from './ResourceDef';
 import { createBuildingInstance, spawnTownie } from './GameState';
-import { getTile, isInBounds } from '../world/WorldMap';
+import {
+  getTile,
+  getTileRoadTier,
+  isAdjacentToWater,
+  isInBounds,
+  isNearStoneVein,
+} from '../world/WorldMap';
 
 export function canAfford(state: GameState, cost: ResourceCost): boolean {
   if (cost.gold && state.resources.gold < cost.gold) return false;
   if (cost.log && state.resources.log < cost.log) return false;
   if (cost.plank && state.resources.plank < cost.plank) return false;
+  if (cost.stone && state.resources.stone < cost.stone) return false;
   if (cost.wheat && state.resources.wheat < cost.wheat) return false;
+  if (cost.flour && state.resources.flour < cost.flour) return false;
   if (cost.bread && state.resources.bread < cost.bread) return false;
+  if (cost.fish && state.resources.fish < cost.fish) return false;
   return true;
 }
 
@@ -23,21 +32,31 @@ export function spendCost(state: GameState, cost: ResourceCost): void {
   if (cost.gold) state.resources.gold -= cost.gold;
   if (cost.log) state.resources.log -= cost.log;
   if (cost.plank) state.resources.plank -= cost.plank;
+  if (cost.stone) state.resources.stone -= cost.stone;
   if (cost.wheat) state.resources.wheat -= cost.wheat;
+  if (cost.flour) state.resources.flour -= cost.flour;
   if (cost.bread) state.resources.bread -= cost.bread;
+  if (cost.fish) state.resources.fish -= cost.fish;
 }
 
 export function refundHalfCost(state: GameState, cost: ResourceCost): void {
   if (cost.gold) state.resources.gold += Math.floor(cost.gold * 0.5);
   if (cost.log) state.resources.log += Math.floor(cost.log * 0.5);
   if (cost.plank) state.resources.plank += Math.floor(cost.plank * 0.5);
+  if (cost.stone) state.resources.stone += Math.floor(cost.stone * 0.5);
   if (cost.wheat) state.resources.wheat += Math.floor(cost.wheat * 0.5);
+  if (cost.flour) state.resources.flour += Math.floor(cost.flour * 0.5);
   if (cost.bread) state.resources.bread += Math.floor(cost.bread * 0.5);
+  if (cost.fish) state.resources.fish += Math.floor(cost.fish * 0.5);
 }
 
 export interface PlacementCheck {
   ok: boolean;
   reason?: string;
+}
+
+export function isRoadBuildingType(type: BuildingType): boolean {
+  return type === 'road' || type === 'cobble_road';
 }
 
 export function checkPlacement(
@@ -52,13 +71,14 @@ export function checkPlacement(
     return { ok: false, reason: '資源不足' };
   }
 
-  if (type === 'road') {
+  if (isRoadBuildingType(type)) {
+    const targetTier = type === 'cobble_road' ? 2 : 1;
     if (!isInBounds(gx, gy, state.mapSize)) return { ok: false, reason: '超出地圖範圍' };
     const tile = getTile(state, gx, gy);
     if (!tile) return { ok: false, reason: '無效地塊' };
-    if (tile.terrain === 'water') return { ok: false, reason: '無法在水上鋪路' };
+    if (tile.terrain === 'water' || tile.terrain === 'stone') return { ok: false, reason: '地形無法鋪路' };
     if (tile.buildingId !== null) return { ok: false, reason: '已有建築物' };
-    if (tile.hasRoad) return { ok: false, reason: '已經有土路' };
+    if (getTileRoadTier(tile) >= targetTier) return { ok: false, reason: '已有同級或更高級道路' };
     return { ok: true };
   }
 
@@ -72,9 +92,18 @@ export function checkPlacement(
       const tile = getTile(state, tx, ty);
       if (!tile) return { ok: false, reason: '無效地塊' };
       if (tile.terrain === 'water') return { ok: false, reason: '無法在水上建造' };
+      if (tile.terrain === 'stone') return { ok: false, reason: '請建在岩脈旁的空地上' };
       if (tile.buildingId !== null) return { ok: false, reason: '地塊已被佔用' };
-      if (tile.hasRoad) return { ok: false, reason: '請先拆除土路或避開道路' };
+      if (getTileRoadTier(tile) > 0) return { ok: false, reason: '請先拆除道路或避開道路' };
     }
+  }
+
+  if (def.requiresWaterAdjacent && !isAdjacentToWater(state, gx, gy, def.width, def.height)) {
+    return { ok: false, reason: '須緊鄰水域建造' };
+  }
+
+  if (def.requiresStoneNearby && !isNearStoneVein(state, gx, gy, def.width, def.height, 3)) {
+    return { ok: false, reason: '須建於岩石礦脈附近' };
   }
 
   return { ok: true };
@@ -97,11 +126,12 @@ export function placeBuilding(
   const def = BUILDINGS[type];
   spendCost(state, def.cost);
 
-  if (type === 'road') {
+  if (isRoadBuildingType(type)) {
     const tile = getTile(state, gx, gy)!;
     tile.terrain = 'grass';
     tile.treeHealth = 0;
     tile.hasRoad = true;
+    tile.roadTier = type === 'cobble_road' ? 2 : 1;
     bus.emit('sound:play', 'build');
     bus.emit('terrain:dirty');
     bus.emit('hud:update');
@@ -109,6 +139,9 @@ export function placeBuilding(
   }
 
   const building = createBuildingInstance(state, type, gx, gy);
+  if (type === 'well' || type === 'church' || type === 'market') {
+    building.statusText = '正常運作中';
+  }
   for (let dy = 0; dy < def.height; dy++) {
     for (let dx = 0; dx < def.width; dx++) {
       const tile = getTile(state, gx + dx, gy + dy)!;
@@ -122,7 +155,6 @@ export function placeBuilding(
   const cx = gx + def.width * 0.5;
   const cy = gy + def.height * 0.5;
 
-  // If townhouse, spawn residents immediately
   if (def.housingCapacity > 0) {
     for (let i = 0; i < def.housingCapacity; i++) {
       state.townies.push(spawnTownie(state, building));
@@ -161,27 +193,37 @@ export function placeBuilding(
 }
 
 /**
- * Builds a batch of planned road tiles in one go, skipping already-paved tiles.
+ * Builds a batch of planned road tiles (dirt or cobble), skipping tiles already at or above target tier.
  */
 export function placeRoadBatch(
   state: GameState,
   bus: EventBus,
-  tiles: { x: number; y: number }[]
+  tiles: { x: number; y: number }[],
+  roadType: 'road' | 'cobble_road' = 'road'
 ): number {
+  const targetTier: 1 | 2 = roadType === 'cobble_road' ? 2 : 1;
+  const goldCost = targetTier === 2 ? 2 : 1;
+  const stoneCost = targetTier === 2 ? 1 : 0;
+  const label = targetTier === 2 ? '石板路' : '土路';
+
   let built = 0;
   for (const pt of tiles) {
     const tile = getTile(state, pt.x, pt.y);
-    if (!tile || tile.terrain === 'water' || tile.buildingId !== null || tile.hasRoad) {
+    if (!tile || tile.terrain === 'water' || tile.terrain === 'stone' || tile.buildingId !== null) {
       continue;
     }
-    if (state.resources.gold < 1) {
-      bus.emit('log:message', { message: '金幣不足，部分土路未能鋪設完成', category: 'alert' });
+    if (getTileRoadTier(tile) >= targetTier) continue;
+
+    if (state.resources.gold < goldCost || state.resources.stone < stoneCost) {
+      bus.emit('log:message', { message: `資源不足，部分${label}未能鋪設完成`, category: 'alert' });
       break;
     }
-    state.resources.gold -= 1;
+    state.resources.gold -= goldCost;
+    state.resources.stone -= stoneCost;
     tile.terrain = 'grass';
     tile.treeHealth = 0;
     tile.hasRoad = true;
+    tile.roadTier = targetTier;
     built++;
   }
 
@@ -190,11 +232,11 @@ export function placeRoadBatch(
     bus.emit('floating:spawn', {
       gx: last.x + 0.5,
       gy: last.y + 0.5,
-      text: `鋪設 ${built} 格土路`,
+      text: `鋪設 ${built} 格${label}`,
       color: '#fde68a',
     });
     bus.emit('log:message', {
-      message: `已鋪設 ${built} 格土路（花費 ${built} 金幣）`,
+      message: `已鋪設 ${built} 格${label}`,
       category: 'production',
       gx: last.x + 0.5,
       gy: last.y + 0.5,
@@ -203,7 +245,7 @@ export function placeRoadBatch(
     bus.emit('terrain:dirty');
     bus.emit('hud:update');
   } else {
-    bus.emit('log:message', { message: '此區段沒有可新鋪設的土路', category: 'info' });
+    bus.emit('log:message', { message: `此區段沒有可新鋪設的${label}`, category: 'info' });
   }
   return built;
 }
@@ -218,8 +260,10 @@ export function demolishAt(
   const tile = getTile(state, gx, gy);
   if (!tile) return false;
 
-  if (tile.hasRoad) {
+  if (getTileRoadTier(tile) > 0) {
     tile.hasRoad = false;
+    tile.roadTier = 0;
+    bus.emit('sound:play', 'demolish');
     bus.emit('terrain:dirty');
     bus.emit('hud:update');
     return true;
@@ -241,7 +285,6 @@ export function demolishAt(
 
   const def = BUILDINGS[building.type];
 
-  // Clear occupied tiles
   for (let dy = 0; dy < building.height; dy++) {
     for (let dx = 0; dx < building.width; dx++) {
       const t = getTile(state, building.x + dx, building.y + dy);
@@ -251,7 +294,6 @@ export function demolishAt(
     }
   }
 
-  // Return any stored local buffer items back to global warehouse
   for (const res of Object.keys(building.inputBuffer) as ResourceType[]) {
     const amt = building.inputBuffer[res] ?? 0;
     if (amt > 0) state.resources[res] += amt;
@@ -261,11 +303,9 @@ export function demolishAt(
     if (amt > 0) state.resources[res] += amt;
   }
 
-  // Handle townies linked to this building
   for (let i = state.townies.length - 1; i >= 0; i--) {
     const townie = state.townies[i];
     if (townie.homeBuildingId === building.id) {
-      // Remove residents of demolished townhouse
       cancelTownieJob(state, townie.id);
       if (townie.workBuildingId) {
         const wb = state.buildings.find((b) => b.id === townie.workBuildingId);
@@ -308,14 +348,14 @@ export function demolishAt(
   return true;
 }
 
-export function getBuildingById(state: GameState, id: string | undefined): BuildingInstance | undefined {
+export function getBuildingById(
+  state: GameState,
+  id: string | undefined
+): BuildingInstance | undefined {
   if (!id) return undefined;
   return state.buildings.find((b) => b.id === id);
 }
 
-/**
- * Slowly regrows chopped forest tiles so woodcutters never exhaust the valley permanently.
- */
 export function tickEnvironmentRegrowth(state: GameState, dt: number): void {
   for (const tile of state.tiles) {
     if (tile.terrain === 'forest' && tile.treeHealth < 100) {

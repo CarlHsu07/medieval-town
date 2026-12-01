@@ -17,12 +17,7 @@ export function addBufferAmount(
   buf[res] = Math.max(0, (buf[res] ?? 0) + delta);
 }
 
-/**
- * Assigns unassigned townies to buildings that need workers, while keeping at least 1 free carrier
- * whenever population > 1 so logistics keep flowing smoothly.
- */
 export function rebalanceWorkers(state: GameState): void {
-  // Clean stale references first
   const validTownieIds = new Set(state.townies.map((t) => t.id));
   for (const b of state.buildings) {
     b.assignedWorkerIds = b.assignedWorkerIds.filter((id) => validTownieIds.has(id));
@@ -61,8 +56,26 @@ export function getNearestWarehouse(
 }
 
 /**
- * Releases any active input/output reservations held by a townie's job.
+ * Returns nearest Warehouse or Market for hungry townies to fetch food quickly.
  */
+export function getNearestFoodHub(
+  state: GameState,
+  gx: number,
+  gy: number
+): BuildingInstance | null {
+  let best: BuildingInstance | null = null;
+  let bestDist = Infinity;
+  for (const b of state.buildings) {
+    if (b.type !== 'warehouse' && b.type !== 'market') continue;
+    const d = Math.hypot(b.x + 1 - gx, b.y + 1 - gy);
+    if (d < bestDist) {
+      bestDist = d;
+      best = b;
+    }
+  }
+  return best;
+}
+
 export function releaseJobReservations(state: GameState, townie: TownieInstance): void {
   const job = townie.job;
   if (!job || job.kind !== 'haul' || !job.resource || !job.amount) return;
@@ -70,7 +83,6 @@ export function releaseJobReservations(state: GameState, townie: TownieInstance)
   const res = job.resource;
   const amt = job.amount;
 
-  // Only release source reservation if townie hasn't picked it up yet
   if (!townie.carrying && job.sourceBuildingId) {
     const src = getBuildingById(state, job.sourceBuildingId);
     if (src) {
@@ -86,10 +98,64 @@ export function releaseJobReservations(state: GameState, townie: TownieInstance)
   }
 }
 
-/**
- * Finds the highest-priority hauling job available for a townie.
- * Uses strict reservation tracking to prevent duplicate trips or buffer overflow.
- */
+function tryCreateSupplyJob(
+  state: GameState,
+  warehouse: BuildingInstance,
+  dst: BuildingInstance,
+  reqRes: ResourceType,
+  spaceLeft: number
+): TownieJob | null {
+  const wantAmt = Math.min(2, spaceLeft);
+
+  // 1a. Direct from producer building output buffer
+  let bestSrc: BuildingInstance | null = null;
+  let bestDist = Infinity;
+  for (const src of state.buildings) {
+    if (src.id === dst.id || src.unreachableCooldown > 0 || src.type === 'warehouse') continue;
+    const avail =
+      getBufferAmount(src.outputBuffer, reqRes) - getBufferAmount(src.reservedOut, reqRes);
+    if (avail > 0) {
+      const d = Math.hypot(src.x - dst.x, src.y - dst.y);
+      if (d < bestDist) {
+        bestDist = d;
+        bestSrc = src;
+      }
+    }
+  }
+
+  if (bestSrc) {
+    const avail =
+      getBufferAmount(bestSrc.outputBuffer, reqRes) - getBufferAmount(bestSrc.reservedOut, reqRes);
+    const amount = Math.min(wantAmt, avail);
+    addBufferAmount(bestSrc.reservedOut, reqRes, amount);
+    addBufferAmount(dst.reservedIn, reqRes, amount);
+    return {
+      kind: 'haul',
+      sourceBuildingId: bestSrc.id,
+      targetBuildingId: dst.id,
+      resource: reqRes,
+      amount,
+    };
+  }
+
+  // 1b. Pull from Warehouse global inventory
+  const whAvail = state.resources[reqRes] - getBufferAmount(warehouse.reservedOut, reqRes);
+  if (whAvail > 0) {
+    const amount = Math.min(wantAmt, whAvail);
+    addBufferAmount(warehouse.reservedOut, reqRes, amount);
+    addBufferAmount(dst.reservedIn, reqRes, amount);
+    return {
+      kind: 'haul',
+      sourceBuildingId: warehouse.id,
+      targetBuildingId: dst.id,
+      resource: reqRes,
+      amount,
+    };
+  }
+
+  return null;
+}
+
 export function findBestHaulJob(
   state: GameState,
   townie: TownieInstance
@@ -97,70 +163,34 @@ export function findBestHaulJob(
   const warehouse = getNearestWarehouse(state, townie.x, townie.y);
   if (!warehouse) return null;
 
-  // Priority 1: Supply a workshop that needs raw input materials
+  // Priority 1: Supply workshops & service buildings (e.g., Sawmill, Windmill, Bakery, Tavern)
   for (const dst of state.buildings) {
     if (dst.unreachableCooldown > 0) continue;
     const def = BUILDINGS[dst.type];
     if (!def.recipe?.input) continue;
 
-    const reqRes = def.recipe.input.resource;
-    const currentIn = getBufferAmount(dst.inputBuffer, reqRes);
-    const reservedIn = getBufferAmount(dst.reservedIn, reqRes);
-    const spaceLeft = def.inputMax - (currentIn + reservedIn);
+    // Support dual-input recipes (e.g. Bakery prefers Flour, falls back to Wheat)
+    const primaryRes = def.recipe.input.resource;
+    const altRes = def.recipe.altInput?.resource;
+    const totalIn =
+      getBufferAmount(dst.inputBuffer, primaryRes) +
+      getBufferAmount(dst.reservedIn, primaryRes) +
+      (altRes
+        ? getBufferAmount(dst.inputBuffer, altRes) + getBufferAmount(dst.reservedIn, altRes)
+        : 0);
+    const spaceLeft = def.inputMax - totalIn;
     if (spaceLeft <= 0) continue;
 
-    const wantAmt = Math.min(2, spaceLeft);
+    const primaryJob = tryCreateSupplyJob(state, warehouse, dst, primaryRes, spaceLeft);
+    if (primaryJob) return primaryJob;
 
-    // 1a. Try pulling directly from a producer building's output buffer
-    let bestSrc: BuildingInstance | null = null;
-    let bestDist = Infinity;
-    for (const src of state.buildings) {
-      if (src.id === dst.id || src.unreachableCooldown > 0) continue;
-      if (src.type === 'warehouse') continue;
-      const avail =
-        getBufferAmount(src.outputBuffer, reqRes) - getBufferAmount(src.reservedOut, reqRes);
-      if (avail > 0) {
-        const d = Math.hypot(src.x - dst.x, src.y - dst.y);
-        if (d < bestDist) {
-          bestDist = d;
-          bestSrc = src;
-        }
-      }
-    }
-
-    if (bestSrc) {
-      const avail =
-        getBufferAmount(bestSrc.outputBuffer, reqRes) -
-        getBufferAmount(bestSrc.reservedOut, reqRes);
-      const amount = Math.min(wantAmt, avail);
-      addBufferAmount(bestSrc.reservedOut, reqRes, amount);
-      addBufferAmount(dst.reservedIn, reqRes, amount);
-      return {
-        kind: 'haul',
-        sourceBuildingId: bestSrc.id,
-        targetBuildingId: dst.id,
-        resource: reqRes,
-        amount,
-      };
-    }
-
-    // 1b. Otherwise pull from global Warehouse inventory
-    const whAvail = state.resources[reqRes] - getBufferAmount(warehouse.reservedOut, reqRes);
-    if (whAvail > 0) {
-      const amount = Math.min(wantAmt, whAvail);
-      addBufferAmount(warehouse.reservedOut, reqRes, amount);
-      addBufferAmount(dst.reservedIn, reqRes, amount);
-      return {
-        kind: 'haul',
-        sourceBuildingId: warehouse.id,
-        targetBuildingId: dst.id,
-        resource: reqRes,
-        amount,
-      };
+    if (altRes) {
+      const altJob = tryCreateSupplyJob(state, warehouse, dst, altRes, spaceLeft);
+      if (altJob) return altJob;
     }
   }
 
-  // Priority 2: Evacuate finished output goods from workshops to Warehouse
+  // Priority 2: Evacuate finished output goods from producers to Warehouse
   let bestProducer: BuildingInstance | null = null;
   let bestRes: ResourceType | null = null;
   let bestScore = -1;
@@ -170,11 +200,9 @@ export function findBestHaulJob(
     const def = BUILDINGS[src.type];
     if (!def.recipe?.output) continue;
     const res = def.recipe.output.resource;
-    const avail =
-      getBufferAmount(src.outputBuffer, res) - getBufferAmount(src.reservedOut, res);
+    const avail = getBufferAmount(src.outputBuffer, res) - getBufferAmount(src.reservedOut, res);
     if (avail <= 0) continue;
 
-    // Prioritize buildings whose output buffer is getting full
     const fullness = avail / Math.max(1, def.outputMax);
     const distPenalty = Math.hypot(src.x - townie.x, src.y - townie.y) * 0.015;
     const score = fullness + avail * 0.1 - distPenalty;

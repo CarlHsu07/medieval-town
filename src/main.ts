@@ -9,13 +9,15 @@ import { BUILDINGS } from './simulation/ResourceDef';
 import {
   checkPlacement,
   demolishAt,
+  isRoadBuildingType,
   placeBuilding,
   placeRoadBatch,
   tickEnvironmentRegrowth,
 } from './simulation/BuildingSystem';
 import { cancelTownieJob, tickTownies } from './simulation/TownieAI';
 import { tickEconomy } from './simulation/EconomySystem';
-import { isInBounds, getTile } from './world/WorldMap';
+import { worldToGridFloat } from './world/IsoMath';
+import { getTile, isInBounds } from './world/WorldMap';
 import { planRoadPath } from './world/Pathfinder';
 import { Camera2D } from './render/Camera2D';
 import { BuildPreviewState, IsoRenderer } from './render/IsoRenderer';
@@ -27,9 +29,7 @@ const POWER_SAVER_KEY = 'medieval_town_power_saver_v1';
 
 function registerServiceWorker(): void {
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {
-      // Ignore SW registration failure in single-file or unsupported contexts
-    });
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
 }
 
@@ -105,9 +105,14 @@ function bootstrap(): void {
   const confirmCurrentBuild = () => {
     if (toolMode.kind !== 'build') return;
 
-    if (toolMode.buildingType === 'road') {
+    if (isRoadBuildingType(toolMode.buildingType)) {
       if (preview.roadPlan && preview.roadPlan.reachable && preview.roadPlan.newTiles.length > 0) {
-        placeRoadBatch(state, bus, preview.roadPlan.tiles);
+        placeRoadBatch(
+          state,
+          bus,
+          preview.roadPlan.tiles,
+          toolMode.buildingType === 'cobble_road' ? 'cobble_road' : 'road'
+        );
         clearPreview();
       }
       return;
@@ -166,16 +171,16 @@ function bootstrap(): void {
   new PointerManager(canvas, camera, {
     onHoverTile: (tile) => {
       hoverTile = tile;
-      // Live desktop hover preview for road end when start is already chosen
       if (
         toolMode.kind === 'build' &&
-        toolMode.buildingType === 'road' &&
+        isRoadBuildingType(toolMode.buildingType) &&
         preview.roadStart &&
         !preview.roadEnd &&
         tile &&
         isInBounds(tile.x, tile.y, state.mapSize)
       ) {
-        preview.roadPlan = planRoadPath(state, preview.roadStart, tile);
+        const tier = toolMode.buildingType === 'cobble_road' ? 2 : 1;
+        preview.roadPlan = planRoadPath(state, preview.roadStart, tile, tier);
       }
     },
     onRightClick: () => {
@@ -187,31 +192,41 @@ function bootstrap(): void {
     },
     onTapWorld: (worldX, worldY, tile) => {
       if (toolMode.kind === 'build') {
-        if (!isInBounds(tile.x, tile.y, state.mapSize)) return;
-
-        if (toolMode.buildingType === 'road') {
+        if (isRoadBuildingType(toolMode.buildingType)) {
+          if (!isInBounds(tile.x, tile.y, state.mapSize)) return;
           const t = getTile(state, tile.x, tile.y);
-          if (!t || t.terrain === 'water' || t.buildingId !== null) {
-            bus.emit('log:message', { message: '無法在該處鋪設土路，請選擇空地', category: 'alert' });
+          if (!t || t.terrain === 'water' || t.terrain === 'stone' || t.buildingId !== null) {
+            bus.emit('log:message', { message: '無法在該處鋪設道路，請選擇空地', category: 'alert' });
             sound.playAlert();
             return;
           }
+          const tier = toolMode.buildingType === 'cobble_road' ? 2 : 1;
           if (!preview.roadStart) {
             preview.roadStart = { ...tile };
             preview.roadEnd = null;
-            preview.roadPlan = planRoadPath(state, tile, tile);
+            preview.roadPlan = planRoadPath(state, tile, tile, tier);
             sound.playClick();
           } else {
             preview.roadEnd = { ...tile };
-            preview.roadPlan = planRoadPath(state, preview.roadStart, preview.roadEnd);
+            preview.roadPlan = planRoadPath(state, preview.roadStart, preview.roadEnd, tier);
             sound.playClick();
           }
           hud.refreshDockActiveState();
           return;
         }
 
-        // Two-step building placement: tap moves & locks preview, confirm button actually builds!
-        preview.buildingAnchor = { ...tile };
+        // Center-aligned building placement: aligns footprint center directly with tapped point!
+        const def = BUILDINGS[toolMode.buildingType];
+        const f = worldToGridFloat(worldX, worldY);
+        const ax = Math.max(
+          0,
+          Math.min(state.mapSize - def.width, Math.round(f.x - def.width * 0.5))
+        );
+        const ay = Math.max(
+          0,
+          Math.min(state.mapSize - def.height, Math.round(f.y - def.height * 0.5))
+        );
+        preview.buildingAnchor = { x: ax, y: ay };
         sound.playClick();
         hud.refreshDockActiveState();
         return;
@@ -324,75 +339,93 @@ function bootstrap(): void {
     getBuildBannerState: () => {
       if (toolMode.kind === 'demolish') {
         return {
-          text: '拆除模式：點選建築或土路移除',
+          text: '拆除模式：點選建築或道路移除',
           canConfirm: false,
           showConfirm: false,
           confirmLabel: '確認',
           showReset: false,
+          showNudge: false,
         };
       }
       if (toolMode.kind !== 'build') {
-        return { text: '', canConfirm: false, showConfirm: false, confirmLabel: '確認', showReset: false };
+        return {
+          text: '',
+          canConfirm: false,
+          showConfirm: false,
+          confirmLabel: '確認',
+          showReset: false,
+          showNudge: false,
+        };
       }
 
-      if (toolMode.buildingType === 'road') {
+      if (isRoadBuildingType(toolMode.buildingType)) {
+        const def = BUILDINGS[toolMode.buildingType];
         if (!preview.roadStart) {
           return {
-            text: '🛤️ 請先點選地圖設定「起點」',
+            text: `${def.icon} 請先點選地圖設定「起點」`,
             canConfirm: false,
             showConfirm: false,
             confirmLabel: '確認鋪設',
             showReset: false,
+            showNudge: false,
           };
         }
         if (!preview.roadEnd) {
           return {
-            text: '🛤️ 起點已定，請點選「終點」規劃路徑',
+            text: `${def.icon} 起點已定，請點選「終點」`,
             canConfirm: false,
             showConfirm: false,
             confirmLabel: '確認鋪設',
             showReset: true,
+            showNudge: false,
           };
         }
         const plan = preview.roadPlan;
         if (!plan || !plan.reachable) {
           return {
-            text: '🛤️ 起訖點間有障礙無法連通',
+            text: `${def.icon} 起訖點間有障礙無法連通`,
             canConfirm: false,
             showConfirm: true,
             confirmLabel: '✅ 確認鋪設',
             showReset: true,
+            showNudge: false,
           };
         }
         if (plan.newTiles.length === 0) {
           return {
-            text: '🛤️ 此路徑皆已鋪設土路',
+            text: `${def.icon} 此路徑皆已鋪設完成`,
             canConfirm: false,
             showConfirm: true,
             confirmLabel: '✅ 確認鋪設',
             showReset: true,
+            showNudge: false,
           };
         }
-        const affordable = state.resources.gold >= plan.totalCost;
+        const affordable =
+          state.resources.gold >= plan.totalCost && state.resources.stone >= plan.stoneCost;
+        const costText =
+          plan.stoneCost > 0 ? `💰${plan.totalCost} 🪨${plan.stoneCost}` : `💰${plan.totalCost}`;
         return {
           text: affordable
-            ? `🛤️ 規劃 ${plan.newTiles.length} 格 (💰${plan.totalCost})`
-            : `🛤️ 需 💰${plan.totalCost}（金幣不足）`,
+            ? `${def.icon} 規劃 ${plan.newTiles.length} 格 (${costText})`
+            : `${def.icon} 資源不足 (需 ${costText})`,
           canConfirm: affordable,
           showConfirm: true,
-          confirmLabel: `✅ 確認鋪設`,
+          confirmLabel: '✅ 確認鋪設',
           showReset: true,
+          showNudge: false,
         };
       }
 
       const def = BUILDINGS[toolMode.buildingType];
       if (!preview.buildingAnchor) {
         return {
-          text: `${def.icon} 點地圖預覽「${def.name} ${def.width}×${def.height}」位置`,
+          text: `${def.icon} 點地圖預覽「${def.name} ${def.width}×${def.height}」中心位置`,
           canConfirm: false,
           showConfirm: false,
           confirmLabel: '✅ 確認建造',
           showReset: false,
+          showNudge: false,
         };
       }
 
@@ -404,19 +437,28 @@ function bootstrap(): void {
       );
       return {
         text: check.ok
-          ? `${def.icon} ${def.name} (${def.width}×${def.height}) 可建造`
-          : `${def.icon} 無法建造：${check.reason ?? '地塊受阻'}`,
+          ? `${def.icon} ${def.name} 可建造`
+          : `${def.icon} ${check.reason ?? '地塊受阻'}`,
         canConfirm: check.ok,
         showConfirm: true,
         confirmLabel: '✅ 確認建造',
         showReset: false,
+        showNudge: true,
       };
     },
     onConfirmBuild: confirmCurrentBuild,
     onResetBuildPreview: clearPreview,
+    onNudgeBuildPreview: (dx, dy) => {
+      if (toolMode.kind !== 'build' || !preview.buildingAnchor) return;
+      const def = BUILDINGS[toolMode.buildingType];
+      preview.buildingAnchor = {
+        x: Math.max(0, Math.min(state.mapSize - def.width, preview.buildingAnchor.x + dx)),
+        y: Math.max(0, Math.min(state.mapSize - def.height, preview.buildingAnchor.y + dy)),
+      };
+    },
   });
 
-  hud.pushLog('info', '歡迎來到中世紀小鎮！選擇下方建築後點地圖預覽範圍，確認即可建造');
+  hud.pushLog('info', '歡迎來到中世紀小鎮！15 種建築已開放，點選分類與地圖即可預覽建造');
   registerServiceWorker();
   loop.start();
 }

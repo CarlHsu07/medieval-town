@@ -1,9 +1,10 @@
 import { GameState, TILE_H, TILE_W } from '../core/types';
 import { getFootprintDiamond, gridCenterToWorld } from '../world/IsoMath';
-import { getTile } from '../world/WorldMap';
+import { getTile, getTileRoadTier } from '../world/WorldMap';
 
 const GRASS_PALETTE = ['#699944', '#63913f', '#70a149', '#5e8c3c'];
 const FOREST_GROUND = '#527c36';
+const STONE_GROUND = '#6b7075';
 const WATER_PALETTE = ['#35789c', '#307094', '#3a80a6', '#327496'];
 
 function tileHash(x: number, y: number, salt: number): number {
@@ -77,6 +78,8 @@ export class TerrainCache {
           ctx.fillStyle = WATER_PALETTE[tile.variant % WATER_PALETTE.length];
         } else if (tile.terrain === 'forest') {
           ctx.fillStyle = FOREST_GROUND;
+        } else if (tile.terrain === 'stone') {
+          ctx.fillStyle = STONE_GROUND;
         } else {
           ctx.fillStyle = GRASS_PALETTE[tile.variant % GRASS_PALETTE.length];
         }
@@ -88,16 +91,17 @@ export class TerrainCache {
         ctx.lineWidth = 1;
         ctx.stroke();
 
-        // Micro-pixel surface texture details (1px grass tufts, water ripples, wildflowers)
+        // Micro-pixel surface texture details
         const c = gridCenterToWorld(x, y);
+        const roadTier = getTileRoadTier(tile);
         if (tile.terrain === 'water') {
           this.drawWaterPixels(ctx, Math.round(c.x), Math.round(c.y), x, y);
-        } else if (!tile.hasRoad) {
+        } else if (roadTier === 0 && tile.terrain !== 'stone') {
           this.drawGrassPixels(ctx, Math.round(c.x), Math.round(c.y), x, y, tile.terrain === 'forest');
         }
 
-        if (tile.hasRoad) {
-          this.drawPixelRoadTile(ctx, state, x, y);
+        if (roadTier === 1 || roadTier === 2) {
+          this.drawPixelRoadTile(ctx, state, x, y, roadTier);
         }
       }
     }
@@ -175,7 +179,8 @@ export class TerrainCache {
     ctx: CanvasRenderingContext2D,
     state: GameState,
     x: number,
-    y: number
+    y: number,
+    roadTier: 1 | 2
   ): void {
     const center = gridCenterToWorld(x, y);
     const cx = Math.round(center.x);
@@ -187,15 +192,22 @@ export class TerrainCache {
       { dx: 0, dy: -1 },
     ];
 
+    const isCobble = roadTier === 2;
+    const outerCol = isCobble ? '#57534e' : '#755c3c';
+    const hubCol = isCobble ? '#9ca3af' : '#ad8e60';
+    const innerCol = isCobble ? '#cbd5e1' : '#bfa071';
+    const fleckLight = isCobble ? '#f1f5f9' : '#d9be91';
+    const fleckDark = isCobble ? '#64748b' : '#856945';
+
     ctx.save();
     ctx.lineCap = 'round';
 
-    ctx.strokeStyle = '#755c3c';
-    ctx.lineWidth = 14;
+    ctx.strokeStyle = outerCol;
+    ctx.lineWidth = isCobble ? 15 : 14;
     let connected = false;
     for (const n of neighbors) {
       const nt = getTile(state, x + n.dx, y + n.dy);
-      if (nt && (nt.hasRoad || nt.buildingId !== null)) {
+      if (nt && (getTileRoadTier(nt) > 0 || nt.buildingId !== null)) {
         const nc = gridCenterToWorld(x + n.dx * 0.5, y + n.dy * 0.5);
         ctx.beginPath();
         ctx.moveTo(cx, cy);
@@ -205,17 +217,17 @@ export class TerrainCache {
       }
     }
 
-    ctx.fillStyle = '#ad8e60';
+    ctx.fillStyle = hubCol;
     ctx.beginPath();
     ctx.ellipse(cx, cy, 10, 5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = '#bfa071';
+    ctx.strokeStyle = innerCol;
     ctx.lineWidth = 9;
     if (connected) {
       for (const n of neighbors) {
         const nt = getTile(state, x + n.dx, y + n.dy);
-        if (nt && (nt.hasRoad || nt.buildingId !== null)) {
+        if (nt && (getTileRoadTier(nt) > 0 || nt.buildingId !== null)) {
           const nc = gridCenterToWorld(x + n.dx * 0.5, y + n.dy * 0.5);
           ctx.beginPath();
           ctx.moveTo(cx, cy);
@@ -225,11 +237,10 @@ export class TerrainCache {
       }
     }
 
-    // Fine 1px cobblestone / pebble flecks along the packed dirt road
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < (isCobble ? 8 : 6); i++) {
       const px = cx + Math.round((tileHash(x, y, i + 40) - 0.5) * 14);
       const py = cy + Math.round((tileHash(x, y, i + 60) - 0.5) * 7);
-      ctx.fillStyle = i % 2 === 0 ? '#d9be91' : '#856945';
+      ctx.fillStyle = i % 2 === 0 ? fleckLight : fleckDark;
       ctx.fillRect(px, py, 2, 1);
     }
 

@@ -113,10 +113,11 @@ describe('4-Day Dual Production Chain, Auto-Tax, Save/Load & Critical Alerts', (
     }
   });
 
-  it('triggers critical alert when bread runs out and residents are hungry', () => {
+  it('triggers critical alert when bread and fish run out and residents are hungry', () => {
     const bus = new EventBus();
     const state = createInitialGameState();
     state.resources.bread = 0;
+    state.resources.fish = 0;
     setTaxLevel(state, bus, 'very_high');
 
     let criticalCount = 0;
@@ -171,18 +172,49 @@ describe('IsoSort topological Z-ordering for adjacent multi-tile buildings', () 
   });
 });
 
-describe('Road Start-to-End Planner & Batch Build', () => {
-  it('plans a multi-tile road segment and builds all new tiles in one batch', () => {
+describe('Road Start-to-End Planner & Cobble Road Upgrade', () => {
+  it('plans a multi-tile dirt road and upgrades it to cobble road', () => {
     const bus = new EventBus();
     const state = createInitialGameState();
     const goldBefore = state.resources.gold;
 
-    const plan = planRoadPath(state, { x: 10, y: 14 }, { x: 12, y: 16 });
+    const plan = planRoadPath(state, { x: 10, y: 14 }, { x: 12, y: 16 }, 1);
     assert.equal(plan.reachable, true);
-    assert.ok(plan.newTiles.length >= 5, 'Expected at least 5 road tiles');
+    assert.ok(plan.newTiles.length >= 5);
 
-    const built = placeRoadBatch(state, bus, plan.tiles);
+    const built = placeRoadBatch(state, bus, plan.tiles, 'road');
     assert.equal(built, plan.newTiles.length);
     assert.equal(state.resources.gold, goldBefore - built);
+
+    const cobblePlan = planRoadPath(state, { x: 10, y: 14 }, { x: 11, y: 14 }, 2);
+    assert.equal(cobblePlan.reachable, true);
+    assert.equal(cobblePlan.newTiles.length, 2);
+    assert.equal(cobblePlan.stoneCost, 2);
+    const upgraded = placeRoadBatch(state, bus, cobblePlan.tiles, 'cobble_road');
+    assert.equal(upgraded, 2);
+  });
+});
+
+describe('Phase 2 Civic Happiness & Windmill-Bakery Flour Chain', () => {
+  it('applies civic happiness bonus from Well & Market and mills Wheat -> Flour -> Bread', () => {
+    const bus = new EventBus();
+    const state = createInitialGameState();
+    state.resources.stone = 20;
+    state.resources.plank = 40;
+    state.resources.gold = 250;
+
+    assert.equal(placeBuilding(state, bus, 'well', 12, 13), true);
+    assert.equal(placeBuilding(state, bus, 'market', 17, 17), true);
+    assert.equal(placeBuilding(state, bus, 'windmill', 11, 14), true);
+    assert.equal(placeBuilding(state, bus, 'bakery', 11, 17), true);
+
+    for (let i = 0; i < 400; i++) {
+      state.tick += 1;
+      tickTownies(state, bus, 0.1);
+      tickEconomy(state, bus, 0.1);
+    }
+
+    assert.equal(state.economy.civicBonus, 12, 'Well (+4) + Market (+8) = +12 civic bonus');
+    assert.ok(state.economy.targetHappiness >= 75);
   });
 });

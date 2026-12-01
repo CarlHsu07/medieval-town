@@ -6,6 +6,7 @@ import {
   TaxLevelId,
 } from '../core/types';
 import { EventBus } from '../core/EventBus';
+import { BUILDINGS } from './ResourceDef';
 
 const BASE_TAX_PER_RESIDENT = 3;
 
@@ -26,34 +27,48 @@ export function getProductivityMultiplier(state: GameState): number {
   return 1.0;
 }
 
+export function computeCivicHappinessBonus(state: GameState): number {
+  let wellBonus = 0;
+  let marketBonus = 0;
+  let tavernBonus = 0;
+  let churchBonus = 0;
+
+  for (const b of state.buildings) {
+    const def = BUILDINGS[b.type];
+    if (!def.happinessBonus) continue;
+    if (b.type === 'well') wellBonus = Math.min(12, wellBonus + def.happinessBonus);
+    else if (b.type === 'market') marketBonus = Math.min(16, marketBonus + def.happinessBonus);
+    else if (b.type === 'tavern') tavernBonus = Math.min(24, tavernBonus + def.happinessBonus);
+    else if (b.type === 'church') churchBonus = Math.min(18, churchBonus + def.happinessBonus);
+  }
+  return wellBonus + marketBonus + tavernBonus + churchBonus;
+}
+
 export function recalculateTargetHappiness(state: GameState): void {
   const taxCfg = getTaxConfig(state.economy.taxLevel);
-  const raw = 50 + state.economy.foodSatisfaction + taxCfg.happinessDelta;
+  const civic = computeCivicHappinessBonus(state);
+  state.economy.civicBonus = civic;
+  const raw = 50 + state.economy.foodSatisfaction + taxCfg.happinessDelta + civic;
   state.economy.targetHappiness = Math.max(0, Math.min(100, Math.round(raw)));
 }
 
-/**
- * Advances game day clock, smooths happiness toward target, and runs automatic tax collection
- * at the end of every game day (Townsmen - A Kingdom Rebuilt style).
- */
 export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
-  // Smoothly evaluate food satisfaction from current bread stock + feeding ratio
   const pop = Math.max(1, state.townies.length);
-  const breadRatio = Math.min(1, state.resources.bread / pop);
+  const totalFood = state.resources.bread + state.resources.fish;
+  const foodRatio = Math.min(1, totalFood / pop);
   const totalMeals = state.economy.fedCountThisDay + state.economy.hungryCountThisDay;
   const mealScore =
     totalMeals > 0
       ? (state.economy.fedCountThisDay / totalMeals) * 60 - 30
-      : breadRatio * 50 - 20;
+      : foodRatio * 50 - 20;
 
-  state.economy.foodSatisfaction += (mealScore - state.economy.foodSatisfaction) * Math.min(1, dt * 0.4);
+  state.economy.foodSatisfaction +=
+    (mealScore - state.economy.foodSatisfaction) * Math.min(1, dt * 0.4);
   recalculateTargetHappiness(state);
 
-  // Smooth happiness toward target
   const diff = state.economy.targetHappiness - state.economy.happiness;
   state.economy.happiness += diff * Math.min(1, dt * 0.35);
 
-  // Advance day progress
   state.dayProgress += dt / DAY_DURATION_SEC;
   if (state.dayProgress >= 1) {
     state.dayProgress -= 1;
@@ -63,18 +78,31 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
     let totalTax = 0;
 
     for (const b of state.buildings) {
-      if (b.type !== 'townhouse') continue;
-      const residents = state.townies.filter((t) => t.homeBuildingId === b.id).length;
-      if (residents <= 0) continue;
-
-      const houseTax = Math.max(1, Math.round(residents * BASE_TAX_PER_RESIDENT * taxCfg.multiplier));
-      totalTax += houseTax;
-      bus.emit('floating:spawn', {
-        gx: b.x + b.width * 0.5,
-        gy: b.y + b.height * 0.5,
-        text: `+${houseTax}g`,
-        color: '#fde047',
-      });
+      if (b.type === 'townhouse') {
+        const residents = state.townies.filter((t) => t.homeBuildingId === b.id).length;
+        if (residents <= 0) continue;
+        const houseTax = Math.max(1, Math.round(residents * BASE_TAX_PER_RESIDENT * taxCfg.multiplier));
+        totalTax += houseTax;
+        bus.emit('floating:spawn', {
+          gx: b.x + b.width * 0.5,
+          gy: b.y + b.height * 0.5,
+          text: `+${houseTax}g`,
+          color: '#fde047',
+        });
+      } else if (b.type === 'market' || b.type === 'tavern') {
+        const def = BUILDINGS[b.type];
+        const bonus =
+          (def.dailyCommerceGold ?? 0) + (b.type === 'market' ? Math.floor(pop * 0.6) : 0);
+        if (bonus > 0) {
+          totalTax += bonus;
+          bus.emit('floating:spawn', {
+            gx: b.x + b.width * 0.5,
+            gy: b.y + b.height * 0.5,
+            text: `+${bonus}g`,
+            color: '#fcd34d',
+          });
+        }
+      }
     }
 
     state.resources.gold += totalTax;
@@ -83,18 +111,18 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
     if (totalTax > 0) {
       bus.emit('sound:play', 'coin');
       bus.emit('log:message', {
-        message: `第 ${state.day} 天自動收稅入帳 +${totalTax} 金幣`,
+        message: `第 ${state.day} 天自動收稅與商業入帳 +${totalTax} 金幣`,
         category: 'economy',
       });
     }
 
-    if (state.economy.hungryCountThisDay > 0 && state.resources.bread === 0) {
+    if (state.economy.hungryCountThisDay > 0 && state.resources.bread + state.resources.fish === 0) {
       bus.emit('alert:critical', {
-        message: '糧倉斷糧！居民吃不到麵包，滿意度正在下降',
+        message: '糧倉斷糧！居民吃不到麵包或鮮魚，滿意度正在下降',
       });
     } else if (state.economy.happiness < 30) {
       bus.emit('alert:critical', {
-        message: `民心低迷 (${Math.round(state.economy.happiness)}%)，全鎮進入怠工狀態！請調降稅率或補充麵包`,
+        message: `民心低迷 (${Math.round(state.economy.happiness)}%)，全鎮進入怠工狀態！請調降稅率、補糧或興建酒館/教堂`,
       });
     }
 

@@ -1,4 +1,5 @@
 import {
+  BuildingCategory,
   BuildingType,
   GameState,
   TAX_LEVELS,
@@ -8,7 +9,13 @@ import {
 import { EventBus } from '../core/EventBus';
 import { LogCategory, MessageLog } from '../core/MessageLog';
 import { SoundSynth } from '../audio/SoundSynth';
-import { BUILD_MENU_ORDER, BUILDINGS, RESOURCES, RESOURCE_LIST } from '../simulation/ResourceDef';
+import {
+  BUILD_CATEGORIES,
+  BUILD_MENU_ORDER,
+  BUILDINGS,
+  RESOURCES,
+  RESOURCE_LIST,
+} from '../simulation/ResourceDef';
 import { canAfford } from '../simulation/BuildingSystem';
 import { getBufferAmount } from '../simulation/LogisticsManager';
 import { getTaxConfig, setTaxLevel } from '../simulation/EconomySystem';
@@ -46,12 +53,15 @@ export interface HudCallbacks {
     showConfirm: boolean;
     confirmLabel: string;
     showReset: boolean;
+    showNudge: boolean;
   };
   onConfirmBuild: () => void;
   onResetBuildPreview: () => void;
+  onNudgeBuildPreview: (dx: number, dy: number) => void;
 }
 
 export class HudController {
+  private activeCategory: BuildingCategory = 'gather';
   private logFilter: LogCategory | 'all' = 'all';
   private settingsTab: 'general' | 'guide' | 'changelog' = 'general';
   private volumeSliderLocked = true;
@@ -62,13 +72,18 @@ export class HudController {
     private sound: SoundSynth,
     private cb: HudCallbacks
   ) {
-    this.buildStaticDock();
+    this.buildCategoryTabs();
+    this.buildDockForCategory();
     this.bindControls();
 
     this.bus.on('hud:update', () => this.refresh());
     this.bus.on('selection:changed', () => this.refreshInspector());
     this.bus.on('log:message', ({ message, category, gx, gy }) => {
-      this.pushLog(category ?? 'info', message, gx !== undefined && gy !== undefined ? { gx, gy } : undefined);
+      this.pushLog(
+        category ?? 'info',
+        message,
+        gx !== undefined && gy !== undefined ? { gx, gy } : undefined
+      );
     });
     this.bus.on('alert:critical', ({ message, gx, gy }) => {
       const coords = gx !== undefined && gy !== undefined ? { gx, gy } : undefined;
@@ -102,11 +117,34 @@ export class HudController {
     this.el('msg-bar-text').textContent = `第 ${entry.day} 天｜${entry.message}`;
   }
 
-  private buildStaticDock(): void {
+  private buildCategoryTabs(): void {
+    const wrap = this.el('build-cat-tabs');
+    wrap.innerHTML = '';
+
+    for (const cat of BUILD_CATEGORIES) {
+      const btn = document.createElement('button');
+      btn.className = `cat-tab-btn ${cat.id === this.activeCategory ? 'active' : ''}`;
+      btn.dataset.cat = cat.id;
+      btn.textContent = `${cat.icon} ${cat.label}`;
+      btn.addEventListener('click', () => {
+        this.sound.playClick();
+        this.activeCategory = cat.id;
+        wrap.querySelectorAll('.cat-tab-btn').forEach((b) => {
+          b.classList.toggle('active', (b as HTMLElement).dataset.cat === cat.id);
+        });
+        this.buildDockForCategory();
+        this.refresh();
+      });
+      wrap.appendChild(btn);
+    }
+  }
+
+  private buildDockForCategory(): void {
     const dock = this.el('build-dock');
     dock.innerHTML = '';
 
-    for (const type of BUILD_MENU_ORDER) {
+    const list = BUILD_MENU_ORDER.filter((t) => BUILDINGS[t].category === this.activeCategory);
+    for (const type of list) {
       const def = BUILDINGS[type];
       const btn = document.createElement('button');
       btn.className = 'build-btn';
@@ -116,6 +154,7 @@ export class HudController {
       if (def.cost.gold) costParts.push(`💰${def.cost.gold}`);
       if (def.cost.log) costParts.push(`🪵${def.cost.log}`);
       if (def.cost.plank) costParts.push(`🪚${def.cost.plank}`);
+      if (def.cost.stone) costParts.push(`🪨${def.cost.stone}`);
 
       btn.innerHTML = `
         <span class="b-icon">${def.icon}</span>
@@ -137,7 +176,7 @@ export class HudController {
       dock.appendChild(btn);
     }
 
-    // Demolish tool button
+    // Persistent demolish tool button at end of every category
     const demoBtn = document.createElement('button');
     demoBtn.className = 'build-btn build-btn-danger';
     demoBtn.dataset.tool = 'demolish';
@@ -153,7 +192,7 @@ export class HudController {
         this.cb.setToolMode({ kind: 'inspect' });
       } else {
         this.cb.setToolMode({ kind: 'demolish' });
-        this.pushLog('alert', '拆除模式已開啟：點擊建築或土路即可拆除');
+        this.pushLog('alert', '拆除模式已開啟：點擊建築或道路即可拆除');
       }
       this.refreshDockActiveState();
     });
@@ -190,6 +229,29 @@ export class HudController {
     this.el('btn-center').addEventListener('click', () => this.cb.onCenterCamera());
     this.el('btn-zoom-in').addEventListener('click', () => this.cb.onZoomStep(1.2));
     this.el('btn-zoom-out').addEventListener('click', () => this.cb.onZoomStep(1 / 1.2));
+
+    // 4-way isometric 1-tile nudge controls
+    this.el('btn-nudge-ul').addEventListener('click', () => {
+      this.sound.playClick();
+      this.cb.onNudgeBuildPreview(-1, 0);
+      this.refreshDockActiveState();
+    });
+    this.el('btn-nudge-ur').addEventListener('click', () => {
+      this.sound.playClick();
+      this.cb.onNudgeBuildPreview(0, -1);
+      this.refreshDockActiveState();
+    });
+    this.el('btn-nudge-dl').addEventListener('click', () => {
+      this.sound.playClick();
+      this.cb.onNudgeBuildPreview(0, 1);
+      this.refreshDockActiveState();
+    });
+    this.el('btn-nudge-dr').addEventListener('click', () => {
+      this.sound.playClick();
+      this.cb.onNudgeBuildPreview(1, 0);
+      this.refreshDockActiveState();
+    });
+
     this.el('btn-confirm-mode').addEventListener('click', () => {
       this.cb.onConfirmBuild();
       this.refreshDockActiveState();
@@ -217,8 +279,11 @@ export class HudController {
     this.el('res-happy').textContent = `${Math.round(state.economy.happiness)}%`;
     this.el('res-log').textContent = String(state.resources.log);
     this.el('res-plank').textContent = String(state.resources.plank);
+    this.el('res-stone').textContent = String(state.resources.stone);
     this.el('res-wheat').textContent = String(state.resources.wheat);
+    this.el('res-flour').textContent = String(state.resources.flour);
     this.el('res-bread').textContent = String(state.resources.bread);
+    this.el('res-fish').textContent = String(state.resources.fish);
     this.el('hud-day').textContent = `第 ${state.day} 天`;
     this.el('hud-day-bar').style.width = `${Math.round(state.dayProgress * 100)}%`;
 
@@ -253,6 +318,7 @@ export class HudController {
     const banner = this.el('mode-banner');
     const confirmBtn = this.el<HTMLButtonElement>('btn-confirm-mode');
     const resetBtn = this.el<HTMLButtonElement>('btn-reset-mode');
+    const nudgeGroup = this.el('nudge-group');
 
     if (mode.kind === 'inspect') {
       banner.classList.add('hidden');
@@ -260,6 +326,7 @@ export class HudController {
       banner.classList.remove('hidden');
       const info = this.cb.getBuildBannerState();
       this.el('mode-banner-text').textContent = info.text;
+      nudgeGroup.classList.toggle('hidden', !info.showNudge);
       confirmBtn.classList.toggle('hidden', !info.showConfirm);
       confirmBtn.textContent = info.confirmLabel;
       confirmBtn.disabled = !info.canConfirm;
@@ -301,10 +368,21 @@ export class HudController {
         detailsHtml += `<div class="insp-row"><span>入住居民</span><strong>${resCount} / ${def.housingCapacity}</strong></div>`;
         detailsHtml += `<div class="insp-row"><span>每日自動稅收</span><strong>+${estTax} 💰</strong></div>`;
       }
+      if (def.happinessBonus) {
+        detailsHtml += `<div class="insp-row"><span>民心加成</span><strong>+${def.happinessBonus} 😊</strong></div>`;
+      }
+      if (def.dailyCommerceGold) {
+        detailsHtml += `<div class="insp-row"><span>每日商業收益</span><strong>+${def.dailyCommerceGold} 💰</strong></div>`;
+      }
       if (def.recipe?.input) {
         const res = def.recipe.input.resource;
         const cur = getBufferAmount(b.inputBuffer, res);
         detailsHtml += `<div class="insp-row"><span>原料槽 (${RESOURCES[res].icon} ${RESOURCES[res].name})</span><strong>${cur} / ${def.inputMax}</strong></div>`;
+      }
+      if (def.recipe?.altInput) {
+        const res = def.recipe.altInput.resource;
+        const cur = getBufferAmount(b.inputBuffer, res);
+        detailsHtml += `<div class="insp-row"><span>替代原料 (${RESOURCES[res].icon} ${RESOURCES[res].name})</span><strong>${cur}</strong></div>`;
       }
       if (def.recipe?.output) {
         const res = def.recipe.output.resource;
@@ -414,8 +492,9 @@ export class HudController {
       </div>
       <div class="modal-stats">
         <div>目前滿意度：<strong>${h}%</strong>（目標 ${state.economy.targetHappiness}%）</div>
+        <div>公共設施加成（水井/市集/酒館/教堂）：<strong>+${state.economy.civicBonus}</strong></div>
         <div>居民士氣：<strong>${bonusText}</strong></div>
-        <div>昨日自動稅收：<strong>+${state.economy.lastDayTaxIncome} 💰</strong></div>
+        <div>昨日總稅收與商業入帳：<strong>+${state.economy.lastDayTaxIncome} 💰</strong></div>
       </div>
       <div class="tax-list">${optionsHtml}</div>
     `;
@@ -637,38 +716,36 @@ export class HudController {
       bodyHtml = `
         <div class="guide-box">
           <div class="guide-card">
-            <strong>🪵 建材產線</strong><br/>
-            在森林旁建造「伐木小屋」砍伐原木 → 建造「鋸木廠」加工成木板 → 搬運工自動送進倉庫供擴建使用。
+            <strong>🪵 建材產線（木材 & 石材）</strong><br/>
+            森林旁建「伐木小屋」→「鋸木廠」產出木板；岩石礦脈旁建「採石場」開採石材，用來建造石板路、酒館、市集與教堂！
           </div>
           <div class="guide-card">
-            <strong>🥖 糧食產線</strong><br/>
-            建造「小麥農場」收穫小麥 → 建造「麵包坊」烤製麵包 → 居民定時前往倉庫取用麵包，吃飽才會開心工作！
+            <strong>🥖 糧食產線（麵包 & 鮮魚）</strong><br/>
+            「小麥農場」→「風車磨坊」磨成麵粉 →「麵包坊」可加倍烤製麵包；水邊還可建「漁夫小屋」捕撈鮮魚讓居民吃飽！
           </div>
           <div class="guide-card">
-            <strong>🛤️ 土路與自動收稅</strong><br/>
-            鋪設土路可讓居民移速 +50%。每天結束時民宅會自動繳納稅金；可透過「⚖️」調整稅率平衡民心。
+            <strong>⛪ 民心與商業設施</strong><br/>
+            建造「水井、市集、酒館、教堂」可大幅提升民心與每日商業金幣收入；鋪設「石板路」讓搬運速度提升 90%！
           </div>
           <div class="guide-card">
-            <strong>👆 操作方式</strong><br/>
-            手機：單指拖曳移動地圖、雙指縮放、點擊選取建築或居民。<br/>
-            電腦：拖曳平移、滾輪縮放、右鍵或 ESC 取消建造、空白鍵暫停。
+            <strong>👆 精準建造與鋪路</strong><br/>
+            點擊地圖後建築中心會自動對齊落點，並可使用「↖ ↗ ↙ ↘」微調一格，確認滿意再按下「✅ 確認建造」。
           </div>
         </div>
       `;
     } else {
-      // Player-facing plain-language changelog (zero technical jargon)
       bodyHtml = `
         <div class="guide-box">
           <div class="guide-card">
-            <strong>v1.1 行動體驗強化</strong><br/>
-            • 新增頂部「固定訊息列」與歷史日誌，點擊即可回顧城鎮事件與跳轉位置。<br/>
-            • 新增「⚙️ 設定」選單，收納省電模式、靜音預設的音效音量控制與玩法說明。<br/>
-            • 新增「加速保護」：開啟 2×/3× 加速時若發生斷糧或民心暴跌，會自動降回 1× 提醒領主！
+            <strong>v1.2 建築大擴充與精準建造</strong><br/>
+            • 新增 8 種中世紀建設：石板路、採石場、漁夫小屋、風車磨坊、水井、酒館、市集與教堂！<br/>
+            • 底部建造列升級為五大分類分頁，找建築更順手。<br/>
+            • 修正建築點擊定位改為中心對齊，並新增「↖ ↗ ↙ ↘」四方向一格微調鍵。<br/>
+            • 全面升級精緻微像素畫風，畫面更銳利、手機遊玩更省電流暢。
           </div>
           <div class="guide-card">
-            <strong>v1.0 中世紀小鎮初登場</strong><br/>
-            • 推出斜 45 度等角視角小鎮與雙端流暢縮放操作。<br/>
-            • 開放木材與麵包兩大完整搬運產線、土路加速、每日自動收稅與 5 欄位存檔。
+            <strong>v1.1 行動體驗強化</strong><br/>
+            • 新增固定單行訊息列與城鎮歷史日誌、省電模式、靜音預設音效與斷糧自動降速保護。
           </div>
         </div>
       `;

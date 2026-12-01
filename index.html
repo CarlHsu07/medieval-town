@@ -21,8 +21,11 @@
       <div class="res-sep"></div>
       <div class="res-pill" title="原木"><span>🪵</span><strong id="res-log">0</strong></div>
       <div class="res-pill" title="木板"><span>🪚</span><strong id="res-plank">0</strong></div>
+      <div class="res-pill" title="石材"><span>🪨</span><strong id="res-stone">0</strong></div>
       <div class="res-pill" title="小麥"><span>🌾</span><strong id="res-wheat">0</strong></div>
+      <div class="res-pill" title="麵粉"><span>🥣</span><strong id="res-flour">0</strong></div>
       <div class="res-pill" title="麵包"><span>🥖</span><strong id="res-bread">0</strong></div>
+      <div class="res-pill" title="鮮魚"><span>🐟</span><strong id="res-fish">0</strong></div>
     </div>
 
     <div class="ctrl-strip">
@@ -42,16 +45,22 @@
     </div>
   </header>
 
-  <!-- Fixed Single-Line Dedicated Message Bar (No Floating Toast) -->
+  <!-- Fixed Single-Line Dedicated Message Bar -->
   <button id="msg-bar" type="button" class="msg-bar msg-info" title="點擊展開歷史城鎮日誌">
     <span id="msg-bar-icon">📜</span>
-    <span id="msg-bar-text">歡迎來到中世紀小鎮！點擊下方建築開始規劃產線</span>
+    <span id="msg-bar-text">歡迎來到中世紀小鎮！</span>
     <span class="msg-bar-hint">日誌 ▾</span>
   </button>
 
-  <!-- Active Build / Demolish Mode Banner -->
+  <!-- Active Build / Demolish Mode Banner with 4-Way Nudge & Confirm -->
   <div id="mode-banner" class="hidden">
     <span id="mode-banner-text">建造模式</span>
+    <div id="nudge-group" class="nudge-group hidden" title="微調一格位置">
+      <button id="btn-nudge-ul" class="nudge-btn" title="往左上移一格">↖</button>
+      <button id="btn-nudge-ur" class="nudge-btn" title="往右上移一格">↗</button>
+      <button id="btn-nudge-dl" class="nudge-btn" title="往左下移一格">↙</button>
+      <button id="btn-nudge-dr" class="nudge-btn" title="往右下移一格">↘</button>
+    </div>
     <button id="btn-confirm-mode" class="btn-small btn-primary hidden">✅ 確認</button>
     <button id="btn-reset-mode" class="btn-small hidden">🔄 重設</button>
     <button id="btn-cancel-mode" class="btn-small">取消</button>
@@ -67,8 +76,9 @@
   <!-- Entity Inspector Card -->
   <aside id="inspector-panel" class="hidden"></aside>
 
-  <!-- Bottom Build Dock -->
+  <!-- Categorized Bottom Build Dock -->
   <nav id="build-dock-wrap">
+    <div id="build-cat-tabs"></div>
     <div id="build-dock"></div>
   </nav>
 

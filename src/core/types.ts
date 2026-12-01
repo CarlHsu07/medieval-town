@@ -5,18 +5,28 @@ export const LOGIC_HZ = 10;
 export const LOGIC_DT = 1 / LOGIC_HZ;
 export const DAY_DURATION_SEC = 30; // 1 game day = 30 seconds at 1x speed
 
-export type TerrainType = 'grass' | 'water' | 'forest';
+export type TerrainType = 'grass' | 'water' | 'forest' | 'stone';
 
-export type ResourceType = 'log' | 'plank' | 'wheat' | 'bread';
+export type ResourceType = 'log' | 'plank' | 'stone' | 'wheat' | 'flour' | 'bread' | 'fish';
+
+export type BuildingCategory = 'road' | 'civic' | 'gather' | 'craft' | 'hub';
 
 export type BuildingType =
-  | 'warehouse'
+  | 'road'
+  | 'cobble_road'
   | 'townhouse'
+  | 'well'
+  | 'tavern'
+  | 'church'
   | 'woodcutter'
-  | 'sawmill'
   | 'farm'
+  | 'quarry'
+  | 'fisherman'
+  | 'sawmill'
+  | 'windmill'
   | 'bakery'
-  | 'road';
+  | 'warehouse'
+  | 'market';
 
 export type ToolMode =
   | { kind: 'inspect' }
@@ -54,28 +64,34 @@ export interface TileData {
   x: number;
   y: number;
   terrain: TerrainType;
-  variant: number; // 0..3 visual grass/tree variation
+  variant: number; // 0..3 visual variation
   treeHealth: number; // for forest tiles (regrows over time)
   buildingId: string | null; // occupying building (non-road)
   hasRoad: boolean;
+  roadTier?: 0 | 1 | 2; // 0 = none, 1 = dirt (+50%), 2 = cobble (+90%)
 }
 
 export interface ResourceCost {
   gold?: number;
   log?: number;
   plank?: number;
+  stone?: number;
   wheat?: number;
+  flour?: number;
   bread?: number;
+  fish?: number;
 }
 
 export interface BuildingRecipe {
   input?: { resource: ResourceType; amount: number };
-  output: { resource: ResourceType; amount: number };
+  altInput?: { resource: ResourceType; amount: number; durationSec?: number }; // e.g., Bakery prefers Flour, falls back to Wheat
+  output?: { resource: ResourceType; amount: number }; // optional for service buildings like Tavern
   durationSec: number;
 }
 
 export interface BuildingDef {
   type: BuildingType;
+  category: BuildingCategory;
   name: string;
   shortDesc: string;
   width: number;
@@ -87,6 +103,10 @@ export interface BuildingDef {
   outputMax: number;
   recipe?: BuildingRecipe;
   isGatherer?: boolean; // Woodcutter gathers from nearby forest
+  requiresWaterAdjacent?: boolean;
+  requiresStoneNearby?: boolean;
+  happinessBonus?: number;
+  dailyCommerceGold?: number;
   icon: string;
 }
 
@@ -138,18 +158,18 @@ export interface TownieInstance {
   homeBuildingId: string;
   workBuildingId: string | null;
   tunicColor: string;
-  x: number; // current continuous grid X
-  y: number; // current continuous grid Y
-  prevX: number; // previous tick grid X (for render interpolation)
-  prevY: number; // previous tick grid Y
+  x: number;
+  y: number;
+  prevX: number;
+  prevY: number;
   path: GridPoint[];
   state: TownieState;
   actionTimer: number;
   carrying: { resource: ResourceType; amount: number } | null;
   job: TownieJob | null;
-  hunger: number; // 0..100 (>= 80 seeks bread)
+  hunger: number; // 0..100 (>= 80 seeks food)
   idleCooldown: number;
-  facing: number; // 1 right, -1 left
+  facing: number;
   walkPhase: number;
 }
 
@@ -179,8 +199,11 @@ export interface GlobalResources {
   gold: number;
   log: number;
   plank: number;
+  stone: number;
   wheat: number;
+  flour: number;
   bread: number;
+  fish: number;
 }
 
 export interface EconomyState {
@@ -188,6 +211,7 @@ export interface EconomyState {
   happiness: number; // 0..100
   targetHappiness: number;
   foodSatisfaction: number; // -30..+30
+  civicBonus: number;
   lastDayTaxIncome: number;
   fedCountThisDay: number;
   hungryCountThisDay: number;

@@ -1,5 +1,5 @@
 import { GameState, GridPoint } from '../core/types';
-import { getTile, isInBounds, isTileWalkable, tileIndex } from './WorldMap';
+import { getTile, getTileRoadTier, isInBounds, isTileWalkable, tileIndex } from './WorldMap';
 
 const DIRS: GridPoint[] = [
   { x: 1, y: 0 },
@@ -18,7 +18,9 @@ interface PathNode {
 function getMoveCost(state: GameState, x: number, y: number): number {
   const tile = getTile(state, x, y);
   if (!tile) return 999;
-  if (tile.hasRoad) return 0.65; // Roads strongly preferred (+50% speed)
+  const tier = getTileRoadTier(tile);
+  if (tier === 2) return 0.5; // Cobble road (+90% speed)
+  if (tier === 1) return 0.65; // Dirt road (+50% speed)
   if (tile.terrain === 'forest') return 1.25;
   return 1.0;
 }
@@ -131,46 +133,56 @@ export interface RoadPlanResult {
   tiles: GridPoint[];
   newTiles: GridPoint[];
   totalCost: number;
+  stoneCost: number;
   reachable: boolean;
 }
 
 /**
- * Computes a clean, obstacle-avoiding road path from `start` to `end` with a slight turn penalty
- * so planned roads form neat straight segments like Townsmen.
+ * Computes a clean, obstacle-avoiding road path from `start` to `end` with a slight turn penalty.
+ * Supports both Dirt Road (tier 1) and Cobble Road (tier 2, can upgrade existing dirt roads).
  */
 export function planRoadPath(
   state: GameState,
   start: GridPoint,
-  end: GridPoint
+  end: GridPoint,
+  targetTier: 1 | 2 = 1
 ): RoadPlanResult {
   const size = state.mapSize;
+  const goldPerTile = targetTier === 2 ? 2 : 1;
+  const stonePerTile = targetTier === 2 ? 1 : 0;
+
   if (!isInBounds(start.x, start.y, size) || !isInBounds(end.x, end.y, size)) {
-    return { tiles: [], newTiles: [], totalCost: 0, reachable: false };
+    return { tiles: [], newTiles: [], totalCost: 0, stoneCost: 0, reachable: false };
   }
 
   const canPlaceOrTraverseRoad = (x: number, y: number): boolean => {
     const t = getTile(state, x, y);
     if (!t) return false;
-    if (t.terrain === 'water') return false;
+    if (t.terrain === 'water' || t.terrain === 'stone') return false;
     if (t.buildingId !== null) return false;
     return true;
   };
 
   if (!canPlaceOrTraverseRoad(start.x, start.y) || !canPlaceOrTraverseRoad(end.x, end.y)) {
-    return { tiles: [start, end], newTiles: [], totalCost: 0, reachable: false };
+    return { tiles: [start, end], newTiles: [], totalCost: 0, stoneCost: 0, reachable: false };
   }
 
   if (start.x === end.x && start.y === end.y) {
-    const t = getTile(state, start.x, start.y)!;
-    const newTiles = t.hasRoad ? [] : [start];
-    return { tiles: [start], newTiles, totalCost: newTiles.length, reachable: true };
+    const curTier = getTileRoadTier(getTile(state, start.x, start.y));
+    const newTiles = curTier < targetTier ? [start] : [];
+    return {
+      tiles: [start],
+      newTiles,
+      totalCost: newTiles.length * goldPerTile,
+      stoneCost: newTiles.length * stonePerTile,
+      reachable: true,
+    };
   }
 
-  // A* with slight turn penalty for clean straight road layouts
   interface RoadNode {
     x: number;
     y: number;
-    dir: number; // -1 none, 0..3 index in DIRS
+    dir: number;
     g: number;
     f: number;
   }
@@ -212,8 +224,14 @@ export function planRoadPath(
         trace = cameFrom[trace];
       }
       tiles.reverse();
-      const newTiles = tiles.filter((pt) => !getTile(state, pt.x, pt.y)?.hasRoad);
-      return { tiles, newTiles, totalCost: newTiles.length, reachable: true };
+      const newTiles = tiles.filter((pt) => getTileRoadTier(getTile(state, pt.x, pt.y)) < targetTier);
+      return {
+        tiles,
+        newTiles,
+        totalCost: newTiles.length * goldPerTile,
+        stoneCost: newTiles.length * stonePerTile,
+        reachable: true,
+      };
     }
 
     for (let di = 0; di < DIRS.length; di++) {
@@ -226,7 +244,7 @@ export function planRoadPath(
       if (closed[nIdx]) continue;
 
       const nt = getTile(state, nx, ny)!;
-      const baseStep = nt.hasRoad ? 0.6 : 1.0;
+      const baseStep = getTileRoadTier(nt) > 0 ? 0.6 : 1.0;
       const turnPenalty = cur.dir !== -1 && cur.dir !== di ? 0.15 : 0;
       const nextG = cur.g + baseStep + turnPenalty;
 
@@ -238,5 +256,5 @@ export function planRoadPath(
     }
   }
 
-  return { tiles: [], newTiles: [], totalCost: 0, reachable: false };
+  return { tiles: [], newTiles: [], totalCost: 0, stoneCost: 0, reachable: false };
 }

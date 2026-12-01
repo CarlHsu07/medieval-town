@@ -102,6 +102,15 @@ export function importStateJson(jsonStr: string): GameState | null {
  */
 function sanitizeLoadedState(state: GameState): GameState {
   state.schemaVersion = CURRENT_SCHEMA_VERSION;
+  state.resources.stone ??= 0;
+  state.resources.flour ??= 0;
+  state.resources.fish ??= 0;
+  state.economy.civicBonus ??= 0;
+  for (const tile of state.tiles) {
+    if (tile.roadTier === undefined) {
+      tile.roadTier = tile.hasRoad ? 1 : 0;
+    }
+  }
   for (const t of state.townies) {
     t.prevX = t.x;
     t.prevY = t.y;
