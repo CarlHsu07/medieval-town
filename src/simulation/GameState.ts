@@ -20,9 +20,11 @@ export function createBuildingInstance(
   state: GameState,
   type: BuildingType,
   x: number,
-  y: number
+  y: number,
+  constructedImmediately = false
 ): BuildingInstance {
   const def = BUILDINGS[type];
+  const isConstructed = constructedImmediately || def.buildTimeSec <= 0;
   return {
     id: allocateId(state, type),
     type,
@@ -32,6 +34,8 @@ export function createBuildingInstance(
     height: def.height,
     level: 1,
     targetWorkers: def.workersNeeded,
+    isConstructed,
+    constructionProgress: isConstructed ? 1 : 0,
     inputBuffer: {},
     outputBuffer: {},
     reservedIn: {},
@@ -39,7 +43,13 @@ export function createBuildingInstance(
     productionProgress: 0,
     isWorking: false,
     assignedWorkerIds: [],
-    statusText: type === 'warehouse' ? '儲存物資中' : type === 'townhouse' ? '居民安居' : '待機中',
+    statusText: !isConstructed
+      ? '等待工人施工'
+      : type === 'warehouse'
+        ? '儲存物資中'
+        : type === 'townhouse'
+          ? '居民安居'
+          : '待機中',
     unreachableCooldown: 0,
   };
 }
@@ -78,7 +88,7 @@ function placeInitialBuilding(
   x: number,
   y: number
 ): BuildingInstance {
-  const b = createBuildingInstance(state, type, x, y);
+  const b = createBuildingInstance(state, type, x, y, true);
   for (let dy = 0; dy < b.height; dy++) {
     for (let dx = 0; dx < b.width; dx++) {
       const tile = getTile(state, x + dx, y + dy);
@@ -116,6 +126,7 @@ export function createInitialGameState(options?: {
     tiles: generateValleyTiles(mapSize, seed, terrain),
     resources: {
       gold: 180,
+      water: 4,
       log: 16,
       plank: 24,
       stone: 10,
@@ -124,11 +135,12 @@ export function createInitialGameState(options?: {
       tools: 4,
       wheat: 10,
       flour: 0,
-      bread: 16,
+      bread: 14,
       fish: 6,
       ale: 0,
       wool: 0,
-      cloth: 0,
+      fabric: 0,
+      clothes: 0,
     },
     buildings: [],
     townies: [],

@@ -172,7 +172,9 @@ export class IsoRenderer {
     const windmillFrame = Math.floor(this.timeSec * 2.5) % 2;
     for (const b of state.buildings) {
       const selected = b.id === selectedBuildingId;
-      const sprite = this.sprites.getBuilding(b.type, b.isWorking, b.isWorking ? windmillFrame : 0);
+      const sprite = b.isConstructed
+        ? this.sprites.getBuilding(b.type, b.isWorking, b.isWorking ? windmillFrame : 0)
+        : this.sprites.getConstructionSite(b.width, b.height);
       if (!sprite) continue;
       const anchor = gridToWorld(b.x, b.y);
       const dx = Math.round(anchor.x - sprite.anchorX);
@@ -189,6 +191,24 @@ export class IsoRenderer {
             this.drawFootprintBorder(ctx2, b.x, b.y, b.width, b.height, '#fde047');
           }
           ctx2.drawImage(sprite.canvas, dx, dy);
+          if (!b.isConstructed) {
+            const barW = 38;
+            const bx = Math.round(anchor.x - barW * 0.5);
+            const by = Math.round(anchor.y - 28);
+            ctx2.fillStyle = '#1f140c';
+            ctx2.fillRect(bx, by, barW, 6);
+            ctx2.fillStyle = '#38bdf8';
+            ctx2.fillRect(bx + 1, by + 1, Math.round((barW - 2) * b.constructionProgress), 4);
+            ctx2.fillStyle = '#e0f2fe';
+            ctx2.font = 'bold 9px system-ui, sans-serif';
+            ctx2.textAlign = 'center';
+            ctx2.fillText(
+              `🏗️ ${Math.floor(b.constructionProgress * 100)}%`,
+              Math.round(anchor.x),
+              Math.round(by - 3)
+            );
+            return;
+          }
           if ((b.level ?? 1) > 1) {
             ctx2.fillStyle = 'rgba(36, 22, 10, 0.85)';
             ctx2.fillRect(Math.round(anchor.x + 12), Math.round(anchor.y - 34), 22, 11);
@@ -228,7 +248,8 @@ export class IsoRenderer {
         t.state === 'WALK_TO_DELIVER' ||
         t.state === 'WALK_TO_WORK' ||
         t.state === 'WALK_TO_CHOP' ||
-        t.state === 'WALK_TO_EAT';
+        t.state === 'WALK_TO_EAT' ||
+        t.state === 'WALK_TO_BUILD';
       const stepFrame = isWalking ? Math.floor(t.walkPhase * 0.65) % 2 : 0;
       const sprite = this.sprites.getTownie(t.tunicColor, stepFrame);
       const pos = gridCenterToWorld(ix, iy);

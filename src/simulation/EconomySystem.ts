@@ -1,14 +1,16 @@
 import {
   DAY_DURATION_SEC,
   GameState,
+  ResourceType,
   TAX_LEVELS,
   TaxLevelConfig,
   TaxLevelId,
 } from '../core/types';
 import { EventBus } from '../core/EventBus';
-import { BUILDINGS } from './ResourceDef';
+import { BUILDINGS, RESOURCES } from './ResourceDef';
 
 const BASE_TAX_PER_RESIDENT = 3;
+const SAFE_PANTRY_BUFFER = 12;
 
 export function getTaxConfig(id: TaxLevelId): TaxLevelConfig {
   return TAX_LEVELS.find((t) => t.id === id) ?? TAX_LEVELS[2];
@@ -36,6 +38,7 @@ export function computeCivicHappinessBonus(state: GameState): number {
   let townHallBonus = 0;
 
   for (const b of state.buildings) {
+    if (!b.isConstructed) continue;
     const def = BUILDINGS[b.type];
     if (!def.happinessBonus) continue;
     const lvlMult = 1 + Math.max(0, (b.level ?? 1) - 1) * 0.5;
@@ -81,11 +84,12 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
     state.day += 1;
 
     const taxCfg = getTaxConfig(state.economy.taxLevel);
-    const hasTownHall = state.buildings.some((b) => b.type === 'town_hall');
+    const hasTownHall = state.buildings.some((b) => b.type === 'town_hall' && b.isConstructed);
     const townHallMult = hasTownHall ? 1.25 : 1.0;
     let totalTax = 0;
 
     for (const b of state.buildings) {
+      if (!b.isConstructed) continue;
       if (b.type === 'townhouse') {
         const residents = state.townies.filter((t) => t.homeBuildingId === b.id).length;
         if (residents <= 0) continue;
@@ -104,11 +108,11 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
         const def = BUILDINGS[b.type];
         let bonus =
           (def.dailyCommerceGold ?? 0) + (b.type === 'market' ? Math.floor(pop * 0.6) : 0);
-        // Market trades surplus Cloth for extra gold each day
-        if (b.type === 'market' && state.resources.cloth > 0) {
-          const sold = Math.min(state.resources.cloth, Math.max(1, Math.floor(pop / 4)));
-          state.resources.cloth -= sold;
-          bonus += sold * 8;
+        // Market trades surplus Clothes for extra gold each day
+        if (b.type === 'market' && state.resources.clothes > 0) {
+          const sold = Math.min(state.resources.clothes, Math.max(1, Math.floor(pop / 4)));
+          state.resources.clothes -= sold;
+          bonus += sold * 10;
         }
         if (bonus > 0) {
           totalTax += bonus;
@@ -130,6 +134,26 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       bus.emit('log:message', {
         message: `第 ${state.day} 天自動收稅與商業入帳 +${totalTax} 金幣`,
         category: 'economy',
+      });
+    }
+
+    // Perishable goods spoilage (surplus above safe pantry buffer spoils daily)
+    const spoiledParts: string[] = [];
+    for (const r of Object.keys(RESOURCES) as ResourceType[]) {
+      const def = RESOURCES[r];
+      if (!def.perishable || !def.spoilRate) continue;
+      const stock = state.resources[r] ?? 0;
+      if (stock > SAFE_PANTRY_BUFFER) {
+        const surplus = stock - SAFE_PANTRY_BUFFER;
+        const lost = Math.max(1, Math.floor(surplus * def.spoilRate));
+        state.resources[r] = Math.max(SAFE_PANTRY_BUFFER, stock - lost);
+        spoiledParts.push(`${def.name} -${lost}`);
+      }
+    }
+    if (spoiledParts.length > 0) {
+      bus.emit('log:message', {
+        message: `⏳ 生鮮過期損耗：${spoiledParts.join('、')}（超過 ${SAFE_PANTRY_BUFFER} 份安全庫存）`,
+        category: 'info',
       });
     }
 

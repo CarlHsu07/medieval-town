@@ -24,7 +24,10 @@ import {
 import {
   canAfford,
   getBuildingMaxWorkers,
+  getPerResourceCap,
+  getTotalStoredResources,
   getUpgradeCost,
+  getWarehouseCapacity,
   MAX_BUILDING_LEVEL,
 } from '../simulation/BuildingSystem';
 import { getBufferAmount } from '../simulation/LogisticsManager';
@@ -118,6 +121,8 @@ export class HudController {
     });
 
     this.el('home-version').textContent = `v${APP_VERSION}`;
+    const plankIconEl = this.el('icon-plank');
+    if (plankIconEl) plankIconEl.innerHTML = RESOURCES.plank.htmlIcon;
     this.refreshHomeContinueButton();
     this.refresh();
   }
@@ -303,7 +308,7 @@ export class HudController {
       const costParts: string[] = [];
       if (def.cost.gold) costParts.push(`💰${def.cost.gold}`);
       if (def.cost.log) costParts.push(`🪵${def.cost.log}`);
-      if (def.cost.plank) costParts.push(`🪚${def.cost.plank}`);
+      if (def.cost.plank) costParts.push(`${RESOURCES.plank.htmlIcon}${def.cost.plank}`);
       if (def.cost.stone) costParts.push(`🪨${def.cost.stone}`);
       if (def.cost.tools) costParts.push(`🔧${def.cost.tools}`);
 
@@ -521,92 +526,113 @@ export class HudController {
 
       let detailsHtml = `<div class="insp-row"><span>狀態</span><strong>${b.statusText}</strong></div>`;
 
-      if (maxW > 0) {
+      if (!b.isConstructed) {
+        const pct = Math.round(b.constructionProgress * 100);
         detailsHtml += `
-          <div class="insp-row">
-            <span>人力指派 (0=停工)</span>
-            <span class="worker-ctrl">
-              <button class="worker-btn" id="insp-w-minus">−</button>
-              <strong>${b.assignedWorkerIds.length} / ${targetW} (上限${maxW})</strong>
-              <button class="worker-btn" id="insp-w-plus">＋</button>
-            </span>
-          </div>
-        `;
-      }
-      if (def.housingCapacity > 0) {
-        const cap = def.housingCapacity + (lvl - 1) * 2;
-        const resCount = state.townies.filter((t) => t.homeBuildingId === b.id).length;
-        const taxCfg = getTaxConfig(state.economy.taxLevel);
-        const estTax = Math.max(1, Math.round(resCount * 3 * taxCfg.multiplier));
-        detailsHtml += `<div class="insp-row"><span>入住居民</span><strong>${resCount} / ${cap}</strong></div>`;
-        detailsHtml += `<div class="insp-row"><span>每日自動稅收</span><strong>+${estTax} 💰</strong></div>`;
-      }
-      if (def.happinessBonus) {
-        const bonus = Math.round(def.happinessBonus * (1 + (lvl - 1) * 0.5));
-        detailsHtml += `<div class="insp-row"><span>民心加成</span><strong>+${bonus} 😊</strong></div>`;
-      }
-      if (def.dailyCommerceGold) {
-        detailsHtml += `<div class="insp-row"><span>每日商業收益</span><strong>+${def.dailyCommerceGold} 💰</strong></div>`;
-      }
-      if (def.recipe?.inputs && def.recipe.inputs.length > 0) {
-        for (const ing of def.recipe.inputs) {
-          const cur = getBufferAmount(b.inputBuffer, ing.resource);
-          detailsHtml += `<div class="insp-row"><span>原料槽 (${RESOURCES[ing.resource].icon} ${RESOURCES[ing.resource].name})</span><strong>${cur}</strong></div>`;
-        }
-      } else if (def.recipe?.input) {
-        const res = def.recipe.input.resource;
-        const cur = getBufferAmount(b.inputBuffer, res);
-        const cap = def.inputMax + (lvl - 1) * 2;
-        detailsHtml += `<div class="insp-row"><span>原料槽 (${RESOURCES[res].icon} ${RESOURCES[res].name})</span><strong>${cur} / ${cap}</strong></div>`;
-      }
-      if (def.recipe?.altInput) {
-        const res = def.recipe.altInput.resource;
-        const cur = getBufferAmount(b.inputBuffer, res);
-        detailsHtml += `<div class="insp-row"><span>替代原料 (${RESOURCES[res].icon} ${RESOURCES[res].name})</span><strong>${cur}</strong></div>`;
-      }
-      if (def.recipe?.output) {
-        const res = def.recipe.output.resource;
-        const cur = getBufferAmount(b.outputBuffer, res);
-        const cap = def.outputMax + (lvl - 1) * 3;
-        detailsHtml += `<div class="insp-row"><span>產物槽 (${RESOURCES[res].icon} ${RESOURCES[res].name})</span><strong>${cur} / ${cap}</strong></div>`;
-      }
-      if (b.type === 'warehouse') {
-        const nonZero = RESOURCE_LIST.filter((r) => state.resources[r] > 0)
-          .slice(0, 6)
-          .map((r) => `${RESOURCES[r].icon}${RESOURCES[r].name}:${state.resources[r]}`)
-          .join(' · ');
-        detailsHtml += `<div class="insp-row" style="flex-direction:column;gap:4px"><span>倉庫主要物資</span><strong style="font-size:11px;line-height:1.4">${nonZero || '目前空倉'}</strong></div>`;
-      }
-      if (b.isWorking) {
-        detailsHtml += `
+          <div class="insp-row"><span>施工進度</span><strong>🏗️ ${pct}%</strong></div>
           <div class="insp-progress">
-            <div class="insp-progress-fill" style="width:${Math.round(b.productionProgress * 100)}%"></div>
+            <div class="insp-progress-fill build-fill" style="width:${pct}%"></div>
           </div>
+          <div class="insp-row"><span style="font-size:11px;color:var(--parchment-dim)">居民會自動前往施工，竣工後立即啟用。</span></div>
         `;
+      } else {
+        if (maxW > 0) {
+          detailsHtml += `
+            <div class="insp-row">
+              <span>人力指派 (0=停工)</span>
+              <span class="worker-ctrl">
+                <button class="worker-btn" id="insp-w-minus">−</button>
+                <strong>${b.assignedWorkerIds.length} / ${targetW} (上限${maxW})</strong>
+                <button class="worker-btn" id="insp-w-plus">＋</button>
+              </span>
+            </div>
+          `;
+        }
+        if (def.housingCapacity > 0) {
+          const cap = def.housingCapacity + (lvl - 1) * 2;
+          const resCount = state.townies.filter((t) => t.homeBuildingId === b.id).length;
+          const taxCfg = getTaxConfig(state.economy.taxLevel);
+          const estTax = Math.max(1, Math.round(resCount * 3 * taxCfg.multiplier));
+          detailsHtml += `<div class="insp-row"><span>入住居民</span><strong>${resCount} / ${cap}</strong></div>`;
+          detailsHtml += `<div class="insp-row"><span>每日自動稅收</span><strong>+${estTax} 💰</strong></div>`;
+        }
+        if (def.happinessBonus) {
+          const bonus = Math.round(def.happinessBonus * (1 + (lvl - 1) * 0.5));
+          detailsHtml += `<div class="insp-row"><span>民心加成</span><strong>+${bonus} 😊</strong></div>`;
+        }
+        if (def.dailyCommerceGold) {
+          detailsHtml += `<div class="insp-row"><span>每日商業收益</span><strong>+${def.dailyCommerceGold} 💰</strong></div>`;
+        }
+        if (def.recipe?.inputs && def.recipe.inputs.length > 0) {
+          for (const ing of def.recipe.inputs) {
+            const cur = getBufferAmount(b.inputBuffer, ing.resource);
+            detailsHtml += `<div class="insp-row"><span>原料槽 (${RESOURCES[ing.resource].htmlIcon} ${RESOURCES[ing.resource].name})</span><strong>${cur}</strong></div>`;
+          }
+        } else if (def.recipe?.input) {
+          const res = def.recipe.input.resource;
+          const cur = getBufferAmount(b.inputBuffer, res);
+          const cap = def.inputMax + (lvl - 1) * 2;
+          detailsHtml += `<div class="insp-row"><span>原料槽 (${RESOURCES[res].htmlIcon} ${RESOURCES[res].name})</span><strong>${cur} / ${cap}</strong></div>`;
+        }
+        if (def.recipe?.altInput) {
+          const res = def.recipe.altInput.resource;
+          const cur = getBufferAmount(b.inputBuffer, res);
+          detailsHtml += `<div class="insp-row"><span>替代原料 (${RESOURCES[res].htmlIcon} ${RESOURCES[res].name})</span><strong>${cur}</strong></div>`;
+        }
+        if (def.recipe?.output) {
+          const res = def.recipe.output.resource;
+          const cur = getBufferAmount(b.outputBuffer, res);
+          const cap = def.outputMax + (lvl - 1) * 3;
+          detailsHtml += `<div class="insp-row"><span>產物槽 (${RESOURCES[res].htmlIcon} ${RESOURCES[res].name})</span><strong>${cur} / ${cap}</strong></div>`;
+        }
+        if (b.type === 'warehouse') {
+          const used = getTotalStoredResources(state);
+          const cap = getWarehouseCapacity(state);
+          const perCap = getPerResourceCap(state);
+          const pct = Math.min(100, Math.round((used / cap) * 100));
+          const nonZero = RESOURCE_LIST.filter((r) => state.resources[r] > 0)
+            .slice(0, 6)
+            .map((r) => `${RESOURCES[r].htmlIcon}${RESOURCES[r].name}:${state.resources[r]}`)
+            .join(' · ');
+          detailsHtml += `
+            <div class="insp-row"><span>總倉儲容量</span><strong>${used} / ${cap} (${pct}%)</strong></div>
+            <div class="insp-row"><span>單項物資上限</span><strong>${perCap} 份（滿倉暫停生產）</strong></div>
+            <div class="insp-row" style="flex-direction:column;gap:4px"><span>倉庫主要物資</span><strong style="font-size:11px;line-height:1.4">${nonZero || '目前空倉'}</strong></div>
+          `;
+        }
+        if (b.isWorking) {
+          detailsHtml += `
+            <div class="insp-progress">
+              <div class="insp-progress-fill" style="width:${Math.round(b.productionProgress * 100)}%"></div>
+            </div>
+          `;
+        }
       }
 
-      const canUpgrade = lvl < MAX_BUILDING_LEVEL;
+      const canUpgrade = b.isConstructed && lvl < MAX_BUILDING_LEVEL;
       const upgCost = canUpgrade ? getUpgradeCost(b) : null;
       const upgAffordable = upgCost ? canAfford(state, upgCost) : false;
       const upgCostText = upgCost
         ? Object.entries(upgCost)
-            .map(([k, v]) => (k === 'gold' ? `💰${v}` : `${RESOURCES[k as keyof typeof RESOURCES].icon}${v}`))
+            .map(([k, v]) => (k === 'gold' ? `💰${v}` : `${RESOURCES[k as keyof typeof RESOURCES].htmlIcon}${v}`))
             .join(' ')
         : '';
 
       panel.innerHTML = `
         <div class="insp-header">
-          <span>${def.icon} ${def.name} <small style="color:var(--parchment-dim)">Lv.${lvl}</small></span>
+          <span>${def.icon} ${def.name} <small style="color:var(--parchment-dim)">${b.isConstructed ? `Lv.${lvl}` : '施工中'}</small></span>
           <button class="insp-close" id="insp-close-btn">✕</button>
         </div>
         <div class="insp-desc">${def.shortDesc}</div>
         ${detailsHtml}
         <div class="insp-actions">
-          ${b.type === 'warehouse' ? `<button class="btn-small btn-primary" id="insp-all-res-btn">📦 物資明細</button>` : ''}
+          ${b.type === 'warehouse' && b.isConstructed ? `<button class="btn-small btn-primary" id="insp-all-res-btn">📦 物資明細</button>` : ''}
           ${
             canUpgrade
               ? `<button class="btn-small btn-primary" id="insp-upgrade-btn" ${upgAffordable ? '' : 'disabled style="opacity:0.5"'}>⬆️ 升級 (${upgCostText})</button>`
-              : `<span style="font-size:11px;color:var(--gold)">✨ 已滿級</span>`
+              : b.isConstructed
+                ? `<span style="font-size:11px;color:var(--gold)">✨ 已滿級</span>`
+                : ''
           }
           <button class="btn-small btn-danger" id="insp-demolish-btn">🔨 拆除</button>
         </div>
@@ -631,7 +657,7 @@ export class HudController {
       this.el('insp-demolish-btn').addEventListener('click', () => {
         this.openConfirmDialog({
           title: `🔨 拆除「${def.name}」`,
-          body: `確定要拆除這座 ${def.icon} ${def.name} (Lv.${lvl}) 嗎？拆除後將退還 50% 基礎建造成本，駐點居民會自動轉為搬運工。`,
+          body: `確定要拆除這座 ${def.icon} ${def.name} ${b.isConstructed ? `(Lv.${lvl})` : '（施工中）'} 嗎？拆除後將退還 50% 基礎建造成本，駐點居民會自動轉為搬運工。`,
           confirmLabel: '確認拆除',
           danger: true,
           onConfirm: () => {
@@ -654,7 +680,7 @@ export class HudController {
         ? `${BUILDINGS[state.buildings.find((b) => b.id === t.workBuildingId)?.type ?? 'woodcutter'].name} 工人`
         : '自由搬運工';
       const carryingStr = t.carrying
-        ? `${RESOURCES[t.carrying.resource].icon} ${RESOURCES[t.carrying.resource].name} ×${t.carrying.amount}`
+        ? `${RESOURCES[t.carrying.resource].htmlIcon} ${RESOURCES[t.carrying.resource].name} ×${t.carrying.amount}`
         : '空手';
 
       panel.innerHTML = `
@@ -745,23 +771,42 @@ export class HudController {
   private renderResourcesModal(): void {
     const state = this.cb.getState();
     const content = this.el('modal-content');
+    const used = getTotalStoredResources(state);
+    const cap = getWarehouseCapacity(state);
+    const perCap = getPerResourceCap(state);
+    const pct = Math.min(100, Math.round((used / cap) * 100));
+
     const rowsHtml = RESOURCE_LIST.map((r) => {
       const meta = RESOURCES[r];
+      const qty = state.resources[r] ?? 0;
+      const atCap = qty >= perCap;
+      const perishTag = meta.perishable
+        ? `<span class="perish-badge" title="超過 12 份安全庫存時每日會損耗部分生鮮物資">⏳ 會過期</span>`
+        : '';
       return `
         <div class="res-card-row">
           <div>
-            <div class="res-card-name">${meta.icon} ${meta.name}</div>
+            <div class="res-card-name">${meta.htmlIcon} ${meta.name}${perishTag}</div>
             <div class="res-card-desc">${meta.desc}</div>
           </div>
-          <div class="res-card-qty">${state.resources[r]}</div>
+          <div class="res-card-qty" style="${atCap ? 'color:#f87171' : ''}">${qty}<small style="font-size:10px;opacity:0.65">/${perCap}</small></div>
         </div>
       `;
     }).join('');
 
     content.innerHTML = `
       <div class="modal-header">
-        <h3>📦 倉庫物資總覽（共 13 種）</h3>
+        <h3>📦 倉庫物資總覽（共 ${RESOURCE_LIST.length} 種）</h3>
         <button class="insp-close" id="modal-close-btn">✕</button>
+      </div>
+      <div class="wh-cap-box">
+        <div class="wh-cap-top">
+          <span>🏛️ 總倉庫容量：<strong>${used} / ${cap}</strong> 格（${pct}%）</span>
+          <span style="color:var(--parchment-dim)">單項上限 ${perCap} · 滿倉自動停產</span>
+        </div>
+        <div class="wh-cap-bar">
+          <div class="wh-cap-fill ${pct >= 85 ? 'near-full' : ''}" style="width:${pct}%"></div>
+        </div>
       </div>
       <div class="res-grid-list">${rowsHtml}</div>
     `;
@@ -1056,16 +1101,16 @@ export class HudController {
       bodyHtml = `
         <div class="guide-box">
           <div class="guide-card">
-            <strong>🪵 建材與鍛造產線</strong><br/>
-            「伐木小屋」→「鋸木廠」產木板；「木炭窯」燒原木成木炭；岩脈旁「採石場 / 鐵礦場」→「鍛造坊」合製工具（有工具庫存時全鎮產速 +15%）！
+            <strong>🏗️ 施工建造與森林再生</strong><br/>
+            新建建築會先建立工地，待居民施工完成才啟用！伐木會把大樹砍成樹樁，經過樹苗階段一段時間後會自然再生。
           </div>
           <div class="guide-card">
-            <strong>🥖 糧食、釀酒與衣物鏈</strong><br/>
-            「小麥農場」→「風車磨坊 / 麵包坊 / 釀酒廠（麥酒給酒館）」；水邊「漁夫小屋」捕鮮魚；「牧羊場」→「織布坊」產衣物供「市集」貿易生財！
+            <strong>🧵 三段紡織、釀酒與倉庫上限</strong><br/>
+            「牧羊場(羊毛)」→「織布坊(布料)」→「裁縫鋪(成衣)」供市集販售；「水井」產水供「釀酒廠」配小麥釀麥酒。倉庫有總容量與單項上限，滿倉時工坊會自動暫停生產，生鮮食品超過安全庫存則會逐日過期！
           </div>
           <div class="guide-card">
             <strong>👆 順手建造與鋪路</strong><br/>
-            點選建築後預覽會出現在畫面中央，可直接**按住預覽框拖曳移動**，或點地圖與「↖ ↗ ↙ ↘」微調，滿意再按「✅ 確認建造」！
+            點選建築或道路後，可直接用「↖ ↗ ↙ ↘」微調格位，或按住預覽框拖曳移動，滿意再按「✅ 確認」！
           </div>
         </div>
       `;
@@ -1091,12 +1136,12 @@ export class HudController {
         ${updCard}
         <div class="guide-box">
           <div class="guide-card">
-            <strong>v1.4 首頁、地圖選擇與順手建造</strong><br/>
+            <strong>v1.6 真實產業、工地施工與倉庫容量</strong><br/>
             ${APP_RELEASE_HIGHLIGHTS.map((line) => `• ${line}`).join('<br/>')}
           </div>
           <div class="guide-card">
-            <strong>v1.3 完整中世紀產業鏈登場</strong><br/>
-            • 新增牧羊場、織布坊、鐵礦場、木炭窯、鍛造坊、釀酒廠、草藥鋪與市政廳（共 23 種建設、13 種物資）。
+            <strong>v1.5 人力調配、升級與道路微調</strong><br/>
+            • 各建築可增減工人（0 人停工）與 Lv.1–3 升級；新增「📦 物資」總覽視窗與道路四向微調工具。
           </div>
         </div>
       `;

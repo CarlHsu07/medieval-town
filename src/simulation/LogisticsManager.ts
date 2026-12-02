@@ -1,6 +1,6 @@
 import { BuildingInstance, GameState, ResourceType, TownieInstance, TownieJob } from '../core/types';
 import { BUILDINGS } from './ResourceDef';
-import { getBuildingById } from './BuildingSystem';
+import { canStoreResource, getBuildingById } from './BuildingSystem';
 
 export function getBufferAmount(
   buf: Partial<Record<ResourceType, number>>,
@@ -23,6 +23,14 @@ export function rebalanceWorkers(state: GameState): void {
 
   for (const b of state.buildings) {
     b.assignedWorkerIds = b.assignedWorkerIds.filter((id) => validTownieIds.has(id));
+    if (!b.isConstructed) {
+      while (b.assignedWorkerIds.length > 0) {
+        const removedId = b.assignedWorkerIds.pop()!;
+        const t = townieMap.get(removedId);
+        if (t) t.workBuildingId = null;
+      }
+      continue;
+    }
     const target = b.targetWorkers ?? BUILDINGS[b.type].workersNeeded;
     while (b.assignedWorkerIds.length > target) {
       const removedId = b.assignedWorkerIds.pop()!;
@@ -38,6 +46,7 @@ export function rebalanceWorkers(state: GameState): void {
   if (freeTownies.length === 0) return;
 
   for (const b of state.buildings) {
+    if (!b.isConstructed) continue;
     const def = BUILDINGS[b.type];
     const target = b.targetWorkers ?? def.workersNeeded;
     if (target <= 0) continue;
@@ -49,6 +58,24 @@ export function rebalanceWorkers(state: GameState): void {
   }
 }
 
+export function findBuildingToConstruct(
+  state: GameState,
+  gx: number,
+  gy: number
+): BuildingInstance | null {
+  let best: BuildingInstance | null = null;
+  let bestDist = Infinity;
+  for (const b of state.buildings) {
+    if (b.isConstructed || b.unreachableCooldown > 0) continue;
+    const d = Math.hypot(b.x + b.width * 0.5 - gx, b.y + b.height * 0.5 - gy);
+    if (d < bestDist) {
+      bestDist = d;
+      best = b;
+    }
+  }
+  return best;
+}
+
 export function getNearestWarehouse(
   state: GameState,
   gx: number,
@@ -57,7 +84,7 @@ export function getNearestWarehouse(
   let best: BuildingInstance | null = null;
   let bestDist = Infinity;
   for (const b of state.buildings) {
-    if (b.type !== 'warehouse') continue;
+    if (b.type !== 'warehouse' || !b.isConstructed) continue;
     const d = Math.hypot(b.x + 1 - gx, b.y + 1 - gy);
     if (d < bestDist) {
       bestDist = d;
@@ -78,6 +105,7 @@ export function getNearestFoodHub(
   let best: BuildingInstance | null = null;
   let bestDist = Infinity;
   for (const b of state.buildings) {
+    if (!b.isConstructed) continue;
     if (b.type !== 'warehouse' && b.type !== 'market') continue;
     const d = Math.hypot(b.x + 1 - gx, b.y + 1 - gy);
     if (d < bestDist) {
@@ -123,7 +151,14 @@ function tryCreateSupplyJob(
   let bestSrc: BuildingInstance | null = null;
   let bestDist = Infinity;
   for (const src of state.buildings) {
-    if (src.id === dst.id || src.unreachableCooldown > 0 || src.type === 'warehouse') continue;
+    if (
+      !src.isConstructed ||
+      src.id === dst.id ||
+      src.unreachableCooldown > 0 ||
+      src.type === 'warehouse'
+    ) {
+      continue;
+    }
     const avail =
       getBufferAmount(src.outputBuffer, reqRes) - getBufferAmount(src.reservedOut, reqRes);
     if (avail > 0) {
@@ -177,7 +212,7 @@ export function findBestHaulJob(
 
   // Priority 1: Supply workshops & service buildings (supports single, dual-alt, and multi-ingredient recipes)
   for (const dst of state.buildings) {
-    if (dst.unreachableCooldown > 0) continue;
+    if (!dst.isConstructed || dst.unreachableCooldown > 0) continue;
     const def = BUILDINGS[dst.type];
     if (!def.recipe) continue;
     if (def.workersNeeded > 0 && (dst.targetWorkers ?? def.workersNeeded) === 0) continue;
@@ -193,7 +228,6 @@ export function findBestHaulJob(
       const spaceLeft = levelInputMax - totalIn;
       if (spaceLeft <= 0) continue;
 
-      // Supply whichever ingredient currently has the lowest stock in the workshop
       const sortedIngs = [...def.recipe.inputs].sort((a, b) => {
         const ca =
           getBufferAmount(dst.inputBuffer, a.resource) +
@@ -237,16 +271,17 @@ export function findBestHaulJob(
     }
   }
 
-  // Priority 2: Evacuate finished output goods from producers to Warehouse
+  // Priority 2: Evacuate finished output goods from producers to Warehouse (respecting storage caps)
   let bestProducer: BuildingInstance | null = null;
   let bestRes: ResourceType | null = null;
   let bestScore = -1;
 
   for (const src of state.buildings) {
-    if (src.unreachableCooldown > 0 || src.type === 'warehouse') continue;
+    if (!src.isConstructed || src.unreachableCooldown > 0 || src.type === 'warehouse') continue;
     const def = BUILDINGS[src.type];
     if (!def.recipe?.output) continue;
     const res = def.recipe.output.resource;
+    if (!canStoreResource(state, res)) continue;
     const avail = getBufferAmount(src.outputBuffer, res) - getBufferAmount(src.reservedOut, res);
     if (avail <= 0) continue;
 

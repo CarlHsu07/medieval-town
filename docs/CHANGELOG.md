@@ -1,5 +1,11 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v1.6.0 (真實產業鏈、工地施工、森林砍伐再生、倉庫容量上限與過期機制)
+- **Icons & Visuals**: `ResourceDef` 新增 `htmlIcon`（為木板、麵粉、羊毛、布料提供像素風內嵌 SVG）；`SpriteBank` 新增工地鷹架（`construction_1x1` / `construction_2x2`）、4 階段樹木（樹樁 `0` → 樹苗 → 幼樹 → 成樹）與裁縫鋪，並重繪鋸木廠、麵包坊、木炭窯、釀酒廠、織布坊、鍛造坊以強化建築辨識度。
+- **Industry**: 實作三段紡織鏈（牧羊場 `wool` → 織布坊 `fabric` → 新增 2×2 裁縫鋪 `clothes` → 市集販售）；水井改為被動產出 `water`，釀酒廠改為多原料合成（`2 wheat + 1 water → 2 ale`）。
+- **Construction**: `BuildingInstance` 新增 `isConstructed` / `constructionProgress`，新建建築先進入工地狀態並由居民（`WALK_TO_BUILD` / `BUILDING`）施工完成後才啟用與入住。
+- **Ecology & Storage**: 伐木改為消耗樹木生命至 `0`（樹樁）並隨時間再生；新增倉庫總容量（Lv.1=140，升級+80）與單項上限（滿倉自動暫停生產）；生鮮物資（`flour`、`bread`、`fish`）超過安全庫存（12 份）於每日結算過期損耗。
+
 ## v1.5.0 (建築升級、人力暫停、倉庫物資明細與道路引導準星)
 - **Simulation**: `BuildingInstance` 新增 `level`（1～3）與 `targetWorkers`（支援設為 `0` 立即釋放工人並暫停生產），並新增 `upgradeBuilding` 與 `setBuildingTargetWorkers`；麵包坊配方上調為 `1 麵粉 → 4 麵包 (5s)` / `2 小麥 → 3 麵包 (7s)`。
 - **HUD/Warehouse**: 頂部資源列精簡為核心指標＋`📦 物資` 總覽彈窗，倉庫與總覽視窗完整顯示 13 種物資的圖示、中文名稱、庫存與用途說明。

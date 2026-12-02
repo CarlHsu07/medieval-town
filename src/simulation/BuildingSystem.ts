@@ -6,7 +6,7 @@ import {
   ResourceType,
 } from '../core/types';
 import { EventBus } from '../core/EventBus';
-import { BUILDINGS } from './ResourceDef';
+import { BUILDINGS, RESOURCES } from './ResourceDef';
 import { createBuildingInstance, spawnTownie } from './GameState';
 import {
   getTile,
@@ -15,6 +15,38 @@ import {
   isInBounds,
   isNearStoneVein,
 } from '../world/WorldMap';
+
+const ALL_RESOURCE_KEYS = Object.keys(RESOURCES) as ResourceType[];
+
+export function getWarehouseCapacity(state: GameState): number {
+  let cap = 0;
+  for (const b of state.buildings) {
+    if (b.type === 'warehouse' && b.isConstructed !== false) {
+      const base = BUILDINGS.warehouse.storageCapacity ?? 140;
+      cap += base + Math.max(0, (b.level ?? 1) - 1) * 80;
+    }
+  }
+  return Math.max(140, cap);
+}
+
+export function getTotalStoredResources(state: GameState): number {
+  let total = 0;
+  for (const r of ALL_RESOURCE_KEYS) {
+    total += state.resources[r] ?? 0;
+  }
+  return total;
+}
+
+export function getPerResourceCap(state: GameState): number {
+  return Math.max(40, Math.floor(getWarehouseCapacity(state) * 0.35));
+}
+
+export function canStoreResource(state: GameState, res: ResourceType): boolean {
+  return (
+    getTotalStoredResources(state) < getWarehouseCapacity(state) &&
+    (state.resources[res] ?? 0) < getPerResourceCap(state)
+  );
+}
 
 export function canAfford(state: GameState, cost: ResourceCost): boolean {
   for (const [key, val] of Object.entries(cost)) {
@@ -104,6 +136,69 @@ export function checkPlacement(
   return { ok: true };
 }
 
+export function completeBuildingConstruction(
+  state: GameState,
+  bus: EventBus,
+  building: BuildingInstance
+): void {
+  if (building.isConstructed) return;
+  const def = BUILDINGS[building.type];
+  building.isConstructed = true;
+  building.constructionProgress = 1;
+  building.isWorking = false;
+
+  if (
+    building.type === 'well' ||
+    building.type === 'herbary' ||
+    building.type === 'church' ||
+    building.type === 'market' ||
+    building.type === 'town_hall'
+  ) {
+    building.statusText = def.isPassiveProducer ? '汲水運作中' : '正常運作中';
+  } else if (def.workersNeeded > 0 && building.targetWorkers === 0) {
+    building.statusText = '已停工（未指派人力）';
+  } else {
+    building.statusText = '待機中';
+  }
+
+  const cx = building.x + def.width * 0.5;
+  const cy = building.y + def.height * 0.5;
+
+  if (def.housingCapacity > 0) {
+    for (let i = 0; i < def.housingCapacity; i++) {
+      state.townies.push(spawnTownie(state, building));
+    }
+    bus.emit('floating:spawn', {
+      gx: cx,
+      gy: cy,
+      text: `+${def.housingCapacity} 居民`,
+      color: '#d9f99d',
+    });
+    bus.emit('log:message', {
+      message: `新建民宅竣工，迎來 ${def.housingCapacity} 位新居民`,
+      category: 'production',
+      gx: cx,
+      gy: cy,
+    });
+  } else {
+    bus.emit('floating:spawn', {
+      gx: cx,
+      gy: cy,
+      text: `建成 ${def.name}`,
+      color: '#fef08a',
+    });
+    bus.emit('log:message', {
+      message: `「${def.name}」已竣工啟用！`,
+      category: 'production',
+      gx: cx,
+      gy: cy,
+    });
+  }
+
+  bus.emit('sound:play', 'build');
+  bus.emit('hud:update');
+}
+
 export function placeBuilding(
   state: GameState,
   bus: EventBus,
@@ -133,16 +228,8 @@ export function placeBuilding(
     return true;
   }
 
-  const building = createBuildingInstance(state, type, gx, gy);
-  if (
-    type === 'well' ||
-    type === 'herbary' ||
-    type === 'church' ||
-    type === 'market' ||
-    type === 'town_hall'
-  ) {
-    building.statusText = '正常運作中';
-  }
+  const building = createBuildingInstance(state, type, gx, gy, false);
+  building.statusText = '等待居民前往施工 (0%)';
   for (let dy = 0; dy < def.height; dy++) {
     for (let dx = 0; dx < def.width; dx++) {
       const tile = getTile(state, gx + dx, gy + dy)!;
@@ -156,36 +243,18 @@ export function placeBuilding(
   const cx = gx + def.width * 0.5;
   const cy = gy + def.height * 0.5;
 
-  if (def.housingCapacity > 0) {
-    for (let i = 0; i < def.housingCapacity; i++) {
-      state.townies.push(spawnTownie(state, building));
-    }
-    bus.emit('floating:spawn', {
-      gx: cx,
-      gy: cy,
-      text: `+${def.housingCapacity} 居民`,
-      color: '#d9f99d',
-    });
-    bus.emit('log:message', {
-      message: `新建民宅完成，迎來 ${def.housingCapacity} 位新居民`,
-      category: 'production',
-      gx: cx,
-      gy: cy,
-    });
-  } else {
-    bus.emit('floating:spawn', {
-      gx: cx,
-      gy: cy,
-      text: `建成 ${def.name}`,
-      color: '#fef08a',
-    });
-    bus.emit('log:message', {
-      message: `已建成「${def.name}」`,
-      category: 'production',
-      gx: cx,
-      gy: cy,
-    });
-  }
+  bus.emit('floating:spawn', {
+    gx: cx,
+    gy: cy,
+    text: `🏗️ 開始建造 ${def.name}`,
+    color: '#bae6fd',
+  });
+  bus.emit('log:message', {
+    message: `開始建造「${def.name}」，等待居民前往施工`,
+    category: 'info',
+    gx: cx,
+    gy: cy,
+  });
 
   bus.emit('sound:play', 'build');
   bus.emit('terrain:dirty');
@@ -360,12 +429,35 @@ export function getBuildingById(
 export function tickEnvironmentRegrowth(state: GameState, dt: number): void {
   for (const tile of state.tiles) {
     if (tile.terrain === 'forest' && tile.treeHealth < 100) {
-      tile.treeHealth = Math.min(100, tile.treeHealth + dt * 1.4);
+      tile.treeHealth = Math.min(100, tile.treeHealth + dt * 1.8);
     }
   }
   for (const b of state.buildings) {
     if (b.unreachableCooldown > 0) {
       b.unreachableCooldown = Math.max(0, b.unreachableCooldown - dt);
+    }
+    if (!b.isConstructed) continue;
+    const def = BUILDINGS[b.type];
+    if (def.isPassiveProducer && def.recipe?.output) {
+      const out = def.recipe.output;
+      const levelOutMax = def.outputMax + Math.max(0, (b.level ?? 1) - 1) * 3;
+      const curOut = b.outputBuffer[out.resource] ?? 0;
+      if (!canStoreResource(state, out.resource)) {
+        b.isWorking = false;
+        b.statusText = '倉庫已滿，暫停生產';
+      } else if (curOut + out.amount <= levelOutMax) {
+        const levelMult = 1 + Math.max(0, (b.level ?? 1) - 1) * 0.25;
+        b.isWorking = true;
+        b.statusText = `穩定產出 (${RESOURCES[out.resource].name})`;
+        b.productionProgress += dt / (def.recipe.durationSec / levelMult);
+        if (b.productionProgress >= 1) {
+          b.productionProgress -= 1;
+          b.outputBuffer[out.resource] = curOut + out.amount;
+        }
+      } else {
+        b.isWorking = false;
+        b.statusText = '水桶已滿，等待搬運';
+      }
     }
   }
 }
@@ -385,7 +477,7 @@ export function setBuildingTargetWorkers(
   target: number
 ): void {
   const b = state.buildings.find((x) => x.id === buildingId);
-  if (!b) return;
+  if (!b || !b.isConstructed) return;
   const maxW = getBuildingMaxWorkers(b);
   const clamped = Math.max(0, Math.min(maxW, target));
   b.targetWorkers = clamped;
@@ -418,7 +510,7 @@ export function upgradeBuilding(
   buildingId: string
 ): boolean {
   const b = state.buildings.find((x) => x.id === buildingId);
-  if (!b) return false;
+  if (!b || !b.isConstructed) return false;
   const curLvl = b.level ?? 1;
   if (curLvl >= MAX_BUILDING_LEVEL) {
     bus.emit('log:message', { message: '此建築已達最高等級 Lv.3', category: 'info' });

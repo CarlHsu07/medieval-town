@@ -7,8 +7,11 @@ import { planRoadPath, findPathToAny } from '../src/world/Pathfinder';
 import { sortIsometricItems } from '../src/world/IsoSort';
 import { createInitialGameState } from '../src/simulation/GameState';
 import {
+  canStoreResource,
+  completeBuildingConstruction,
   demolishAt,
   getBuildingMaxWorkers,
+  getWarehouseCapacity,
   placeBuilding,
   placeRoadBatch,
   setBuildingTargetWorkers,
@@ -222,36 +225,42 @@ describe('Phase 2 Civic Happiness & Windmill-Bakery Flour Chain', () => {
   });
 });
 
-describe('v1.3 Complete Medieval Industries (Blacksmith, Sheep/Weaver, Brewery, Town Hall)', () => {
-  it('crafts Tools from Iron Ore + Charcoal, weaves Cloth, and boosts tax with Town Hall', () => {
+describe('v1.3 & v1.6 Complete Medieval Industries (Blacksmith, 3-Stage Textile, Brewery+Water, Town Hall)', () => {
+  it('crafts Tools, processes Wool -> Fabric -> Clothes, brews Ale from Wheat + Water, and boosts tax with Town Hall', () => {
     const bus = new EventBus();
     const state = createInitialGameState();
-    state.resources.gold = 400;
-    state.resources.plank = 80;
-    state.resources.stone = 50;
-    state.resources.tools = 10;
+    state.resources.gold = 500;
+    state.resources.plank = 60;
+    state.resources.stone = 40;
+    state.resources.tools = 8;
     state.resources.iron_ore = 4;
     state.resources.charcoal = 4;
     state.resources.wool = 6;
+    state.resources.wheat = 8;
+    state.resources.water = 6;
 
-    // Add extra townhouses so we have plenty of workers & carriers
     assert.equal(placeBuilding(state, bus, 'townhouse', 17, 11), true);
     assert.equal(placeBuilding(state, bus, 'townhouse', 11, 11), true);
     assert.equal(placeBuilding(state, bus, 'blacksmith', 11, 14), true);
     assert.equal(placeBuilding(state, bus, 'weaver', 11, 17), true);
+    assert.equal(placeBuilding(state, bus, 'tailor', 14, 20), true);
+    assert.equal(placeBuilding(state, bus, 'brewery', 11, 20), true);
     assert.equal(placeBuilding(state, bus, 'town_hall', 17, 17), true);
 
     const toolsBefore = state.resources.tools;
-    const clothBefore = state.resources.cloth;
+    const clothesBefore = state.resources.clothes;
+    const aleBefore = state.resources.ale;
 
-    for (let i = 0; i < 600; i++) {
+    for (let i = 0; i < 900; i++) {
       state.tick += 1;
+      tickEnvironmentRegrowth(state, 0.1);
       tickTownies(state, bus, 0.1);
       tickEconomy(state, bus, 0.1);
     }
 
     assert.ok(state.resources.tools > toolsBefore, 'Blacksmith should craft tools from iron_ore + charcoal');
-    assert.ok(state.resources.cloth > clothBefore, 'Weaver should craft cloth from wool');
+    assert.ok(state.resources.clothes > clothesBefore, 'Weaver -> Tailor chain should produce clothes from wool');
+    assert.ok(state.resources.ale > aleBefore, 'Brewery should produce ale from wheat + water');
     assert.ok(state.economy.civicBonus >= 15, 'Town Hall should contribute +15 civic bonus');
   });
 });
@@ -278,7 +287,7 @@ describe('v1.4 Map Sizes & Terrain Presets', () => {
 });
 
 describe('v1.5 Worker Pause & Building Upgrade', () => {
-  it('pauses production when targetWorkers is set to 0 and upgrades buildings to Lv.2', () => {
+  it('pauses production when targetWorkers is set to 0 and upgrades constructed buildings to Lv.2', () => {
     const bus = new EventBus();
     const state = createInitialGameState();
     state.resources.gold = 300;
@@ -286,6 +295,10 @@ describe('v1.5 Worker Pause & Building Upgrade', () => {
 
     assert.equal(placeBuilding(state, bus, 'bakery', 11, 14), true);
     const bakery = state.buildings.find((b) => b.type === 'bakery')!;
+    assert.equal(bakery.isConstructed, false, 'Newly placed building starts as construction site');
+
+    // Finish construction before assigning workers or upgrading
+    completeBuildingConstruction(state, bus, bakery);
     tickTownies(state, bus, 0.1);
     assert.equal(bakery.assignedWorkerIds.length, 1);
 
@@ -299,5 +312,54 @@ describe('v1.5 Worker Pause & Building Upgrade', () => {
     assert.equal(upgradeBuilding(state, bus, bakery.id), true);
     assert.equal(bakery.level, 2);
     assert.equal(getBuildingMaxWorkers(bakery), 2);
+  });
+});
+
+describe('v1.6 Construction Phase, Tree Stump Regrowth, Warehouse Cap & Perishable Spoilage', () => {
+  it('constructs a townhouse via townies before spawning its new residents', () => {
+    const bus = new EventBus();
+    const state = createInitialGameState();
+    const startPop = state.townies.length;
+
+    assert.equal(placeBuilding(state, bus, 'townhouse', 17, 11), true);
+    const house = state.buildings.find((b) => b.x === 17 && b.y === 11)!;
+    assert.equal(house.isConstructed, false);
+    assert.equal(state.townies.length, startPop, 'Residents should not spawn before construction completes');
+
+    for (let i = 0; i < 200; i++) {
+      state.tick += 1;
+      tickTownies(state, bus, 0.1);
+    }
+    assert.equal(house.isConstructed, true, 'Townies should complete construction');
+    assert.equal(state.townies.length, startPop + 3, 'New residents should spawn upon completion');
+  });
+
+  it('fells forest trees to stump (0) and regrows them over time', () => {
+    const bus = new EventBus();
+    const state = createInitialGameState();
+    const forestTile = state.tiles.find((t) => t.terrain === 'forest')!;
+    forestTile.treeHealth = 0; // stump
+    tickEnvironmentRegrowth(state, 10);
+    assert.ok(forestTile.treeHealth > 15 && forestTile.treeHealth < 50, 'Stump should regrow into sapling');
+    tickEnvironmentRegrowth(state, 50);
+    assert.equal(forestTile.treeHealth, 100, 'Tree should regrow to mature 100');
+  });
+
+  it('pauses production when warehouse storage hits capacity and spoils surplus perishable food daily', () => {
+    const bus = new EventBus();
+    const state = createInitialGameState();
+    const cap = getWarehouseCapacity(state);
+    assert.equal(cap, 140);
+
+    // Fill warehouse to capacity
+    state.resources.log = 80;
+    state.resources.plank = 80;
+    assert.equal(canStoreResource(state, 'log'), false, 'Should block storage when warehouse is full');
+
+    // Test daily spoilage on surplus bread above safe buffer (12)
+    state.resources.bread = 32;
+    state.dayProgress = 0.99;
+    tickEconomy(state, bus, 1.0);
+    assert.ok(state.resources.bread < 32 && state.resources.bread >= 12, 'Surplus bread should spoil daily');
   });
 });

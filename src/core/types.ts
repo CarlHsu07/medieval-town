@@ -16,6 +16,7 @@ export interface NewGameOptions {
 }
 
 export type ResourceType =
+  | 'water'
   | 'log'
   | 'plank'
   | 'stone'
@@ -28,7 +29,8 @@ export type ResourceType =
   | 'fish'
   | 'ale'
   | 'wool'
-  | 'cloth';
+  | 'fabric'
+  | 'clothes';
 
 export type BuildingCategory = 'road' | 'civic' | 'gather' | 'craft' | 'hub';
 
@@ -52,6 +54,7 @@ export type BuildingType =
   | 'bakery'
   | 'brewery'
   | 'weaver'
+  | 'tailor'
   | 'blacksmith'
   | 'warehouse'
   | 'market'
@@ -94,7 +97,7 @@ export interface TileData {
   y: number;
   terrain: TerrainType;
   variant: number;
-  treeHealth: number;
+  treeHealth: number; // 0 = felled stump, 1..35 = sapling, 36..74 = young, 75..100 = mature
   buildingId: string | null;
   hasRoad: boolean;
   roadTier?: 0 | 1 | 2;
@@ -109,7 +112,7 @@ export interface RecipeIngredient {
 
 export interface BuildingRecipe {
   input?: RecipeIngredient;
-  inputs?: RecipeIngredient[]; // Multi-ingredient recipes (e.g., Iron Ore + Charcoal -> Tools)
+  inputs?: RecipeIngredient[];
   altInput?: { resource: ResourceType; amount: number; durationSec?: number };
   output?: RecipeIngredient;
   durationSec: number;
@@ -123,12 +126,15 @@ export interface BuildingDef {
   width: number;
   height: number;
   cost: ResourceCost;
+  buildTimeSec: number;
   workersNeeded: number;
   housingCapacity: number;
+  storageCapacity?: number; // Warehouse capacity contribution
   inputMax: number;
   outputMax: number;
   recipe?: BuildingRecipe;
   isGatherer?: boolean;
+  isPassiveProducer?: boolean; // e.g., Well passively fills water buffer without needing a dedicated worker
   requiresWaterAdjacent?: boolean;
   requiresStoneNearby?: boolean;
   happinessBonus?: number;
@@ -145,6 +151,8 @@ export interface BuildingInstance {
   height: number;
   level: number;
   targetWorkers: number;
+  isConstructed: boolean;
+  constructionProgress: number; // 0..1
   inputBuffer: Partial<Record<ResourceType, number>>;
   outputBuffer: Partial<Record<ResourceType, number>>;
   reservedIn: Partial<Record<ResourceType, number>>;
@@ -158,6 +166,8 @@ export interface BuildingInstance {
 
 export type TownieState =
   | 'IDLE'
+  | 'WALK_TO_BUILD'
+  | 'BUILDING'
   | 'WALK_TO_PICKUP'
   | 'PICKUP_ACTION'
   | 'WALK_TO_DELIVER'
@@ -169,7 +179,7 @@ export type TownieState =
   | 'WALK_TO_EAT'
   | 'EATING';
 
-export type TownieJobKind = 'haul' | 'work' | 'chop' | 'eat';
+export type TownieJobKind = 'build' | 'haul' | 'work' | 'chop' | 'eat';
 
 export interface TownieJob {
   kind: TownieJobKind;
@@ -225,6 +235,7 @@ export interface SmokeParticle {
 
 export interface GlobalResources {
   gold: number;
+  water: number;
   log: number;
   plank: number;
   stone: number;
@@ -237,7 +248,8 @@ export interface GlobalResources {
   fish: number;
   ale: number;
   wool: number;
-  cloth: number;
+  fabric: number;
+  clothes: number;
 }
 
 export interface EconomyState {

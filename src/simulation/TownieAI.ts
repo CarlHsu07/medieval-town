@@ -1,10 +1,15 @@
 import { GameState, GridPoint, TownieInstance } from '../core/types';
 import { EventBus } from '../core/EventBus';
 import { BUILDINGS, RESOURCES } from './ResourceDef';
-import { getBuildingById } from './BuildingSystem';
+import {
+  canStoreResource,
+  completeBuildingConstruction,
+  getBuildingById,
+} from './BuildingSystem';
 import {
   addBufferAmount,
   findBestHaulJob,
+  findBuildingToConstruct,
   getBufferAmount,
   getNearestFoodHub,
   rebalanceWorkers,
@@ -31,7 +36,10 @@ export function cancelTownieJob(state: GameState, townieId: string): void {
     townie.carrying = null;
   }
 
-  if (townie.job?.kind === 'work' && townie.job.targetBuildingId) {
+  if (
+    (townie.job?.kind === 'work' || townie.job?.kind === 'build') &&
+    townie.job.targetBuildingId
+  ) {
     const b = getBuildingById(state, townie.job.targetBuildingId);
     if (b) b.isWorking = false;
   }
@@ -99,17 +107,45 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
     }
   }
 
+  // 1.5. Building construction priority: unassigned townies always build; assigned townies help if nobody else is building that site
+  const site = findBuildingToConstruct(state, townie.x, townie.y);
+  if (site) {
+    const alreadyHasBuilder = state.townies.some(
+      (t) =>
+        t.id !== townie.id &&
+        t.job?.kind === 'build' &&
+        t.job.targetBuildingId === site.id
+    );
+    if (!townie.workBuildingId || !alreadyHasBuilder) {
+      const access = getBuildingAccessTiles(state, site);
+      const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
+      if (path !== null) {
+        townie.job = { kind: 'build', targetBuildingId: site.id };
+        townie.path = path;
+        townie.state = 'WALK_TO_BUILD';
+        site.statusText = `居民前往施工 (${Math.floor(site.constructionProgress * 100)}%)`;
+        return;
+      } else {
+        site.unreachableCooldown = 5;
+        site.statusText = '無法抵達工地！';
+      }
+    }
+  }
+
   // 2. Assigned workplace task
   if (townie.workBuildingId) {
     const wb = getBuildingById(state, townie.workBuildingId);
-    if (wb) {
+    if (wb && wb.isConstructed) {
       const def = BUILDINGS[wb.type];
       const levelOutMax = def.outputMax + Math.max(0, (wb.level ?? 1) - 1) * 3;
       if ((wb.targetWorkers ?? def.workersNeeded) === 0) {
         wb.statusText = '已停工（未指派人力）';
       } else if (def.isGatherer && def.recipe?.output) {
-        const outCount = getBufferAmount(wb.outputBuffer, def.recipe.output.resource);
-        if (outCount < levelOutMax) {
+        const outRes = def.recipe.output.resource;
+        const outCount = getBufferAmount(wb.outputBuffer, outRes);
+        if (!canStoreResource(state, outRes)) {
+          wb.statusText = '倉庫已滿，暫停生產';
+        } else if (outCount < levelOutMax) {
           const forestTile = findNearestForestTile(state, wb.x, wb.y, 12);
           if (forestTile) {
             const path = findPathToAny(state, { x: townie.x, y: townie.y }, [forestTile]);
@@ -127,13 +163,14 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
               return;
             }
           } else {
-            wb.statusText = '附近無成熟森林';
+            wb.statusText = '附近無成熟森林（等待再生）';
           }
         } else {
           wb.statusText = '原木輸出槽已滿';
         }
       } else if (def.recipe) {
         const out = def.recipe.output;
+        const canStoreOut = out ? canStoreResource(state, out.resource) : true;
         const hasSpace = out
           ? getBufferAmount(wb.outputBuffer, out.resource) + out.amount <= levelOutMax
           : true;
@@ -164,7 +201,9 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
           }
         }
 
-        if (!hasSpace && out) {
+        if (!canStoreOut && out) {
+          wb.statusText = '倉庫已滿，暫停生產';
+        } else if (!hasSpace && out) {
           wb.statusText = `輸出槽已滿 (${RESOURCES[out.resource].name})`;
         } else if (!hasInputs) {
           wb.statusText = `等待原料: ${missingHint}`;
@@ -213,7 +252,7 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
 export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
   rebalanceWorkers(state);
   const moodMult = getProductivityMultiplier(state);
-  const hasHerbary = state.buildings.some((b) => b.type === 'herbary');
+  const hasHerbary = state.buildings.some((b) => b.type === 'herbary' && b.isConstructed);
   const hungerRate = hasHerbary ? 2.55 : 3.1;
   const toolsMult = state.resources.tools > 0 ? 1.15 : 1.0;
 
@@ -264,6 +303,46 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
         break;
       }
 
+      case 'WALK_TO_BUILD': {
+        if (advanceAlongPath(state, townie, dt)) {
+          const site = getBuildingById(state, townie.job?.targetBuildingId);
+          if (!site || site.isConstructed) {
+            townie.job = null;
+            townie.state = 'IDLE';
+            break;
+          }
+          townie.state = 'BUILDING';
+          site.isWorking = true;
+        }
+        break;
+      }
+
+      case 'BUILDING': {
+        const site = getBuildingById(state, townie.job?.targetBuildingId);
+        if (!site || site.isConstructed) {
+          townie.job = null;
+          townie.state = 'IDLE';
+          townie.idleCooldown = 0.2;
+          break;
+        }
+        const def = BUILDINGS[site.type];
+        const buildDur = Math.max(2, def.buildTimeSec ?? 6);
+        site.isWorking = true;
+        site.constructionProgress = Math.min(
+          1,
+          site.constructionProgress + (dt / buildDur) * moodMult * toolsMult
+        );
+        site.statusText = `施工建造中 (${Math.min(99, Math.floor(site.constructionProgress * 100))}%)`;
+
+        if (site.constructionProgress >= 1) {
+          completeBuildingConstruction(state, bus, site);
+          townie.job = null;
+          townie.state = 'IDLE';
+          townie.idleCooldown = 0.25;
+        }
+        break;
+      }
+
       case 'WALK_TO_CHOP': {
         if (advanceAlongPath(state, townie, dt)) {
           const wb = getBuildingById(state, townie.job?.targetBuildingId);
@@ -296,7 +375,7 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           if (townie.job?.targetTile) {
             const ft = getTile(state, townie.job.targetTile.x, townie.job.targetTile.y);
             if (ft && ft.terrain === 'forest') {
-              ft.treeHealth = Math.max(15, ft.treeHealth - 25);
+              ft.treeHealth = Math.max(0, ft.treeHealth - 50);
             }
           }
           const amt = townie.job?.amount ?? 1;
@@ -557,6 +636,10 @@ export function getTownieStateLabel(townie: TownieInstance): string {
       return '前往取糧';
     case 'EATING':
       return '用餐中';
+    case 'WALK_TO_BUILD':
+      return '前往工地施工';
+    case 'BUILDING':
+      return '施工建造中';
   }
 }
 

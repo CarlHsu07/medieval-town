@@ -205,7 +205,7 @@ export function findNearestForestTile(
   for (let y = minY; y <= maxY; y++) {
     for (let x = minX; x <= maxX; x++) {
       const tile = getTile(state, x, y);
-      if (!tile || tile.terrain !== 'forest' || tile.buildingId !== null || tile.treeHealth < 25) {
+      if (!tile || tile.terrain !== 'forest' || tile.buildingId !== null || tile.treeHealth < 75) {
         continue;
       }
       const d = Math.hypot(x - originX, y - originY);

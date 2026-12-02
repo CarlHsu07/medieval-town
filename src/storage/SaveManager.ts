@@ -103,15 +103,18 @@ export function importStateJson(jsonStr: string): GameState | null {
  */
 function sanitizeLoadedState(state: GameState): GameState {
   state.schemaVersion = CURRENT_SCHEMA_VERSION;
-  state.resources.stone ??= 0;
-  state.resources.charcoal ??= 0;
-  state.resources.iron_ore ??= 0;
-  state.resources.tools ??= 0;
-  state.resources.flour ??= 0;
-  state.resources.fish ??= 0;
-  state.resources.ale ??= 0;
-  state.resources.wool ??= 0;
-  state.resources.cloth ??= 0;
+  const r = state.resources as any;
+  r.water ??= 4;
+  r.stone ??= 0;
+  r.charcoal ??= 0;
+  r.iron_ore ??= 0;
+  r.tools ??= 0;
+  r.flour ??= 0;
+  r.fish ??= 0;
+  r.ale ??= 0;
+  r.wool ??= 0;
+  r.fabric ??= 0;
+  r.clothes ??= r.cloth ?? 0;
   state.economy.civicBonus ??= 0;
   for (const tile of state.tiles) {
     if (tile.roadTier === undefined) {
@@ -121,6 +124,10 @@ function sanitizeLoadedState(state: GameState): GameState {
   for (const b of state.buildings) {
     b.level ??= 1;
     b.targetWorkers ??= BUILDINGS[b.type]?.workersNeeded ?? 0;
+    if (b.isConstructed === undefined) {
+      b.isConstructed = true;
+      b.constructionProgress = 1;
+    }
   }
   for (const t of state.townies) {
     t.prevX = t.x;
