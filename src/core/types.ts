@@ -1,17 +1,19 @@
 export const TILE_W = 64;
 export const TILE_H = 32;
-export const MAP_SIZE = 32;
+export const MAP_SIZE = 48;
 export const LOGIC_HZ = 10;
 export const LOGIC_DT = 1 / LOGIC_HZ;
 export const DAY_DURATION_SEC = 30; // 1 game day = 30 seconds at 1x speed
 
 export type TerrainType = 'grass' | 'water' | 'forest' | 'stone';
 export type TerrainPreset = 'valley' | 'plains' | 'archipelago' | 'highlands';
-export type MapSizePreset = 24 | 32 | 48;
+export type MapSizePreset = 32 | 48 | 64 | 80;
+export type DifficultyPreset = 'easy' | 'normal' | 'hard';
 
 export interface NewGameOptions {
   mapSize: MapSizePreset;
   terrain: TerrainPreset;
+  difficulty?: DifficultyPreset;
   seed?: number;
 }
 
@@ -27,10 +29,15 @@ export type ResourceType =
   | 'flour'
   | 'bread'
   | 'fish'
+  | 'raw_meat'
+  | 'cured_meat'
   | 'ale'
   | 'wool'
   | 'fabric'
-  | 'clothes';
+  | 'clothes'
+  | 'hide'
+  | 'leather'
+  | 'boots';
 
 export type BuildingCategory = 'road' | 'civic' | 'gather' | 'craft' | 'hub';
 
@@ -43,6 +50,7 @@ export type BuildingType =
   | 'tavern'
   | 'church'
   | 'woodcutter'
+  | 'hunter_lodge'
   | 'farm'
   | 'sheep_farm'
   | 'quarry'
@@ -52,9 +60,12 @@ export type BuildingType =
   | 'charcoal_kiln'
   | 'windmill'
   | 'bakery'
+  | 'smokehouse'
   | 'brewery'
   | 'weaver'
   | 'tailor'
+  | 'tannery'
+  | 'cobbler'
   | 'blacksmith'
   | 'warehouse'
   | 'market'
@@ -115,6 +126,7 @@ export interface BuildingRecipe {
   inputs?: RecipeIngredient[];
   altInput?: { resource: ResourceType; amount: number; durationSec?: number };
   output?: RecipeIngredient;
+  extraOutput?: RecipeIngredient; // Secondary byproduct (e.g., Hunter -> Raw Meat + Hide)
   durationSec: number;
 }
 
@@ -134,6 +146,7 @@ export interface BuildingDef {
   outputMax: number;
   recipe?: BuildingRecipe;
   isGatherer?: boolean;
+  isHunter?: boolean;
   isPassiveProducer?: boolean; // e.g., Well passively fills water buffer without needing a dedicated worker
   requiresWaterAdjacent?: boolean;
   requiresStoneNearby?: boolean;
@@ -176,18 +189,23 @@ export type TownieState =
   | 'WORKING'
   | 'WALK_TO_CHOP'
   | 'CHOPPING'
+  | 'WALK_TO_HUNT'
+  | 'HUNTING'
   | 'WALK_TO_EAT'
   | 'EATING';
 
-export type TownieJobKind = 'build' | 'haul' | 'work' | 'chop' | 'eat';
+export type TownieJobKind = 'build' | 'haul' | 'work' | 'chop' | 'hunt' | 'eat';
 
 export interface TownieJob {
   kind: TownieJobKind;
   sourceBuildingId?: string;
   targetBuildingId?: string;
   targetTile?: GridPoint;
+  targetAnimalId?: string;
   resource?: ResourceType;
   amount?: number;
+  extraResource?: ResourceType;
+  extraAmount?: number;
 }
 
 export interface TownieInstance {
@@ -209,6 +227,19 @@ export interface TownieInstance {
   idleCooldown: number;
   facing: number;
   walkPhase: number;
+}
+
+export interface WildlifeAnimal {
+  id: string;
+  species: 'deer' | 'boar';
+  x: number;
+  y: number;
+  prevX: number;
+  prevY: number;
+  targetX: number;
+  targetY: number;
+  waitTimer: number;
+  facing: number;
 }
 
 export interface FloatingText {
@@ -246,10 +277,15 @@ export interface GlobalResources {
   flour: number;
   bread: number;
   fish: number;
+  raw_meat: number;
+  cured_meat: number;
   ale: number;
   wool: number;
   fabric: number;
   clothes: number;
+  hide: number;
+  leather: number;
+  boots: number;
 }
 
 export interface EconomyState {
@@ -266,6 +302,7 @@ export interface EconomyState {
 export interface GameState {
   schemaVersion: number;
   townName: string;
+  difficulty?: DifficultyPreset;
   tick: number;
   day: number;
   dayProgress: number;
@@ -275,5 +312,6 @@ export interface GameState {
   resources: GlobalResources;
   buildings: BuildingInstance[];
   townies: TownieInstance[];
+  wildlife: WildlifeAnimal[];
   economy: EconomyState;
 }

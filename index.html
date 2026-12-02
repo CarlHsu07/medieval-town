@@ -29,10 +29,18 @@
 
       <div class="home-setup-box">
         <div class="setup-label">🗺️ 地圖大小</div>
-        <div class="setup-grid" id="setup-size-group">
-          <button class="setup-opt" data-size="24">小巧 24×24</button>
-          <button class="setup-opt active" data-size="32">標準 32×32</button>
-          <button class="setup-opt" data-size="48">廣闊 48×48</button>
+        <div class="setup-grid setup-grid-4" id="setup-size-group">
+          <button class="setup-opt" data-size="32">小巧 32×32</button>
+          <button class="setup-opt active" data-size="48">標準 48×48</button>
+          <button class="setup-opt" data-size="64">廣闊 64×64</button>
+          <button class="setup-opt" data-size="80">特大 80×80</button>
+        </div>
+
+        <div class="setup-label" style="margin-top:8px">⚔️ 遊戲難度（初始資金與物資）</div>
+        <div class="setup-grid" id="setup-difficulty-group">
+          <button class="setup-opt" data-diff="easy">🌿 寬裕 (360金)</button>
+          <button class="setup-opt active" data-diff="normal">⚖️ 標準 (200金)</button>
+          <button class="setup-opt" data-diff="hard">💀 艱困 (95金)</button>
         </div>
 
         <div class="setup-label" style="margin-top:8px">⛰️ 地形風貌</div>
@@ -67,8 +75,8 @@
         <div class="res-pill" title="原木"><span>🪵</span><strong id="res-log">0</strong></div>
         <div class="res-pill" title="木板"><span id="icon-plank"></span><strong id="res-plank">0</strong></div>
         <div class="res-pill" title="石材"><span>🪨</span><strong id="res-stone">0</strong></div>
-        <div class="res-pill" title="糧食總量（麵包+鮮魚）"><span>🥖</span><strong id="res-food">0</strong></div>
-        <button id="btn-resources" class="res-more-btn" title="查看所有 15 種物資名稱、庫存上限與過期資訊">📦 物資</button>
+        <div class="res-pill" title="糧食總量（麵包+鮮魚+生肉+燻醃肉）"><span>🥖</span><strong id="res-food">0</strong></div>
+        <button id="btn-resources" class="res-more-btn" title="查看所有 20 種物資、丟棄多餘物品與過期資訊">📦 物資</button>
       </div>
 
       <div class="ctrl-strip">

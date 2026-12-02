@@ -1,14 +1,22 @@
 import {
   BuildingInstance,
   BuildingType,
+  DifficultyPreset,
   GameState,
   MAP_SIZE,
+  MapSizePreset,
+  TerrainPreset,
   TownieInstance,
 } from '../core/types';
 import { BUILDINGS, TOWNIE_NAMES, TUNIC_COLORS } from './ResourceDef';
-import { generateValleyTiles, getBuildingAccessTiles, getTile } from '../world/WorldMap';
+import {
+  generateValleyTiles,
+  getBuildingAccessTiles,
+  getTile,
+  spawnInitialWildlife,
+} from '../world/WorldMap';
 
-export const CURRENT_SCHEMA_VERSION = 1;
+export const CURRENT_SCHEMA_VERSION = 2;
 
 export function allocateId(state: GameState, prefix: string): string {
   const id = `${prefix}_${state.nextEntityId}`;
@@ -104,20 +112,33 @@ function placeInitialBuilding(
   return b;
 }
 
+const DIFFICULTY_STARTER: Record<
+  DifficultyPreset,
+  { gold: number; log: number; plank: number; stone: number; tools: number; bread: number; fish: number; wheat: number }
+> = {
+  easy: { gold: 360, log: 24, plank: 36, stone: 16, tools: 6, bread: 20, fish: 8, wheat: 12 },
+  normal: { gold: 200, log: 16, plank: 24, stone: 10, tools: 4, bread: 14, fish: 6, wheat: 10 },
+  hard: { gold: 95, log: 10, plank: 14, stone: 6, tools: 2, bread: 8, fish: 4, wheat: 6 },
+};
+
 export function createInitialGameState(options?: {
-  mapSize?: 24 | 32 | 48;
-  terrain?: 'valley' | 'plains' | 'archipelago' | 'highlands';
+  mapSize?: MapSizePreset;
+  terrain?: TerrainPreset;
+  difficulty?: DifficultyPreset;
   seed?: number;
 }): GameState {
   const mapSize = options?.mapSize ?? MAP_SIZE;
   const terrain = options?.terrain ?? 'valley';
+  const difficulty: DifficultyPreset = options?.difficulty ?? 'normal';
   const seed = options?.seed ?? 202605;
+  const starter = DIFFICULTY_STARTER[difficulty];
   const cx = Math.floor(mapSize / 2) - 2;
   const cy = Math.floor(mapSize / 2) - 2;
 
   const state: GameState = {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     townName: '中世紀小鎮',
+    difficulty,
     tick: 0,
     day: 1,
     dayProgress: 0,
@@ -125,25 +146,31 @@ export function createInitialGameState(options?: {
     mapSize,
     tiles: generateValleyTiles(mapSize, seed, terrain),
     resources: {
-      gold: 180,
-      water: 4,
-      log: 16,
-      plank: 24,
-      stone: 10,
+      gold: starter.gold,
+      water: 0,
+      log: starter.log,
+      plank: starter.plank,
+      stone: starter.stone,
       charcoal: 0,
       iron_ore: 0,
-      tools: 4,
-      wheat: 10,
+      tools: starter.tools,
+      wheat: starter.wheat,
       flour: 0,
-      bread: 14,
-      fish: 6,
+      bread: starter.bread,
+      fish: starter.fish,
+      raw_meat: 0,
+      cured_meat: 0,
       ale: 0,
       wool: 0,
       fabric: 0,
       clothes: 0,
+      hide: 0,
+      leather: 0,
+      boots: 0,
     },
     buildings: [],
     townies: [],
+    wildlife: [],
     economy: {
       taxLevel: 'normal',
       happiness: 75,
@@ -156,14 +183,10 @@ export function createInitialGameState(options?: {
     },
   };
 
-  // Place starter Warehouse in center of the map
   placeInitialBuilding(state, 'warehouse', cx, cy);
-
-  // Place 2 starter Townhouses along a central dirt road
   const house1 = placeInitialBuilding(state, 'townhouse', cx + 3, cy);
   const house2 = placeInitialBuilding(state, 'townhouse', cx, cy + 3);
 
-  // Starter dirt road plaza connecting warehouse & houses
   const starterRoads: [number, number][] = [
     [cx - 1, cy], [cx - 1, cy + 1], [cx - 1, cy + 2], [cx, cy + 2], [cx + 1, cy + 2],
     [cx + 2, cy + 2], [cx + 2, cy + 1], [cx + 2, cy], [cx + 2, cy - 1], [cx + 3, cy + 2], [cx + 4, cy + 2],
@@ -184,5 +207,6 @@ export function createInitialGameState(options?: {
     }
   }
 
+  state.wildlife = spawnInitialWildlife(state);
   return state;
 }

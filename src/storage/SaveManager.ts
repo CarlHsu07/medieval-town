@@ -64,6 +64,20 @@ export function deleteSlot(slotId: string): void {
   localStorage.removeItem(storageKey(slotId));
 }
 
+export function clearAllSaves(): void {
+  for (const id of [AUTOSAVE_SLOT, ...MANUAL_SLOTS]) {
+    localStorage.removeItem(storageKey(id));
+  }
+}
+
+export function hasRawSlot(slotId: string): boolean {
+  try {
+    return localStorage.getItem(storageKey(slotId)) !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function listAllSlotMeta(): Record<string, SaveSlotMeta | null> {
   const result: Record<string, SaveSlotMeta | null> = {};
   for (const id of [AUTOSAVE_SLOT, ...MANUAL_SLOTS]) {
@@ -73,7 +87,11 @@ export function listAllSlotMeta(): Record<string, SaveSlotMeta | null> {
         result[id] = null;
       } else {
         const parsed = JSON.parse(raw) as SavePayload;
-        result[id] = parsed?.meta ?? null;
+        if (!parsed?.state || !Array.isArray(parsed.state.tiles)) {
+          result[id] = null;
+        } else {
+          result[id] = parsed.meta ?? null;
+        }
       }
     } catch {
       result[id] = null;
@@ -103,18 +121,24 @@ export function importStateJson(jsonStr: string): GameState | null {
  */
 function sanitizeLoadedState(state: GameState): GameState {
   state.schemaVersion = CURRENT_SCHEMA_VERSION;
+  state.wildlife ??= [];
   const r = state.resources as any;
-  r.water ??= 4;
+  r.water = 0; // Water now lives at Wells/workshops, not Warehouse
   r.stone ??= 0;
   r.charcoal ??= 0;
   r.iron_ore ??= 0;
   r.tools ??= 0;
   r.flour ??= 0;
   r.fish ??= 0;
+  r.raw_meat ??= 0;
+  r.cured_meat ??= 0;
   r.ale ??= 0;
   r.wool ??= 0;
   r.fabric ??= 0;
   r.clothes ??= r.cloth ?? 0;
+  r.hide ??= 0;
+  r.leather ??= 0;
+  r.boots ??= 0;
   state.economy.civicBonus ??= 0;
   for (const tile of state.tiles) {
     if (tile.roadTier === undefined) {
@@ -132,6 +156,10 @@ function sanitizeLoadedState(state: GameState): GameState {
   for (const t of state.townies) {
     t.prevX = t.x;
     t.prevY = t.y;
+  }
+  for (const w of state.wildlife) {
+    w.prevX = w.x;
+    w.prevY = w.y;
   }
   return state;
 }

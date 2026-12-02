@@ -1046,3 +1046,34 @@ body {
 .insp-progress-fill.build-fill {
   background: linear-gradient(90deg, #38bdf8, #818cf8);
 }
+
+.setup-grid-4 {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.res-card-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.res-discard-btns {
+  display: flex;
+  gap: 3px;
+}
+
+.res-drop-btn {
+  background: rgba(127, 29, 29, 0.55);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.res-drop-btn:hover {
+  background: rgba(185, 28, 28, 0.8);
+}

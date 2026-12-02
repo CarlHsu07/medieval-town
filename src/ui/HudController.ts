@@ -1,9 +1,11 @@
 import {
   BuildingCategory,
   BuildingType,
+  DifficultyPreset,
   GameState,
   MapSizePreset,
   NewGameOptions,
+  ResourceType,
   TAX_LEVELS,
   TaxLevelId,
   TerrainPreset,
@@ -36,8 +38,10 @@ import { getTownieStateLabel } from '../simulation/TownieAI';
 import {
   AUTOSAVE_SLOT,
   MANUAL_SLOTS,
+  clearAllSaves,
   deleteSlot,
   exportStateJson,
+  hasRawSlot,
   importStateJson,
   listAllSlotMeta,
   loadFromSlot,
@@ -60,6 +64,7 @@ export interface HudCallbacks {
   onDemolishBuilding: (gx: number, gy: number) => void;
   onUpgradeBuilding: (buildingId: string) => void;
   onSetTargetWorkers: (buildingId: string, target: number) => void;
+  onDiscardResource: (res: ResourceType, amount: number) => void;
   getSelection: () => { buildingId: string | null; townieId: string | null };
   clearSelection: () => void;
   getBuildBannerState: () => {
@@ -82,8 +87,9 @@ export class HudController {
   private logFilter: LogCategory | 'all' = 'all';
   private settingsTab: 'general' | 'guide' | 'changelog' = 'general';
   private volumeSliderLocked = true;
-  private selectedMapSize: MapSizePreset = 32;
+  private selectedMapSize: MapSizePreset = 48;
   private selectedTerrain: TerrainPreset = 'valley';
+  private selectedDifficulty: DifficultyPreset = 'normal';
   private isOnHome = true;
 
   constructor(
@@ -190,6 +196,18 @@ export class HudController {
       });
     });
 
+    this.el('setup-difficulty-group')
+      ?.querySelectorAll<HTMLButtonElement>('.setup-opt')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.sound.playClick();
+          this.selectedDifficulty = btn.dataset.diff as DifficultyPreset;
+          this.el('setup-difficulty-group')
+            .querySelectorAll('.setup-opt')
+            .forEach((b) => b.classList.toggle('active', b === btn));
+        });
+      });
+
     this.el('setup-terrain-group')
       .querySelectorAll<HTMLButtonElement>('.setup-opt')
       .forEach((btn) => {
@@ -212,6 +230,13 @@ export class HudController {
         this.cb.setState(loaded);
         this.enterGame();
         this.pushLog('info', `歡迎回來！已載入第 ${loaded.day} 天的城鎮進度`);
+      } else {
+        this.openConfirmDialog({
+          title: '⚠️ 存檔讀取失敗',
+          body: '偵測到舊版或異常存檔資料，建議開啟存檔管理刪除舊紀錄並建立新王國。',
+          confirmLabel: '開啟存檔管理',
+          onConfirm: () => this.openModal('save'),
+        });
       }
     });
 
@@ -220,6 +245,7 @@ export class HudController {
       this.cb.startNewGame({
         mapSize: this.selectedMapSize,
         terrain: this.selectedTerrain,
+        difficulty: this.selectedDifficulty,
         seed: Date.now() & 0x7fffffff,
       });
       this.enterGame();
@@ -448,7 +474,12 @@ export class HudController {
     this.el('res-log').textContent = String(state.resources.log);
     this.el('res-plank').textContent = String(state.resources.plank);
     this.el('res-stone').textContent = String(state.resources.stone);
-    this.el('res-food').textContent = String(state.resources.bread + state.resources.fish);
+    this.el('res-food').textContent = String(
+      (state.resources.bread ?? 0) +
+        (state.resources.fish ?? 0) +
+        (state.resources.raw_meat ?? 0) +
+        (state.resources.cured_meat ?? 0)
+    );
     this.el('hud-day').textContent = `第 ${state.day} 天`;
     this.el('hud-day-bar').style.width = `${Math.round(state.dayProgress * 100)}%`;
 
@@ -585,12 +616,18 @@ export class HudController {
           const cap = def.outputMax + (lvl - 1) * 3;
           detailsHtml += `<div class="insp-row"><span>產物槽 (${RESOURCES[res].htmlIcon} ${RESOURCES[res].name})</span><strong>${cur} / ${cap}</strong></div>`;
         }
+        if (def.recipe?.extraOutput) {
+          const res = def.recipe.extraOutput.resource;
+          const cur = getBufferAmount(b.outputBuffer, res);
+          const cap = def.outputMax + (lvl - 1) * 3;
+          detailsHtml += `<div class="insp-row"><span>副產物 (${RESOURCES[res].htmlIcon} ${RESOURCES[res].name})</span><strong>${cur} / ${cap}</strong></div>`;
+        }
         if (b.type === 'warehouse') {
           const used = getTotalStoredResources(state);
           const cap = getWarehouseCapacity(state);
           const perCap = getPerResourceCap(state);
           const pct = Math.min(100, Math.round((used / cap) * 100));
-          const nonZero = RESOURCE_LIST.filter((r) => state.resources[r] > 0)
+          const nonZero = RESOURCE_LIST.filter((r) => !RESOURCES[r].nonWarehouse && state.resources[r] > 0)
             .slice(0, 6)
             .map((r) => `${RESOURCES[r].htmlIcon}${RESOURCES[r].name}:${state.resources[r]}`)
             .join(' · ');
@@ -776,20 +813,56 @@ export class HudController {
     const perCap = getPerResourceCap(state);
     const pct = Math.min(100, Math.round((used / cap) * 100));
 
+    const wellWaterTotal = state.buildings
+      .filter((b) => b.type === 'well' && b.isConstructed)
+      .reduce((acc, b) => acc + (b.outputBuffer.water ?? 0), 0);
+
     const rowsHtml = RESOURCE_LIST.map((r) => {
       const meta = RESOURCES[r];
+      if (meta.nonWarehouse) {
+        return `
+          <div class="res-card-row">
+            <div>
+              <div class="res-card-name">${meta.htmlIcon} ${meta.name} <span class="perish-badge" style="background:rgba(56,189,248,0.2);border-color:rgba(56,189,248,0.5);color:#bae6fd">不佔倉庫</span></div>
+              <div class="res-card-desc">${meta.desc}</div>
+            </div>
+            <div class="res-card-right">
+              <div class="res-card-qty" style="color:#7dd3fc">${wellWaterTotal}<small style="font-size:10px;opacity:0.7"> (水井)</small></div>
+            </div>
+          </div>
+        `;
+      }
+
       const qty = state.resources[r] ?? 0;
       const atCap = qty >= perCap;
       const perishTag = meta.perishable
         ? `<span class="perish-badge" title="超過 12 份安全庫存時每日會損耗部分生鮮物資">⏳ 會過期</span>`
         : '';
+      const activeBuffTag =
+        r === 'boots' && qty > 0
+          ? `<span class="perish-badge" style="background:rgba(74,222,128,0.22);border-color:rgba(74,222,128,0.5);color:#bbf7d0">⚡ 移速 +15%</span>`
+          : '';
+      const dropBtns =
+        qty > 0
+          ? `
+            <div class="res-discard-btns">
+              <button class="res-drop-btn" data-drop-res="${r}" data-drop-amt="1">-1</button>
+              ${qty >= 5 ? `<button class="res-drop-btn" data-drop-res="${r}" data-drop-amt="5">-5</button>` : ''}
+              <button class="res-drop-btn" data-drop-all="${r}">清空</button>
+            </div>
+          `
+          : '';
+
       return `
         <div class="res-card-row">
           <div>
-            <div class="res-card-name">${meta.htmlIcon} ${meta.name}${perishTag}</div>
+            <div class="res-card-name">${meta.htmlIcon} ${meta.name}${perishTag}${activeBuffTag}</div>
             <div class="res-card-desc">${meta.desc}</div>
           </div>
-          <div class="res-card-qty" style="${atCap ? 'color:#f87171' : ''}">${qty}<small style="font-size:10px;opacity:0.65">/${perCap}</small></div>
+          <div class="res-card-right">
+            <div class="res-card-qty" style="${atCap ? 'color:#f87171' : ''}">${qty}<small style="font-size:10px;opacity:0.65">/${perCap}</small></div>
+            ${dropBtns}
+          </div>
         </div>
       `;
     }).join('');
@@ -802,7 +875,7 @@ export class HudController {
       <div class="wh-cap-box">
         <div class="wh-cap-top">
           <span>🏛️ 總倉庫容量：<strong>${used} / ${cap}</strong> 格（${pct}%）</span>
-          <span style="color:var(--parchment-dim)">單項上限 ${perCap} · 滿倉自動停產</span>
+          <span style="color:var(--parchment-dim)">單項上限 ${perCap} · 可丟棄多餘物品</span>
         </div>
         <div class="wh-cap-bar">
           <div class="wh-cap-fill ${pct >= 85 ? 'near-full' : ''}" style="width:${pct}%"></div>
@@ -811,6 +884,33 @@ export class HudController {
       <div class="res-grid-list">${rowsHtml}</div>
     `;
     this.el('modal-close-btn').addEventListener('click', () => this.closeModal());
+
+    content.querySelectorAll<HTMLButtonElement>('[data-drop-res]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const res = btn.dataset.dropRes as ResourceType;
+        const amt = Number(btn.dataset.dropAmt);
+        this.cb.onDiscardResource(res, amt);
+        this.renderResourcesModal();
+      });
+    });
+
+    content.querySelectorAll<HTMLButtonElement>('[data-drop-all]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const res = btn.dataset.dropAll as ResourceType;
+        const qty = this.cb.getState().resources[res] ?? 0;
+        if (qty <= 0) return;
+        this.openConfirmDialog({
+          title: `🗑️ 清空倉庫「${RESOURCES[res].name}」`,
+          body: `確定要丟棄倉庫內全部 ${qty} 份「${RESOURCES[res].name}」嗎？丟棄後無法復原。`,
+          confirmLabel: '確認丟棄',
+          danger: true,
+          onConfirm: () => {
+            this.cb.onDiscardResource(res, qty);
+            this.renderResourcesModal();
+          },
+        });
+      });
+    });
   }
 
   closeModal(): void {
@@ -867,9 +967,12 @@ export class HudController {
 
     const renderRow = (slotId: string, defaultLabel: string, allowOverwrite: boolean) => {
       const m = metas[slotId];
+      const rawExists = hasRawSlot(slotId);
       const info = m
         ? `第 ${m.day} 天 ｜ 人口 ${m.population} ｜ 💰${m.gold} ｜ ${m.savedAt}`
-        : '（空欄位）';
+        : rawExists
+          ? '⚠️ 舊版或損毀存檔（建議刪除）'
+          : '（空欄位）';
       return `
         <div class="save-slot">
           <div class="save-slot-info">
@@ -879,7 +982,7 @@ export class HudController {
           <div class="save-slot-btns">
             ${allowOverwrite && canSaveCurrent ? `<button class="btn-small" data-save-slot="${slotId}" data-label="${defaultLabel}">存檔</button>` : ''}
             ${m ? `<button class="btn-small btn-primary" data-load-slot="${slotId}">讀檔</button>` : ''}
-            ${m && allowOverwrite ? `<button class="btn-small btn-danger" data-del-slot="${slotId}">刪除</button>` : ''}
+            ${m || rawExists ? `<button class="btn-small btn-danger" data-del-slot="${slotId}">刪除</button>` : ''}
           </div>
         </div>
       `;
@@ -890,6 +993,8 @@ export class HudController {
       ...MANUAL_SLOTS.map((id, idx) => renderRow(id, `手動存檔 ${idx + 1}`, true)),
     ].join('');
 
+    const hasAnySave = [AUTOSAVE_SLOT, ...MANUAL_SLOTS].some((id) => hasRawSlot(id));
+
     content.innerHTML = `
       <div class="modal-header">
         <h3>💾 城鎮存檔管理</h3>
@@ -899,6 +1004,7 @@ export class HudController {
       <div class="save-extra">
         ${canSaveCurrent ? '<button class="btn-small" id="btn-export-json">匯出存檔碼</button>' : ''}
         <button class="btn-small" id="btn-import-json">匯入存檔碼</button>
+        ${hasAnySave ? '<button class="btn-small btn-danger" id="btn-clear-all-saves">🗑️ 清除全部存檔</button>' : ''}
       </div>
     `;
 
@@ -922,7 +1028,7 @@ export class HudController {
           this.pushLog('info', '讀檔成功！城鎮已恢復運作');
           this.closeModal();
         } else {
-          this.pushLog('alert', '讀檔失敗：資料損毀');
+          this.pushLog('alert', '讀檔失敗：可能為舊版不相容存檔，請點擊「刪除」移除');
         }
       });
     });
@@ -941,6 +1047,20 @@ export class HudController {
             this.refreshHomeContinueButton();
           },
         });
+      });
+    });
+
+    this.el('btn-clear-all-saves')?.addEventListener('click', () => {
+      this.openConfirmDialog({
+        title: '🗑️ 清除全部存檔',
+        body: '確定要清空所有自動與手動存檔嗎？舊版或損毀的存檔都會一併移除。',
+        confirmLabel: '全部清除',
+        danger: true,
+        onConfirm: () => {
+          clearAllSaves();
+          this.renderSaveModal();
+          this.refreshHomeContinueButton();
+        },
       });
     });
 
@@ -1101,12 +1221,12 @@ export class HudController {
       bodyHtml = `
         <div class="guide-box">
           <div class="guide-card">
-            <strong>🏗️ 施工建造與森林再生</strong><br/>
-            新建建築會先建立工地，待居民施工完成才啟用！伐木會把大樹砍成樹樁，經過樹苗階段一段時間後會自然再生。
+            <strong>🏹 狩獵、燻肉與製革製鞋鏈</strong><br/>
+            「獵人小屋」獵捕林間小鹿與野豬，同時帶回「生肉 + 生獸皮」！生肉可直接吃或送「燻肉坊」製成不過期的「燻醃肉」；生獸皮送「製革廠（需向水井取水）」→「鞋匠鋪」製成「皮靴」，讓全鎮移速 +15%！
           </div>
           <div class="guide-card">
-            <strong>🧵 三段紡織、釀酒與倉庫上限</strong><br/>
-            「牧羊場(羊毛)」→「織布坊(布料)」→「裁縫鋪(成衣)」供市集販售；「水井」產水供「釀酒廠」配小麥釀麥酒。倉庫有總容量與單項上限，滿倉時工坊會自動暫停生產，生鮮食品超過安全庫存則會逐日過期！
+            <strong>💧 水井按需取水與倉庫管理</strong><br/>
+            清水只儲存在水井現場，不佔倉庫容量；若倉庫某物資囤積過多，可點「📦 物資」隨時丟棄多餘存貨。
           </div>
           <div class="guide-card">
             <strong>👆 順手建造與鋪路</strong><br/>
@@ -1136,12 +1256,12 @@ export class HudController {
         ${updCard}
         <div class="guide-box">
           <div class="guide-card">
-            <strong>v1.6 真實產業、工地施工與倉庫容量</strong><br/>
+            <strong>v1.7 狩獵、皮革製鞋、倉庫丟棄與特大地圖</strong><br/>
             ${APP_RELEASE_HIGHLIGHTS.map((line) => `• ${line}`).join('<br/>')}
           </div>
           <div class="guide-card">
-            <strong>v1.5 人力調配、升級與道路微調</strong><br/>
-            • 各建築可增減工人（0 人停工）與 Lv.1–3 升級；新增「📦 物資」總覽視窗與道路四向微調工具。
+            <strong>v1.6 真實產業、工地施工與倉庫容量</strong><br/>
+            • 三段紡織（裁縫鋪）、釀酒需水、工地施工階段、森林樹樁再生與生鮮過期機制。
           </div>
         </div>
       `;

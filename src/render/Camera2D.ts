@@ -9,7 +9,7 @@ export class Camera2D {
   private velX = 0;
   private velY = 0;
 
-  readonly minZoom = 0.45;
+  readonly minZoom = 0.34;
   readonly maxZoom = 2.2;
 
   viewportW = 800;

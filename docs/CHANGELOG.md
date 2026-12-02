@@ -1,5 +1,11 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v1.7.0 (野生動物狩獵鏈、水井按需取水、倉庫丟棄、存檔刪除與難易度/特大地圖)
+- **Hunting & Leather/Footwear Chain**: 新增 `WildlifeAnimal`（微像素小鹿/野豬漫遊與再生）與 4 棟新建築：`hunter_lodge`（獵人小屋，雙產出 `raw_meat` + `hide`）、`smokehouse`（燻肉坊：`raw_meat + log → cured_meat` 不過期）、`tannery`（製革廠：`hide + water → leather`）、`cobbler`（鞋匠鋪：`leather → boots`，有庫存時全鎮移速 `+15%`）。居民進食優先消化快過期的 `raw_meat → fish → bread → cured_meat`。
+- **On-Demand Water**: `water` 標記 `nonWarehouse: true`，水井產水不再被搬進倉庫佔格，僅於 `brewery` / `tannery` 需要時由水井直接搬入少量原料槽；倉庫 Lv.1 基礎容量擴充至 `180`（升級 +100）。
+- **Warehouse Discard & Save Deletion**: 新增 `discardResource()` 與 `📦 物資` 欄位 `-1 / -5 / 清空` 按鈕；存檔面板全面開放刪除所有欄位（含自動存檔與異常舊檔）並新增 `clearAllSaves()`。
+- **Maps & Difficulty**: 地圖規格放大為 `32×32`、`48×48`（預設）、`64×64`、`80×80`（特大）；首頁新增 `easy` / `normal` / `hard` 難度選項調整初期金幣與基礎物資。
+
 ## v1.6.0 (真實產業鏈、工地施工、森林砍伐再生、倉庫容量上限與過期機制)
 - **Icons & Visuals**: `ResourceDef` 新增 `htmlIcon`（為木板、麵粉、羊毛、布料提供像素風內嵌 SVG）；`SpriteBank` 新增工地鷹架（`construction_1x1` / `construction_2x2`）、4 階段樹木（樹樁 `0` → 樹苗 → 幼樹 → 成樹）與裁縫鋪，並重繪鋸木廠、麵包坊、木炭窯、釀酒廠、織布坊、鍛造坊以強化建築辨識度。
 - **Industry**: 實作三段紡織鏈（牧羊場 `wool` → 織布坊 `fabric` → 新增 2×2 裁縫鋪 `clothes` → 市集販售）；水井改為被動產出 `water`，釀酒廠改為多原料合成（`2 wheat + 1 water → 2 ale`）。

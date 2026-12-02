@@ -10,6 +10,7 @@ import { BUILDINGS } from './simulation/ResourceDef';
 import {
   checkPlacement,
   demolishAt,
+  discardResource,
   isRoadBuildingType,
   placeBuilding,
   placeRoadBatch,
@@ -433,6 +434,9 @@ function bootstrap(): void {
     },
     onSetTargetWorkers: (buildingId, target) => {
       setBuildingTargetWorkers(state, bus, buildingId, target);
+    },
+    onDiscardResource: (res, amount) => {
+      discardResource(state, bus, res, amount);
     },
     getSelection: () => ({ buildingId: selectedBuildingId, townieId: selectedTownieId }),
     clearSelection: () => {

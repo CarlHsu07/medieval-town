@@ -18,6 +18,7 @@ import {
 import { getProductivityMultiplier } from './EconomySystem';
 import {
   findNearestForestTile,
+  findNearestWildlife,
   getBuildingAccessTiles,
   getTile,
   getTileRoadTier,
@@ -32,7 +33,9 @@ export function cancelTownieJob(state: GameState, townieId: string): void {
   releaseJobReservations(state, townie);
 
   if (townie.carrying) {
-    state.resources[townie.carrying.resource] += townie.carrying.amount;
+    if (!RESOURCES[townie.carrying.resource].nonWarehouse) {
+      state.resources[townie.carrying.resource] += townie.carrying.amount;
+    }
     townie.carrying = null;
   }
 
@@ -57,8 +60,9 @@ function advanceAlongPath(state: GameState, townie: TownieInstance, dt: number):
   const currentTile = getTile(state, Math.round(townie.x), Math.round(townie.y));
   const roadTier = getTileRoadTier(currentTile);
   const roadBonus = roadTier === 2 ? 1.9 : roadTier === 1 ? 1.5 : 1.0;
+  const bootsBonus = state.resources.boots > 0 ? 1.15 : 1.0;
   const moodMult = getProductivityMultiplier(state);
-  let remainingMove = BASE_WALK_SPEED * roadBonus * moodMult * dt;
+  let remainingMove = BASE_WALK_SPEED * roadBonus * bootsBonus * moodMult * dt;
 
   while (remainingMove > 0 && townie.path.length > 0) {
     const next = townie.path[0];
@@ -80,22 +84,33 @@ function advanceAlongPath(state: GameState, townie: TownieInstance, dt: number):
       townie.y += (dy / dist) * remainingMove;
       remainingMove = 0;
     }
-    townie.walkPhase += dt * 10 * roadBonus;
+    townie.walkPhase += dt * 10 * roadBonus * bootsBonus;
   }
 
   return townie.path.length === 0;
 }
 
 function assignNextTask(state: GameState, townie: TownieInstance): void {
-  // 1. Hunger check: seek Bread or Fish from nearest Warehouse or Market
+  // 1. Hunger check: eat most perishable food first (raw_meat -> fish -> bread -> cured_meat)
   if (townie.hunger >= 80) {
     const hub = getNearestFoodHub(state, townie.x, townie.y);
-    const hasFood = state.resources.bread > 0 || state.resources.fish > 0;
+    const hasFood =
+      state.resources.raw_meat > 0 ||
+      state.resources.fish > 0 ||
+      state.resources.bread > 0 ||
+      state.resources.cured_meat > 0;
     if (hub && hasFood) {
       const access = getBuildingAccessTiles(state, hub);
       const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
       if (path !== null) {
-        const foodRes = state.resources.bread > 0 ? 'bread' : 'fish';
+        const foodRes =
+          state.resources.raw_meat > 0
+            ? 'raw_meat'
+            : state.resources.fish > 0
+              ? 'fish'
+              : state.resources.bread > 0
+                ? 'bread'
+                : 'cured_meat';
         townie.job = { kind: 'eat', targetBuildingId: hub.id, resource: foodRes, amount: 1 };
         townie.path = path;
         townie.state = 'WALK_TO_EAT';
@@ -107,7 +122,7 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
     }
   }
 
-  // 1.5. Building construction priority: unassigned townies always build; assigned townies help if nobody else is building that site
+  // 1.5. Building construction priority
   const site = findBuildingToConstruct(state, townie.x, townie.y);
   if (site) {
     const alreadyHasBuilder = state.townies.some(
@@ -167,6 +182,46 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
           }
         } else {
           wb.statusText = '原木輸出槽已滿';
+        }
+      } else if (def.isHunter && def.recipe?.output) {
+        const mainOut = def.recipe.output;
+        const extraOut = def.recipe.extraOutput;
+        const mainCount = getBufferAmount(wb.outputBuffer, mainOut.resource);
+        const extraCount = extraOut ? getBufferAmount(wb.outputBuffer, extraOut.resource) : 0;
+        const canStoreAll =
+          canStoreResource(state, mainOut.resource) &&
+          (!extraOut || canStoreResource(state, extraOut.resource));
+
+        if (!canStoreAll) {
+          wb.statusText = '倉庫已滿，暫停生產';
+        } else if (mainCount >= levelOutMax || (extraOut && extraCount >= levelOutMax)) {
+          wb.statusText = '獵獲輸出槽已滿';
+        } else {
+          const animal = findNearestWildlife(state, wb.x, wb.y, 20);
+          const huntPt = animal
+            ? { x: Math.round(animal.x), y: Math.round(animal.y) }
+            : findNearestForestTile(state, wb.x, wb.y, 14);
+          if (huntPt) {
+            const path = findPathToAny(state, { x: townie.x, y: townie.y }, [huntPt]);
+            if (path !== null) {
+              townie.job = {
+                kind: 'hunt',
+                targetBuildingId: wb.id,
+                targetTile: huntPt,
+                targetAnimalId: animal?.id,
+                resource: mainOut.resource,
+                amount: mainOut.amount,
+                extraResource: extraOut?.resource,
+                extraAmount: extraOut?.amount,
+              };
+              townie.path = path;
+              townie.state = 'WALK_TO_HUNT';
+              wb.statusText = animal ? '追蹤林間獵物中' : '巡邏林地狩獵中';
+              return;
+            }
+          } else {
+            wb.statusText = '附近無森林可狩獵';
+          }
         }
       } else if (def.recipe) {
         const out = def.recipe.output;
@@ -282,13 +337,23 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
       case 'EATING': {
         townie.actionTimer -= dt;
         if (townie.actionTimer <= 0) {
-          if (state.resources.bread > 0) {
-            state.resources.bread -= 1;
+          if (state.resources.raw_meat > 0) {
+            state.resources.raw_meat -= 1;
             townie.hunger = 0;
             state.economy.fedCountThisDay += 1;
             bus.emit('hud:update');
           } else if (state.resources.fish > 0) {
             state.resources.fish -= 1;
+            townie.hunger = 0;
+            state.economy.fedCountThisDay += 1;
+            bus.emit('hud:update');
+          } else if (state.resources.bread > 0) {
+            state.resources.bread -= 1;
+            townie.hunger = 0;
+            state.economy.fedCountThisDay += 1;
+            bus.emit('hud:update');
+          } else if (state.resources.cured_meat > 0) {
+            state.resources.cured_meat -= 1;
             townie.hunger = 0;
             state.economy.fedCountThisDay += 1;
             bus.emit('hud:update');
@@ -387,6 +452,60 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
             townie.state = 'WALK_TO_DELIVER';
           } else {
             addBufferAmount(wb.outputBuffer, 'log', amt);
+            townie.carrying = null;
+            townie.job = null;
+            townie.state = 'IDLE';
+          }
+        }
+        break;
+      }
+
+      case 'WALK_TO_HUNT': {
+        if (advanceAlongPath(state, townie, dt)) {
+          const wb = getBuildingById(state, townie.job?.targetBuildingId);
+          if (!wb) {
+            cancelTownieJob(state, townie.id);
+            break;
+          }
+          const def = BUILDINGS[wb.type];
+          townie.state = 'HUNTING';
+          townie.actionTimer = (def.recipe?.durationSec ?? 9) / (moodMult * toolsMult);
+          wb.isWorking = true;
+          wb.statusText = '林間狩獵中 🏹';
+        }
+        break;
+      }
+
+      case 'HUNTING': {
+        const wb = getBuildingById(state, townie.job?.targetBuildingId);
+        if (!wb) {
+          cancelTownieJob(state, townie.id);
+          break;
+        }
+        const totalDur = (BUILDINGS[wb.type].recipe?.durationSec ?? 9) / (moodMult * toolsMult);
+        townie.actionTimer -= dt;
+        wb.productionProgress = Math.max(0, Math.min(1, 1 - townie.actionTimer / totalDur));
+
+        if (townie.actionTimer <= 0) {
+          wb.isWorking = false;
+          wb.productionProgress = 0;
+          if (townie.job?.targetAnimalId && state.wildlife) {
+            const idx = state.wildlife.findIndex((w) => w.id === townie.job!.targetAnimalId);
+            if (idx !== -1) state.wildlife.splice(idx, 1);
+          }
+          const amt = townie.job?.amount ?? 2;
+          const mainRes = townie.job?.resource ?? 'raw_meat';
+          townie.carrying = { resource: mainRes, amount: amt };
+          const access = getBuildingAccessTiles(state, wb);
+          const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
+          if (path !== null) {
+            townie.path = path;
+            townie.state = 'WALK_TO_DELIVER';
+          } else {
+            addBufferAmount(wb.outputBuffer, mainRes, amt);
+            if (townie.job?.extraResource && townie.job?.extraAmount) {
+              addBufferAmount(wb.outputBuffer, townie.job.extraResource, townie.job.extraAmount);
+            }
             townie.carrying = null;
             townie.job = null;
             townie.state = 'IDLE';
@@ -582,7 +701,9 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
 
         const dst = getBuildingById(state, job?.targetBuildingId);
         if (!dst) {
-          state.resources[carrying.resource] += carrying.amount;
+          if (!RESOURCES[carrying.resource].nonWarehouse) {
+            state.resources[carrying.resource] += carrying.amount;
+          }
         } else if (job?.kind === 'chop') {
           addBufferAmount(dst.outputBuffer, carrying.resource, carrying.amount);
           bus.emit('floating:spawn', {
@@ -591,9 +712,22 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
             text: `+${carrying.amount} 🪵`,
             color: '#fde68a',
           });
+        } else if (job?.kind === 'hunt') {
+          addBufferAmount(dst.outputBuffer, carrying.resource, carrying.amount);
+          if (job.extraResource && job.extraAmount) {
+            addBufferAmount(dst.outputBuffer, job.extraResource, job.extraAmount);
+          }
+          bus.emit('floating:spawn', {
+            gx: dst.x + 0.5,
+            gy: dst.y + 0.5,
+            text: `+${carrying.amount} 🥩 +${job.extraAmount ?? 1} 獸皮`,
+            color: '#fca5a5',
+          });
         } else if (dst.type === 'warehouse') {
           addBufferAmount(dst.reservedIn, carrying.resource, -carrying.amount);
-          state.resources[carrying.resource] += carrying.amount;
+          if (!RESOURCES[carrying.resource].nonWarehouse) {
+            state.resources[carrying.resource] += carrying.amount;
+          }
           bus.emit('hud:update');
         } else {
           addBufferAmount(dst.reservedIn, carrying.resource, -carrying.amount);
@@ -632,6 +766,10 @@ export function getTownieStateLabel(townie: TownieInstance): string {
       return '前往森林伐木';
     case 'CHOPPING':
       return '砍伐原木中';
+    case 'WALK_TO_HUNT':
+      return '前往森林狩獵';
+    case 'HUNTING':
+      return '獵捕野味中';
     case 'WALK_TO_EAT':
       return '前往取糧';
     case 'EATING':

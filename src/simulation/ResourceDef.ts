@@ -9,6 +9,7 @@ export interface ResourceMeta {
   desc: string;
   perishable?: boolean;
   spoilRate?: number; // Daily spoilage fraction on surplus above safe buffer
+  nonWarehouse?: boolean; // Water stays at wells & workshops (not dumped into warehouse)
 }
 
 // Crisp 15x15 inline pixel-art SVG icons for items whose emojis look misleading
@@ -16,6 +17,10 @@ const SVG_PLANK = `<svg class="res-svg" viewBox="0 0 16 16" aria-hidden="true"><
 const SVG_FLOUR = `<svg class="res-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3h6l-1 2h2c1.5 1.5 2 4 1.5 7.5-.2 1.2-1 2-2.5 2H5c-1.5 0-2.3-.8-2.5-2C2 9 2.5 6.5 4 5h2L5 3z" fill="#f8fafc" stroke="#64748b" stroke-width="1.2"/><rect x="5" y="4.5" width="6" height="1.5" fill="#d97706"/><circle cx="8" cy="10" r="1.5" fill="#cbd5e1"/></svg>`;
 const SVG_WOOL = `<svg class="res-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="5.5" cy="8" r="3.5" fill="#f8fafc" stroke="#64748b" stroke-width="1"/><circle cx="10.5" cy="8.5" r="3.5" fill="#f1f5f9" stroke="#64748b" stroke-width="1"/><circle cx="8" cy="6" r="3.5" fill="#ffffff" stroke="#64748b" stroke-width="1"/><circle cx="8" cy="10" r="3" fill="#e2e8f0"/></svg>`;
 const SVG_FABRIC = `<svg class="res-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="4" width="12" height="8" rx="2" fill="#60a5fa" stroke="#1e3a8a" stroke-width="1.2"/><rect x="2" y="4" width="12" height="3" rx="1" fill="#93c5fd"/><ellipse cx="13" cy="8" rx="1.8" ry="3.6" fill="#dbeafe" stroke="#1e3a8a" stroke-width="1"/></svg>`;
+const SVG_RAW_MEAT = `<svg class="res-svg" viewBox="0 0 16 16" aria-hidden="true"><ellipse cx="7.5" cy="8.5" rx="5.5" ry="4" fill="#dc2626" stroke="#7f1d1d" stroke-width="1.2"/><ellipse cx="7" cy="8" rx="3.2" ry="2.2" fill="#fca5a5"/><circle cx="13" cy="8.5" r="2" fill="#fef3c7" stroke="#7f1d1d" stroke-width="1"/></svg>`;
+const SVG_CURED_MEAT = `<svg class="res-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5c3-2 7-2 10 0l-1 7c-3 2-6 2-8 0L3 5z" fill="#7c2d12" stroke="#451a03" stroke-width="1.2"/><path d="M5 7h6v2H5z" fill="#b45309"/><circle cx="8" cy="4.2" r="1.2" fill="#fde68a"/></svg>`;
+const SVG_HIDE = `<svg class="res-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l3 1h4l3-1v4l-1 3 1 3-3-1H6l-3 1 1-3-1-3V3z" fill="#c28e5c" stroke="#5c381c" stroke-width="1.2"/><path d="M6 6h4v4H6z" fill="#a16c3e"/></svg>`;
+const SVG_LEATHER = `<svg class="res-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="9" rx="1.5" fill="#92400e" stroke="#451a03" stroke-width="1.2"/><rect x="4" y="5" width="8" height="2" fill="#b45309"/></svg>`;
 
 export const RESOURCES: Record<ResourceType, ResourceMeta> = {
   water: {
@@ -24,7 +29,8 @@ export const RESOURCES: Record<ResourceType, ResourceMeta> = {
     color: '#38bdf8',
     icon: '💧',
     htmlIcon: '💧',
-    desc: '由水井汲取，釀酒廠釀造麥酒的必備原料',
+    desc: '於水井現場儲蓄，需用時直接搬至釀酒廠或製革廠（不佔倉庫）',
+    nonWarehouse: true,
   },
   log: {
     type: 'log',
@@ -32,7 +38,7 @@ export const RESOURCES: Record<ResourceType, ResourceMeta> = {
     color: '#8b5a2b',
     icon: '🪵',
     htmlIcon: '🪵',
-    desc: '伐木取得，可鋸成木板或燒製木炭',
+    desc: '伐木取得，可鋸成木板、燒炭或用於燻肉',
   },
   plank: {
     type: 'plank',
@@ -112,6 +118,24 @@ export const RESOURCES: Record<ResourceType, ResourceMeta> = {
     perishable: true,
     spoilRate: 0.12,
   },
+  raw_meat: {
+    type: 'raw_meat',
+    name: '生肉',
+    color: '#ef4444',
+    icon: '🥩',
+    htmlIcon: SVG_RAW_MEAT,
+    desc: '獵人捕獲的新鮮野味，可直接食用或進燻肉坊醃製（⏳ 極易腐壞）',
+    perishable: true,
+    spoilRate: 0.16,
+  },
+  cured_meat: {
+    type: 'cured_meat',
+    name: '燻醃肉',
+    color: '#b45309',
+    icon: '🍖',
+    htmlIcon: SVG_CURED_MEAT,
+    desc: '燻肉坊以原木醃燻的耐久口糧，不會過期腐壞！',
+  },
   ale: {
     type: 'ale',
     name: '麥酒',
@@ -144,6 +168,30 @@ export const RESOURCES: Record<ResourceType, ResourceMeta> = {
     htmlIcon: '👕',
     desc: '裁縫鋪精製成衣，市集每日自動販售賺取高價金幣',
   },
+  hide: {
+    type: 'hide',
+    name: '生獸皮',
+    color: '#c28e5c',
+    icon: '📜',
+    htmlIcon: SVG_HIDE,
+    desc: '獵人剝取的獸皮，送往製革廠搭配清水鞣製成皮革',
+  },
+  leather: {
+    type: 'leather',
+    name: '皮革',
+    color: '#92400e',
+    icon: '🟫',
+    htmlIcon: SVG_LEATHER,
+    desc: '製革廠產出的熟皮革，送往鞋匠鋪製作皮靴',
+  },
+  boots: {
+    type: 'boots',
+    name: '皮靴',
+    color: '#78350f',
+    icon: '🥾',
+    htmlIcon: '🥾',
+    desc: '鞋匠鋪出品！有庫存時全鎮居民移動／搬運速度 +15%',
+  },
 };
 
 export const RESOURCE_LIST: ResourceType[] = [
@@ -158,10 +206,15 @@ export const RESOURCE_LIST: ResourceType[] = [
   'flour',
   'bread',
   'fish',
+  'raw_meat',
+  'cured_meat',
   'ale',
   'wool',
   'fabric',
   'clothes',
+  'hide',
+  'leather',
+  'boots',
 ];
 
 export const BUILD_CATEGORIES: { id: BuildingCategory; label: string; icon: string }[] = [
@@ -312,6 +365,27 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
       durationSec: 8,
     },
     icon: '🪓',
+  },
+  hunter_lodge: {
+    type: 'hunter_lodge',
+    category: 'gather',
+    name: '獵人小屋',
+    shortDesc: '獵捕林間野生動物，一次帶回 2 生肉 + 1 生獸皮（不砍樹）',
+    width: 1,
+    height: 1,
+    cost: { log: 3, gold: 12 },
+    buildTimeSec: 3,
+    workersNeeded: 1,
+    housingCapacity: 0,
+    inputMax: 0,
+    outputMax: 6,
+    isHunter: true,
+    recipe: {
+      output: { resource: 'raw_meat', amount: 2 },
+      extraOutput: { resource: 'hide', amount: 1 },
+      durationSec: 9,
+    },
+    icon: '🏹',
   },
   farm: {
     type: 'farm',
@@ -492,18 +566,41 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     },
     icon: '🥖',
   },
+  smokehouse: {
+    type: 'smokehouse',
+    category: 'craft',
+    name: '燻肉坊',
+    shortDesc: '2 生肉 + 1 原木 → 7秒燻製 3 燻醃肉（長久保存不過期！）',
+    width: 2,
+    height: 2,
+    cost: { plank: 5, stone: 2, gold: 22 },
+    buildTimeSec: 5,
+    workersNeeded: 1,
+    housingCapacity: 0,
+    inputMax: 6,
+    outputMax: 8,
+    recipe: {
+      inputs: [
+        { resource: 'raw_meat', amount: 2 },
+        { resource: 'log', amount: 1 },
+      ],
+      output: { resource: 'cured_meat', amount: 3 },
+      durationSec: 7,
+    },
+    icon: '🍖',
+  },
   brewery: {
     type: 'brewery',
     category: 'craft',
     name: '釀酒廠',
-    shortDesc: '2 小麥 + 1 清水 → 8秒釀造 2 麥酒（供應酒館）',
+    shortDesc: '2 小麥 + 1 清水(向水井現場汲取) → 8秒釀造 2 麥酒',
     width: 2,
     height: 2,
     cost: { plank: 6, stone: 4, gold: 28 },
     buildTimeSec: 6,
     workersNeeded: 1,
     housingCapacity: 0,
-    inputMax: 6,
+    inputMax: 4,
     outputMax: 6,
     recipe: {
       inputs: [
@@ -555,6 +652,49 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     },
     icon: '✂️',
   },
+  tannery: {
+    type: 'tannery',
+    category: 'craft',
+    name: '製革廠',
+    shortDesc: '2 生獸皮 + 1 清水(從水井取水) → 8秒鞣製 2 皮革',
+    width: 2,
+    height: 2,
+    cost: { plank: 6, stone: 3, gold: 26 },
+    buildTimeSec: 5,
+    workersNeeded: 1,
+    housingCapacity: 0,
+    inputMax: 4,
+    outputMax: 6,
+    recipe: {
+      inputs: [
+        { resource: 'hide', amount: 2 },
+        { resource: 'water', amount: 1 },
+      ],
+      output: { resource: 'leather', amount: 2 },
+      durationSec: 8,
+    },
+    icon: '🧤',
+  },
+  cobbler: {
+    type: 'cobbler',
+    category: 'craft',
+    name: '鞋匠鋪',
+    shortDesc: '2 皮革 → 8秒製作 2 皮靴（庫存足時全鎮移速 +15%）',
+    width: 2,
+    height: 2,
+    cost: { plank: 6, tools: 1, gold: 30 },
+    buildTimeSec: 5,
+    workersNeeded: 1,
+    housingCapacity: 0,
+    inputMax: 6,
+    outputMax: 6,
+    recipe: {
+      input: { resource: 'leather', amount: 2 },
+      output: { resource: 'boots', amount: 2 },
+      durationSec: 8,
+    },
+    icon: '🥾',
+  },
   blacksmith: {
     type: 'blacksmith',
     category: 'craft',
@@ -582,14 +722,14 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     type: 'warehouse',
     category: 'hub',
     name: '倉庫',
-    shortDesc: '提供 140 格總儲量（升級再擴容），滿倉將暫停對應生產',
+    shortDesc: '提供 180 格總儲量（升級再擴容），滿倉將暫停對應生產',
     width: 2,
     height: 2,
     cost: { plank: 20, gold: 50 },
     buildTimeSec: 7,
     workersNeeded: 0,
     housingCapacity: 0,
-    storageCapacity: 140,
+    storageCapacity: 180,
     inputMax: 100,
     outputMax: 100,
     icon: '🏛️',
@@ -638,6 +778,7 @@ export const BUILD_MENU_ORDER: BuildingType[] = [
   'tavern',
   'church',
   'woodcutter',
+  'hunter_lodge',
   'farm',
   'sheep_farm',
   'quarry',
@@ -647,9 +788,12 @@ export const BUILD_MENU_ORDER: BuildingType[] = [
   'charcoal_kiln',
   'windmill',
   'bakery',
+  'smokehouse',
   'brewery',
   'weaver',
   'tailor',
+  'tannery',
+  'cobbler',
   'blacksmith',
   'warehouse',
   'market',

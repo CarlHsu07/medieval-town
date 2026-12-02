@@ -1,4 +1,11 @@
-import { BuildingInstance, GameState, GridPoint, MAP_SIZE, TileData } from '../core/types';
+import {
+  BuildingInstance,
+  GameState,
+  GridPoint,
+  MAP_SIZE,
+  TileData,
+  WildlifeAnimal,
+} from '../core/types';
 
 export function tileIndex(x: number, y: number, size = MAP_SIZE): number {
   return y * size + x;
@@ -31,11 +38,7 @@ function mulberry32(seed: number): () => number {
 }
 
 /**
- * Generates a scenic 32x32 medieval valley with:
- * - A gentle river along the northwest edge & pond on the southeast (for Fisherman huts)
- * - Two natural rocky stone veins on the northeast & southwest slopes (for Quarries)
- * - Organic forest clusters around the perimeter (for Woodcutters)
- * - A flat meadow clearing in the center for the starter village
+ * Generates an isometric medieval landscape scaled proportionally across 32..80 map sizes.
  */
 export function generateValleyTiles(
   size = MAP_SIZE,
@@ -45,6 +48,7 @@ export function generateValleyTiles(
   const rand = mulberry32(seed);
   const tiles: TileData[] = [];
   const center = size / 2;
+  const centerClear = Math.max(5.5, size * 0.16);
 
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -55,51 +59,53 @@ export function generateValleyTiles(
       let terrain: TileData['terrain'] = 'grass';
 
       if (preset === 'plains') {
-        // Lush open meadow with a gentle corner creek, light forest rim, and 2 modest rock veins
-        const creek = x + y < 4.2 + Math.sin(y * 0.4) * 1.1;
-        const s1 = Math.hypot(x - size * 0.78, y - size * 0.22) < 1.8;
-        const s2 = Math.hypot(x - size * 0.22, y - size * 0.78) < 1.8;
+        const creek = x + y < Math.max(4.5, size * 0.13) + Math.sin(y * 0.35) * 1.2;
+        const s1 = Math.hypot(x - size * 0.78, y - size * 0.22) < Math.max(2.0, size * 0.06);
+        const s2 = Math.hypot(x - size * 0.22, y - size * 0.78) < Math.max(2.0, size * 0.06);
         if (creek) terrain = 'water';
         else if (s1 || s2) terrain = 'stone';
-        else if (distCenter > size * 0.34 && rand() < 0.32) terrain = 'forest';
+        else if (distCenter > size * 0.32 && rand() < 0.32) terrain = 'forest';
       } else if (preset === 'archipelago') {
-        // Island channels & coastal coves (great for Fisherman huts & bridges of land)
-        const channel1 = Math.abs(x - size * 0.25 + Math.sin(y * 0.28) * 1.8) < 1.6;
-        const channel2 = Math.abs(y - size * 0.78 + Math.cos(x * 0.28) * 1.8) < 1.6;
-        const edgeWater = x < 1.6 || y < 1.6 || x > size - 2.6 || y > size - 2.6;
-        const s1 = Math.hypot(x - size * 0.72, y - size * 0.25) < 1.8;
-        if ((channel1 || channel2 || edgeWater) && distCenter > 4.6) terrain = 'water';
+        const cw = Math.max(1.6, size * 0.05);
+        const channel1 = Math.abs(x - size * 0.25 + Math.sin(y * 0.25) * 2.0) < cw;
+        const channel2 = Math.abs(y - size * 0.78 + Math.cos(x * 0.25) * 2.0) < cw;
+        const edgeMargin = Math.max(1.6, size * 0.055);
+        const edgeWater =
+          x < edgeMargin || y < edgeMargin || x > size - edgeMargin - 1 || y > size - edgeMargin - 1;
+        const s1 = Math.hypot(x - size * 0.72, y - size * 0.25) < Math.max(1.9, size * 0.06);
+        if ((channel1 || channel2 || edgeWater) && distCenter > centerClear) terrain = 'water';
         else if (s1) terrain = 'stone';
-        else if (distCenter > 5.0 && rand() < 0.28) terrain = 'forest';
+        else if (distCenter > centerClear && rand() < 0.28) terrain = 'forest';
       } else if (preset === 'highlands') {
-        // Rich stone outcrops & dense timber forests, mountain stream on edge
-        const stream = x < 2.2 + Math.sin(y * 0.3) * 1.0;
-        const s1 = Math.hypot(x - size * 0.75, y - size * 0.22) < 2.6;
-        const s2 = Math.hypot(x - size * 0.24, y - size * 0.74) < 2.6;
-        const s3 = Math.hypot(x - size * 0.76, y - size * 0.76) < 2.1;
+        const stream = x < Math.max(2.2, size * 0.075) + Math.sin(y * 0.28) * 1.2;
+        const sr = Math.max(2.4, size * 0.075);
+        const s1 = Math.hypot(x - size * 0.75, y - size * 0.22) < sr;
+        const s2 = Math.hypot(x - size * 0.24, y - size * 0.74) < sr;
+        const s3 = Math.hypot(x - size * 0.76, y - size * 0.76) < sr * 0.85;
         if (stream) terrain = 'water';
         else if (s1 || s2 || s3) terrain = 'stone';
-        else if (distCenter > 5.0 && rand() < 0.45) terrain = 'forest';
+        else if (distCenter > centerClear && rand() < 0.45) terrain = 'forest';
       } else {
         // Classic 'valley'
-        const riverCenter = 2.6 + Math.sin(y * 0.25) * 1.3;
+        const riverCenter = Math.max(2.5, size * 0.085) + Math.sin(y * 0.24) * 1.4;
         const isRiver = x < riverCenter || (x === Math.floor(riverCenter) && rand() < 0.35);
-        const pondDist = Math.hypot(x - (size - 4.5), y - (size - 5));
-        const isPond = pondDist < 2.6 + Math.sin(x * 0.7 + y * 0.5) * 0.45;
-        const stoneNE = Math.hypot(x - size * 0.76, y - size * 0.2) < 2.2 + (rand() - 0.5) * 0.7;
-        const stoneSW = Math.hypot(x - size * 0.26, y - size * 0.76) < 2.2 + (rand() - 0.5) * 0.7;
+        const pondDist = Math.hypot(x - size * 0.84, y - size * 0.82);
+        const isPond = pondDist < Math.max(2.6, size * 0.082) + Math.sin(x * 0.7 + y * 0.5) * 0.5;
+        const sr = Math.max(2.2, size * 0.068);
+        const stoneNE = Math.hypot(x - size * 0.76, y - size * 0.2) < sr + (rand() - 0.5) * 0.7;
+        const stoneSW = Math.hypot(x - size * 0.26, y - size * 0.76) < sr + (rand() - 0.5) * 0.7;
 
         if (isRiver || isPond) {
           terrain = 'water';
         } else if (stoneNE || stoneSW) {
           terrain = 'stone';
-        } else if (distCenter > 5.4) {
+        } else if (distCenter > centerClear) {
           const clusterWave =
-            Math.sin(x * 0.45 + 0.5) * Math.cos(y * 0.45 - 0.3) +
-            Math.sin((x + y) * 0.3) * 0.4;
-          if (clusterWave > 0.22 && rand() < 0.72) {
+            Math.sin(x * 0.42 + 0.5) * Math.cos(y * 0.42 - 0.3) +
+            Math.sin((x + y) * 0.28) * 0.4;
+          if (clusterWave > 0.2 && rand() < 0.72) {
             terrain = 'forest';
-          } else if (distCenter > 8.5 && rand() < 0.28) {
+          } else if (distCenter > size * 0.28 && rand() < 0.28) {
             terrain = 'forest';
           }
         }
@@ -213,6 +219,136 @@ export function findNearestForestTile(
         bestDist = d;
         best = { x, y };
       }
+    }
+  }
+  return best;
+}
+
+function getWildlifeTargetCap(mapSize: number): number {
+  return Math.max(6, Math.floor(mapSize * 0.25));
+}
+
+function spawnOneWildlife(state: GameState, idNum: number): WildlifeAnimal | null {
+  const candidates = state.tiles.filter(
+    (t) =>
+      t.terrain === 'forest' &&
+      t.buildingId === null &&
+      Math.hypot(t.x - state.mapSize * 0.5, t.y - state.mapSize * 0.5) > 5.5
+  );
+  if (candidates.length === 0) return null;
+  const pick = candidates[Math.floor(Math.random() * candidates.length)];
+  const species: 'deer' | 'boar' = idNum % 2 === 0 ? 'deer' : 'boar';
+  return {
+    id: `wild_${idNum}`,
+    species,
+    x: pick.x,
+    y: pick.y,
+    prevX: pick.x,
+    prevY: pick.y,
+    targetX: pick.x,
+    targetY: pick.y,
+    waitTimer: 1 + (idNum % 4),
+    facing: idNum % 2 === 0 ? 1 : -1,
+  };
+}
+
+export function spawnInitialWildlife(state: GameState): WildlifeAnimal[] {
+  const list: WildlifeAnimal[] = [];
+  const target = getWildlifeTargetCap(state.mapSize);
+  const candidates = state.tiles.filter(
+    (t) =>
+      t.terrain === 'forest' &&
+      t.buildingId === null &&
+      Math.hypot(t.x - state.mapSize * 0.5, t.y - state.mapSize * 0.5) > 5.5
+  );
+  if (candidates.length === 0) return list;
+
+  const stride = Math.max(1, Math.floor(candidates.length / target));
+  for (let i = 0; i < target; i++) {
+    const t = candidates[(i * stride) % candidates.length];
+    const id = state.nextEntityId++;
+    list.push({
+      id: `wild_${id}`,
+      species: i % 2 === 0 ? 'deer' : 'boar',
+      x: t.x,
+      y: t.y,
+      prevX: t.x,
+      prevY: t.y,
+      targetX: t.x,
+      targetY: t.y,
+      waitTimer: 1 + (i % 5),
+      facing: i % 2 === 0 ? 1 : -1,
+    });
+  }
+  return list;
+}
+
+export function tickWildlife(state: GameState, dt: number): void {
+  if (!state.wildlife) state.wildlife = [];
+  const cap = getWildlifeTargetCap(state.mapSize);
+  if (state.wildlife.length < cap && state.tick % 90 === 0) {
+    const spawned = spawnOneWildlife(state, state.nextEntityId++);
+    if (spawned) state.wildlife.push(spawned);
+  }
+
+  for (const w of state.wildlife) {
+    w.prevX = w.x;
+    w.prevY = w.y;
+    const dx = w.targetX - w.x;
+    const dy = w.targetY - w.y;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist > 0.04) {
+      const speed = (w.species === 'deer' ? 1.15 : 0.85) * dt;
+      if (Math.abs(dx) > 0.01) w.facing = dx - dy >= 0 ? 1 : -1;
+      if (speed >= dist) {
+        w.x = w.targetX;
+        w.y = w.targetY;
+        w.waitTimer = 2 + Math.random() * 4;
+      } else {
+        w.x += (dx / dist) * speed;
+        w.y += (dy / dist) * speed;
+      }
+    } else {
+      w.waitTimer -= dt;
+      if (w.waitTimer <= 0) {
+        const dirs = [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+          [1, 1],
+          [-1, -1],
+        ];
+        const [ox, oy] = dirs[Math.floor(Math.random() * dirs.length)];
+        const nx = Math.round(w.x) + ox;
+        const ny = Math.round(w.y) + oy;
+        const nt = getTile(state, nx, ny);
+        if (nt && nt.buildingId === null && (nt.terrain === 'forest' || nt.terrain === 'grass')) {
+          w.targetX = nx;
+          w.targetY = ny;
+        } else {
+          w.waitTimer = 2;
+        }
+      }
+    }
+  }
+}
+
+export function findNearestWildlife(
+  state: GameState,
+  originX: number,
+  originY: number,
+  maxRadius = 18
+): WildlifeAnimal | null {
+  if (!state.wildlife) return null;
+  let best: WildlifeAnimal | null = null;
+  let bestDist = Infinity;
+  for (const w of state.wildlife) {
+    const d = Math.hypot(w.x - originX, w.y - originY);
+    if (d <= maxRadius && d < bestDist) {
+      bestDist = d;
+      best = w;
     }
   }
   return best;

@@ -14,6 +14,7 @@ import {
   isAdjacentToWater,
   isInBounds,
   isNearStoneVein,
+  tickWildlife,
 } from '../world/WorldMap';
 
 const ALL_RESOURCE_KEYS = Object.keys(RESOURCES) as ResourceType[];
@@ -22,30 +23,51 @@ export function getWarehouseCapacity(state: GameState): number {
   let cap = 0;
   for (const b of state.buildings) {
     if (b.type === 'warehouse' && b.isConstructed !== false) {
-      const base = BUILDINGS.warehouse.storageCapacity ?? 140;
-      cap += base + Math.max(0, (b.level ?? 1) - 1) * 80;
+      const base = BUILDINGS.warehouse.storageCapacity ?? 180;
+      cap += base + Math.max(0, (b.level ?? 1) - 1) * 100;
     }
   }
-  return Math.max(140, cap);
+  return Math.max(180, cap);
 }
 
 export function getTotalStoredResources(state: GameState): number {
   let total = 0;
   for (const r of ALL_RESOURCE_KEYS) {
+    if (RESOURCES[r].nonWarehouse) continue;
     total += state.resources[r] ?? 0;
   }
   return total;
 }
 
 export function getPerResourceCap(state: GameState): number {
-  return Math.max(40, Math.floor(getWarehouseCapacity(state) * 0.35));
+  return Math.max(45, Math.floor(getWarehouseCapacity(state) * 0.35));
 }
 
 export function canStoreResource(state: GameState, res: ResourceType): boolean {
+  if (RESOURCES[res].nonWarehouse) return true;
   return (
     getTotalStoredResources(state) < getWarehouseCapacity(state) &&
     (state.resources[res] ?? 0) < getPerResourceCap(state)
   );
+}
+
+export function discardResource(
+  state: GameState,
+  bus: EventBus,
+  res: ResourceType,
+  amount: number
+): number {
+  const cur = state.resources[res] ?? 0;
+  const drop = Math.min(cur, Math.max(0, Math.floor(amount)));
+  if (drop <= 0) return 0;
+  state.resources[res] = cur - drop;
+  bus.emit('log:message', {
+    message: `🗑️ 已從倉庫丟棄 ${drop} 份「${RESOURCES[res].name}」以釋出空間`,
+    category: 'info',
+  });
+  bus.emit('sound:play', 'click');
+  bus.emit('hud:update');
+  return drop;
 }
 
 export function canAfford(state: GameState, cost: ResourceCost): boolean {
@@ -432,6 +454,8 @@ export function tickEnvironmentRegrowth(state: GameState, dt: number): void {
       tile.treeHealth = Math.min(100, tile.treeHealth + dt * 1.8);
     }
   }
+  tickWildlife(state, dt);
+
   for (const b of state.buildings) {
     if (b.unreachableCooldown > 0) {
       b.unreachableCooldown = Math.max(0, b.unreachableCooldown - dt);
@@ -442,13 +466,15 @@ export function tickEnvironmentRegrowth(state: GameState, dt: number): void {
       const out = def.recipe.output;
       const levelOutMax = def.outputMax + Math.max(0, (b.level ?? 1) - 1) * 3;
       const curOut = b.outputBuffer[out.resource] ?? 0;
-      if (!canStoreResource(state, out.resource)) {
+      if (!RESOURCES[out.resource].nonWarehouse && !canStoreResource(state, out.resource)) {
         b.isWorking = false;
         b.statusText = '倉庫已滿，暫停生產';
       } else if (curOut + out.amount <= levelOutMax) {
         const levelMult = 1 + Math.max(0, (b.level ?? 1) - 1) * 0.25;
         b.isWorking = true;
-        b.statusText = `穩定產出 (${RESOURCES[out.resource].name})`;
+        b.statusText = RESOURCES[out.resource].nonWarehouse
+          ? `現場蓄水中 (${curOut}/${levelOutMax} 桶)`
+          : `穩定產出 (${RESOURCES[out.resource].name})`;
         b.productionProgress += dt / (def.recipe.durationSec / levelMult);
         if (b.productionProgress >= 1) {
           b.productionProgress -= 1;
@@ -456,7 +482,9 @@ export function tickEnvironmentRegrowth(state: GameState, dt: number): void {
         }
       } else {
         b.isWorking = false;
-        b.statusText = '水桶已滿，等待搬運';
+        b.statusText = RESOURCES[out.resource].nonWarehouse
+          ? `水井滿溢 (${curOut}/${levelOutMax}，按需取用)`
+          : '產物已滿，等待搬運';
       }
     }
   }

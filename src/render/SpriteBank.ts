@@ -1397,6 +1397,176 @@ function bakeConstructionSite(w: number, h: number): BakedSprite {
   return { canvas, anchorX: ax, anchorY: ay };
 }
 
+function bakeHunterLodge(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(76, 80);
+  const ax = 38;
+  const ay = 40;
+  drawGroundPad(ctx, ax, ay, 1, 1, 'rgba(84,70,46,0.52)', 'rgba(64,52,34,0.42)');
+  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.16, 0.68, 0.64, 0, 12, 'wood');
+  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 0.76, 0.72, 11, 11, 'shingle_green', 'wood');
+  // Trophy antlers above door + drying hide rack
+  const door = isoPt(ax, ay, 0.5, 0.8, 0);
+  drawPixelDoor(ctx, door[0] - 2, door[1] - 8, 4, 7);
+  ctx.fillStyle = '#fef3c7';
+  ctx.fillRect(door[0] - 4, door[1] - 11, 2, 2);
+  ctx.fillRect(door[0] + 2, door[1] - 11, 2, 2);
+  ctx.fillStyle = '#d97706';
+  ctx.fillRect(door[0] - 1, door[1] - 10, 2, 1);
+
+  const rack = isoPt(ax, ay, 0.86, 0.68, 0);
+  ctx.fillStyle = '#4a2e16';
+  ctx.fillRect(rack[0] - 4, rack[1] - 8, 8, 8);
+  ctx.fillStyle = '#c28e5c';
+  ctx.fillRect(rack[0] - 3, rack[1] - 7, 6, 5);
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeSmokehouse(working: boolean): BakedSprite {
+  const { canvas, ctx } = makeCanvas(138, 142);
+  const ax = 69;
+  const ay = 72;
+  drawGroundPad(ctx, ax, ay, 2, 2, 'rgba(78,64,50,0.56)', 'rgba(58,48,38,0.46)');
+
+  // Tall stone + timber curing smokehouse tower
+  drawPixelIsoBox(ctx, ax, ay, 0.22, 0.2, 1.38, 1.34, 0, 16, 'stone');
+  drawPixelIsoBox(ctx, ax, ay, 0.28, 0.26, 1.26, 1.22, 16, 12, 'wood');
+  drawPixelGableRoof(ctx, ax, ay, 0.24, 0.22, 1.34, 1.3, 27, 16, 'shingle_brown', 'wood');
+  // Tall smoking vent chimney
+  const vent = isoPt(ax, ay, 0.85, 0.78, 42);
+  drawPixelChimney(ctx, vent[0], vent[1], 14);
+
+  // Smoking hearth firebox + log pile & hanging cured hams under eave
+  const fire = isoPt(ax, ay, 0.86, 1.54, 0);
+  ctx.fillStyle = '#1c1917';
+  ctx.fillRect(fire[0] - 5, fire[1] - 8, 10, 8);
+  ctx.fillStyle = working ? '#fb923c' : '#292524';
+  ctx.fillRect(fire[0] - 3, fire[1] - 6, 6, 5);
+
+  const rack = isoPt(ax, ay, 1.54, 1.48, 0);
+  ctx.fillStyle = '#4a2e16';
+  ctx.fillRect(rack[0] - 7, rack[1] - 12, 14, 2);
+  ctx.fillRect(rack[0] - 7, rack[1] - 12, 2, 12);
+  ctx.fillRect(rack[0] + 5, rack[1] - 12, 2, 12);
+  // Hanging smoked hams
+  ctx.fillStyle = '#7c2d12';
+  ctx.fillRect(rack[0] - 4, rack[1] - 10, 3, 5);
+  ctx.fillRect(rack[0] + 1, rack[1] - 10, 3, 5);
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeTannery(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(138, 134);
+  const ax = 69;
+  const ay = 65;
+  drawGroundPad(ctx, ax, ay, 2, 2, 'rgba(104,88,68,0.58)', 'rgba(84,70,54,0.48)');
+
+  // Workshop shed at back-left
+  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 1.2, 0.98, 0, 15, 'wood');
+  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 1.24, 1.02, 14, 12, 'shingle_brown', 'wood');
+
+  // Open courtyard tanning vats (stone-rimmed pits with oak-bark amber & clear water)
+  const vat1 = isoPt(ax, ay, 0.56, 1.48, 0);
+  ctx.fillStyle = '#3b2412';
+  ctx.fillRect(vat1[0] - 8, vat1[1] - 5, 16, 7);
+  ctx.fillStyle = '#b45309';
+  ctx.fillRect(vat1[0] - 7, vat1[1] - 4, 14, 4);
+
+  const vat2 = isoPt(ax, ay, 1.38, 1.18, 0);
+  ctx.fillStyle = '#3b2412';
+  ctx.fillRect(vat2[0] - 7, vat2[1] - 5, 14, 7);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(vat2[0] - 6, vat2[1] - 4, 12, 4);
+
+  // Stretched tanned leather frames standing in yard
+  const fr = isoPt(ax, ay, 1.46, 1.66, 0);
+  ctx.fillStyle = '#4a2e16';
+  ctx.fillRect(fr[0] - 6, fr[1] - 11, 12, 11);
+  ctx.fillStyle = '#92400e';
+  ctx.fillRect(fr[0] - 5, fr[1] - 10, 10, 8);
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeCobbler(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(138, 134);
+  const ax = 69;
+  const ay = 65;
+  drawGroundPad(ctx, ax, ay, 2, 2, 'rgba(98,84,68,0.52)', 'rgba(78,66,52,0.42)');
+
+  // Artisan timber cottage with green shingle roof
+  drawPixelIsoBox(ctx, ax, ay, 0.18, 0.18, 1.5, 1.44, 0, 10, 'stone');
+  drawPixelIsoBox(ctx, ax, ay, 0.2, 0.2, 1.46, 1.4, 10, 13, 'timber');
+  drawPixelGableRoof(ctx, ax, ay, 0.16, 0.16, 1.54, 1.48, 22, 16, 'shingle_green', 'timber');
+
+  // Shopfront display bench with polished leather boots
+  const bench = isoPt(ax, ay, 0.85, 1.66, 0);
+  ctx.fillStyle = '#3b2412';
+  ctx.fillRect(bench[0] - 8, bench[1] - 5, 16, 5);
+  ctx.fillStyle = '#78350f';
+  ctx.fillRect(bench[0] - 6, bench[1] - 8, 4, 4);
+  ctx.fillRect(bench[0] + 1, bench[1] - 8, 4, 4);
+  ctx.fillStyle = '#d97706';
+  ctx.fillRect(bench[0] - 6, bench[1] - 8, 3, 1);
+  ctx.fillRect(bench[0] + 1, bench[1] - 8, 3, 1);
+
+  // Hanging boot shop sign
+  const sign = isoPt(ax, ay, 1.72, 1.24, 14);
+  ctx.fillStyle = '#3b2412';
+  ctx.fillRect(sign[0], sign[1], 7, 1);
+  ctx.fillStyle = '#78350f';
+  ctx.fillRect(sign[0] + 2, sign[1] + 1, 4, 5);
+  ctx.fillRect(sign[0] + 2, sign[1] + 5, 6, 2);
+
+  const door = isoPt(ax, ay, 1.38, 1.6, 0);
+  drawPixelDoor(ctx, door[0] - 3, door[1] - 10, 5, 9);
+  const w1 = isoPt(ax, ay, 0.72, 1.6, 15);
+  drawPixelWindow(ctx, w1[0] - 2, w1[1] - 3, true);
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeWildlife(species: 'deer' | 'boar', frame: number): BakedSprite {
+  const { canvas, ctx } = makeCanvas(18, 18);
+  const ax = 9;
+  const ay = 14;
+  const bob = frame === 1 ? -1 : 0;
+
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.fillRect(ax - 4, ay, 8, 2);
+
+  if (species === 'deer') {
+    // Slender legs
+    ctx.fillStyle = '#5c381c';
+    ctx.fillRect(ax - 3, ay - 3, 1, 3);
+    ctx.fillRect(ax + 2, ay - 3 - (frame % 2), 1, 3);
+    // Russet body + white tail
+    ctx.fillStyle = '#24140a';
+    ctx.fillRect(ax - 4, ay - 7 + bob, 8, 5);
+    ctx.fillStyle = '#b45309';
+    ctx.fillRect(ax - 3, ay - 6 + bob, 6, 3);
+    ctx.fillStyle = '#fef3c7';
+    ctx.fillRect(ax - 4, ay - 6 + bob, 1, 2);
+    // Neck, head & tiny antlers
+    ctx.fillStyle = '#92400e';
+    ctx.fillRect(ax + 2, ay - 10 + bob, 3, 4);
+    ctx.fillStyle = '#d97706';
+    ctx.fillRect(ax + 3, ay - 10 + bob, 2, 2);
+    ctx.fillStyle = '#e5c185';
+    ctx.fillRect(ax + 2, ay - 12 + bob, 1, 2);
+    ctx.fillRect(ax + 4, ay - 12 + bob, 1, 2);
+  } else {
+    // Wild boar: stocky dark brown body + snout + ivory tusks
+    ctx.fillStyle = '#27272a';
+    ctx.fillRect(ax - 3, ay - 2, 2, 2);
+    ctx.fillRect(ax + 2, ay - 2 - (frame % 2), 2, 2);
+    ctx.fillStyle = '#18181b';
+    ctx.fillRect(ax - 5, ay - 6 + bob, 10, 5);
+    ctx.fillStyle = '#574336';
+    ctx.fillRect(ax - 4, ay - 5 + bob, 8, 3);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(ax + 4, ay - 4 + bob, 2, 1);
+  }
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
 function bakeTownHall(): BakedSprite {
   const { canvas, ctx } = makeCanvas(148, 162);
   const ax = 74;
@@ -1483,6 +1653,16 @@ function bakeCarryBundle(res: ResourceType): BakedSprite {
     ctx.fillRect(3, 3, 7, 4);
     ctx.fillStyle = '#dbeafe';
     ctx.fillRect(4, 4, 4, 2);
+  } else if (res === 'raw_meat') {
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(3, 3, 8, 4);
+    ctx.fillStyle = '#fca5a5';
+    ctx.fillRect(4, 4, 4, 2);
+  } else if (res === 'cured_meat') {
+    ctx.fillStyle = '#7c2d12';
+    ctx.fillRect(3, 3, 8, 4);
+    ctx.fillStyle = '#d97706';
+    ctx.fillRect(4, 4, 5, 2);
   } else if (res === 'ale') {
     ctx.fillStyle = '#d97706';
     ctx.fillRect(3, 3, 8, 4);
@@ -1503,6 +1683,16 @@ function bakeCarryBundle(res: ResourceType): BakedSprite {
     ctx.fillRect(3, 3, 8, 4);
     ctx.fillStyle = '#fde047';
     ctx.fillRect(6, 3, 2, 4);
+  } else if (res === 'hide') {
+    ctx.fillStyle = '#c28e5c';
+    ctx.fillRect(3, 3, 8, 4);
+    ctx.fillStyle = '#a16c3e';
+    ctx.fillRect(5, 4, 4, 2);
+  } else if (res === 'leather' || res === 'boots') {
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(3, 3, 8, 4);
+    ctx.fillStyle = '#b45309';
+    ctx.fillRect(4, 3, 5, 2);
   } else {
     ctx.fillStyle = '#c87d32';
     ctx.fillRect(3, 3, 8, 4);
@@ -1518,6 +1708,7 @@ export class SpriteBank {
   private trees = new Map<string, BakedSprite>();
   private stones = new Map<number, BakedSprite>();
   private townies = new Map<string, BakedSprite>();
+  private wildlife = new Map<string, BakedSprite>();
   private bundles = new Map<ResourceType, BakedSprite>();
   private initialized = false;
 
@@ -1530,10 +1721,13 @@ export class SpriteBank {
     this.buildings.set('warehouse', bakeWarehouse());
     this.buildings.set('townhouse', bakeTownhouse());
     this.buildings.set('woodcutter', bakeWoodcutter());
+    this.buildings.set('hunter_lodge', bakeHunterLodge());
     this.buildings.set('sawmill', bakeSawmill());
     this.buildings.set('farm', bakeFarm());
     this.buildings.set('bakery_idle', bakeBakery(false));
     this.buildings.set('bakery_work', bakeBakery(true));
+    this.buildings.set('smokehouse_idle', bakeSmokehouse(false));
+    this.buildings.set('smokehouse_work', bakeSmokehouse(true));
     this.buildings.set('well', bakeWell());
     this.buildings.set('herbary', bakeHerbary());
     this.buildings.set('quarry', bakeQuarry());
@@ -1547,6 +1741,8 @@ export class SpriteBank {
     this.buildings.set('brewery', bakeBrewery());
     this.buildings.set('weaver', bakeWeaver());
     this.buildings.set('tailor', bakeTailor());
+    this.buildings.set('tannery', bakeTannery());
+    this.buildings.set('cobbler', bakeCobbler());
     this.buildings.set('blacksmith_idle', bakeBlacksmith(false));
     this.buildings.set('blacksmith_work', bakeBlacksmith(true));
     this.buildings.set('tavern', bakeTavern());
@@ -1562,6 +1758,8 @@ export class SpriteBank {
 
     for (const v of [0, 1]) {
       this.stones.set(v, bakeStoneVein(v));
+      this.wildlife.set(`deer_${v}`, bakeWildlife('deer', v));
+      this.wildlife.set(`boar_${v}`, bakeWildlife('boar', v));
     }
 
     for (const col of TUNIC_COLORS) {
@@ -1581,10 +1779,15 @@ export class SpriteBank {
       'flour',
       'bread',
       'fish',
+      'raw_meat',
+      'cured_meat',
       'ale',
       'wool',
       'fabric',
       'clothes',
+      'hide',
+      'leather',
+      'boots',
     ];
     for (const res of allRes) {
       this.bundles.set(res, bakeCarryBundle(res));
@@ -1600,6 +1803,9 @@ export class SpriteBank {
     this.ensureBaked();
     if (type === 'bakery') {
       return this.buildings.get(isWorking ? 'bakery_work' : 'bakery_idle') ?? null;
+    }
+    if (type === 'smokehouse') {
+      return this.buildings.get(isWorking ? 'smokehouse_work' : 'smokehouse_idle') ?? null;
     }
     if (type === 'charcoal_kiln') {
       return this.buildings.get(isWorking ? 'charcoal_kiln_work' : 'charcoal_kiln_idle') ?? null;
@@ -1629,6 +1835,11 @@ export class SpriteBank {
     this.ensureBaked();
     const key = `${tunicColor}_${stepFrame % 2}`;
     return this.townies.get(key) ?? this.townies.get(`${TUNIC_COLORS[0]}_0`)!;
+  }
+
+  getWildlife(species: 'deer' | 'boar', stepFrame: number): BakedSprite {
+    this.ensureBaked();
+    return this.wildlife.get(`${species}_${stepFrame % 2}`)!;
   }
 
   getBundle(res: ResourceType): BakedSprite {

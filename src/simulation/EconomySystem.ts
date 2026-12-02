@@ -63,7 +63,11 @@ export function recalculateTargetHappiness(state: GameState): void {
 
 export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
   const pop = Math.max(1, state.townies.length);
-  const totalFood = state.resources.bread + state.resources.fish;
+  const totalFood =
+    state.resources.bread +
+    state.resources.fish +
+    state.resources.raw_meat +
+    state.resources.cured_meat;
   const foodRatio = Math.min(1, totalFood / pop);
   const totalMeals = state.economy.fedCountThisDay + state.economy.hungryCountThisDay;
   const mealScore =
@@ -137,7 +141,13 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       });
     }
 
-    // Perishable goods spoilage (surplus above safe pantry buffer spoils daily)
+    // Daily leather boots wear (provides +15% townie movement speed while stocked)
+    if (state.resources.boots > 0) {
+      const wear = Math.min(state.resources.boots, Math.max(1, Math.floor(pop / 8)));
+      state.resources.boots -= wear;
+    }
+
+    // Perishable goods spoilage (surplus above safe pantry buffer spoils daily; cured_meat does not spoil)
     const spoiledParts: string[] = [];
     for (const r of Object.keys(RESOURCES) as ResourceType[]) {
       const def = RESOURCES[r];
@@ -157,9 +167,14 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       });
     }
 
-    if (state.economy.hungryCountThisDay > 0 && state.resources.bread + state.resources.fish === 0) {
+    const foodAfter =
+      state.resources.bread +
+      state.resources.fish +
+      state.resources.raw_meat +
+      state.resources.cured_meat;
+    if (state.economy.hungryCountThisDay > 0 && foodAfter === 0) {
       bus.emit('alert:critical', {
-        message: '糧倉斷糧！居民吃不到麵包或鮮魚，滿意度正在下降',
+        message: '糧倉斷糧！居民吃不到食物，滿意度正在下降',
       });
     } else if (state.economy.happiness < 30) {
       bus.emit('alert:critical', {

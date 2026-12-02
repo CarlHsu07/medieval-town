@@ -1,5 +1,5 @@
 import { BuildingInstance, GameState, ResourceType, TownieInstance, TownieJob } from '../core/types';
-import { BUILDINGS } from './ResourceDef';
+import { BUILDINGS, RESOURCES } from './ResourceDef';
 import { canStoreResource, getBuildingById } from './BuildingSystem';
 
 export function getBufferAmount(
@@ -238,12 +238,19 @@ export function findBestHaulJob(
         return ca - cb;
       });
 
+      const ingCap = Math.ceil(levelInputMax / def.recipe.inputs.length);
       for (const ing of sortedIngs) {
         const cur =
           getBufferAmount(dst.inputBuffer, ing.resource) +
           getBufferAmount(dst.reservedIn, ing.resource);
-        if (cur >= Math.ceil(levelInputMax / def.recipe.inputs.length)) continue;
-        const job = tryCreateSupplyJob(state, warehouse, dst, ing.resource, spaceLeft);
+        if (cur >= ingCap) continue;
+        const job = tryCreateSupplyJob(
+          state,
+          warehouse,
+          dst,
+          ing.resource,
+          Math.min(spaceLeft, ingCap - cur)
+        );
         if (job) return job;
       }
       continue;
@@ -271,7 +278,7 @@ export function findBestHaulJob(
     }
   }
 
-  // Priority 2: Evacuate finished output goods from producers to Warehouse (respecting storage caps)
+  // Priority 2: Evacuate finished output goods from producers to Warehouse (respecting storage caps, skipping nonWarehouse items like water)
   let bestProducer: BuildingInstance | null = null;
   let bestRes: ResourceType | null = null;
   let bestScore = -1;
@@ -280,18 +287,24 @@ export function findBestHaulJob(
     if (!src.isConstructed || src.unreachableCooldown > 0 || src.type === 'warehouse') continue;
     const def = BUILDINGS[src.type];
     if (!def.recipe?.output) continue;
-    const res = def.recipe.output.resource;
-    if (!canStoreResource(state, res)) continue;
-    const avail = getBufferAmount(src.outputBuffer, res) - getBufferAmount(src.reservedOut, res);
-    if (avail <= 0) continue;
 
-    const fullness = avail / Math.max(1, def.outputMax);
-    const distPenalty = Math.hypot(src.x - townie.x, src.y - townie.y) * 0.015;
-    const score = fullness + avail * 0.1 - distPenalty;
-    if (score > bestScore) {
-      bestScore = score;
-      bestProducer = src;
-      bestRes = res;
+    const candidates: ResourceType[] = [def.recipe.output.resource];
+    if (def.recipe.extraOutput) candidates.push(def.recipe.extraOutput.resource);
+
+    for (const res of candidates) {
+      if (RESOURCES[res].nonWarehouse) continue;
+      if (!canStoreResource(state, res)) continue;
+      const avail = getBufferAmount(src.outputBuffer, res) - getBufferAmount(src.reservedOut, res);
+      if (avail <= 0) continue;
+
+      const fullness = avail / Math.max(1, def.outputMax);
+      const distPenalty = Math.hypot(src.x - townie.x, src.y - townie.y) * 0.015;
+      const score = fullness + avail * 0.1 - distPenalty;
+      if (score > bestScore) {
+        bestScore = score;
+        bestProducer = src;
+        bestRes = res;
+      }
     }
   }
 

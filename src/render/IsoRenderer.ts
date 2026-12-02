@@ -248,6 +248,7 @@ export class IsoRenderer {
         t.state === 'WALK_TO_DELIVER' ||
         t.state === 'WALK_TO_WORK' ||
         t.state === 'WALK_TO_CHOP' ||
+        t.state === 'WALK_TO_HUNT' ||
         t.state === 'WALK_TO_EAT' ||
         t.state === 'WALK_TO_BUILD';
       const stepFrame = isWalking ? Math.floor(t.walkPhase * 0.65) % 2 : 0;
@@ -279,6 +280,29 @@ export class IsoRenderer {
               py - 18 - (stepFrame === 1 ? 1 : 0) - bundle.anchorY
             );
           }
+        },
+      });
+    }
+
+    // Roaming forest wildlife (deer & boars)
+    for (const w of state.wildlife ?? []) {
+      const ix = w.prevX + (w.x - w.prevX) * alpha;
+      const iy = w.prevY + (w.y - w.prevY) * alpha;
+      const isMoving = Math.hypot(w.targetX - w.x, w.targetY - w.y) > 0.05;
+      const stepFrame = isMoving ? Math.floor(this.timeSec * 5) % 2 : 0;
+      const sprite = this.sprites.getWildlife(w.species, stepFrame);
+      const pos = gridCenterToWorld(ix, iy);
+      const px = Math.round(pos.x);
+      const py = Math.round(pos.y);
+
+      items.push({
+        minX: ix + 0.35,
+        maxX: ix + 0.65,
+        minY: iy + 0.35,
+        maxY: iy + 0.65,
+        depth: ix + iy + 0.9,
+        draw: (ctx2) => {
+          ctx2.drawImage(sprite.canvas, px - sprite.anchorX, py - sprite.anchorY);
         },
       });
     }
