@@ -7,7 +7,7 @@ import {
   TaxLevelId,
 } from '../core/types';
 import { EventBus } from '../core/EventBus';
-import { getAgeStageInfo } from './BuildingSystem';
+import { getAgeStageInfo, syncSeasonalFestivalRotation } from './BuildingSystem';
 import { BUILDINGS, RESOURCES } from './ResourceDef';
 import { getSeasonModifiers, syncSeasonState } from './SeasonSystem';
 import { tickTradeDaily } from './TradeSystem';
@@ -34,7 +34,10 @@ export function getToolsEfficiencyInfo(state: GameState): {
       b.type === 'fire_tower' ||
       b.type === 'trading_post' ||
       b.type === 'infirmary' ||
-      b.type === 'tavern'
+      b.type === 'tavern' ||
+      b.type === 'grand_plaza' ||
+      b.type === 'arena' ||
+      b.type === 'cathedral'
     ) {
       continue;
     }
@@ -80,13 +83,19 @@ export function computeCivicHappinessBonus(state: GameState): number {
   let marketBonus = 0;
   let tavernBonus = 0;
   let churchBonus = 0;
+  let festivalPillarBonus = 0;
+  let grandPlazaBonus = 0;
+  let arenaBonus = 0;
+  let cathedralBonus = 0;
   let townHallBonus = 0;
   let agingPenalty = 0;
+  let hasCathedral = false;
 
   for (const b of state.buildings) {
     if (!b.isConstructed || b.isOnFire || b.isDamaged) continue;
     agingPenalty += getAgeStageInfo(b.condition ?? 100).moodPenalty;
     const def = BUILDINGS[b.type];
+    if (b.type === 'cathedral') hasCathedral = true;
     if (!def.happinessBonus) continue;
     const lvlMult = 1 + Math.max(0, (b.level ?? 1) - 1) * 0.5;
     const bonus = Math.round(def.happinessBonus * lvlMult);
@@ -97,6 +106,10 @@ export function computeCivicHappinessBonus(state: GameState): number {
     else if (b.type === 'market') marketBonus = Math.min(24, marketBonus + bonus);
     else if (b.type === 'tavern') tavernBonus = Math.min(32, tavernBonus + bonus);
     else if (b.type === 'church') churchBonus = Math.min(27, churchBonus + bonus);
+    else if (b.type === 'festival_pillar') festivalPillarBonus = Math.min(14, festivalPillarBonus + bonus);
+    else if (b.type === 'grand_plaza') grandPlazaBonus = Math.min(24, grandPlazaBonus + bonus);
+    else if (b.type === 'arena') arenaBonus = Math.min(24, arenaBonus + bonus);
+    else if (b.type === 'cathedral') cathedralBonus = Math.min(36, cathedralBonus + bonus);
     else if (b.type === 'town_hall') townHallBonus = Math.min(25, townHallBonus + bonus);
   }
 
@@ -107,9 +120,13 @@ export function computeCivicHappinessBonus(state: GameState): number {
         : 4
       : 0;
   const furnitureBonus = (state.resources.furniture ?? 0) > 0 ? 5 : 0;
-  const jewelryBonus = (state.resources.jewelry ?? 0) > 0 ? 4 : 0;
+  // Jewelry contributes morale when circulating (>= 2 stocked or during active town festival)
+  const jewelryBonus =
+    (state.resources.jewelry ?? 0) >= 2 || (state.festivalBuffDays ?? 0) > 0 ? 4 : 0;
+  const festivalBuff = (state.festivalBuffDays ?? 0) > 0 ? 8 : 0;
+  const effectiveAging = hasCathedral ? Math.floor(agingPenalty * 0.5) : agingPenalty;
   const sickCount = state.townies.filter((t) => t.isSick).length;
-  const sicknessPenalty = sickCount > 2 ? Math.min(12, (sickCount - 2) * 3) : 0;
+  const sicknessPenalty = sickCount > 2 ? Math.min(8, (sickCount - 2) * 2) : 0;
 
   return (
     wellBonus +
@@ -119,11 +136,16 @@ export function computeCivicHappinessBonus(state: GameState): number {
     marketBonus +
     tavernBonus +
     churchBonus +
+    festivalPillarBonus +
+    grandPlazaBonus +
+    arenaBonus +
+    cathedralBonus +
     townHallBonus +
     winterWarmth +
     furnitureBonus +
-    jewelryBonus -
-    Math.min(22, agingPenalty) -
+    jewelryBonus +
+    festivalBuff -
+    Math.min(10, effectiveAging) -
     sicknessPenalty
   );
 }
@@ -148,8 +170,8 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
   const totalMeals = state.economy.fedCountThisDay + state.economy.hungryCountThisDay;
   const mealScore =
     totalMeals > 0
-      ? (state.economy.fedCountThisDay / totalMeals) * 60 - 30
-      : foodRatio * 50 - 20;
+      ? (state.economy.fedCountThisDay / totalMeals) * 46 - 18
+      : foodRatio * 42 - 14;
 
   state.economy.foodSatisfaction +=
     (mealScore - state.economy.foodSatisfaction) * Math.min(1, dt * 0.4);
@@ -166,12 +188,15 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
     const seasonChanged = syncSeasonState(state);
     if (seasonChanged) {
       const sm = getSeasonModifiers(state.season);
+      syncSeasonalFestivalRotation(state, true);
       bus.emit('terrain:dirty');
       bus.emit('log:message', {
         message: `${sm.icon} 進入第 ${state.year} 年「${sm.name}」：${sm.desc}`,
         category: 'info',
       });
       triggerSeasonalEvent(state, bus, state.season);
+    } else {
+      syncSeasonalFestivalRotation(state, false);
     }
 
     const taxCfg = getTaxConfig(state.economy.taxLevel);
@@ -180,8 +205,11 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
     );
     const townHallMult = hasTownHall ? 1.25 : 1.0;
     const fairBonus = state.almanac?.activeEvent?.id === 'summer_fair' ? 1.35 : 1.0;
+    const festMult = (state.festivalBuffDays ?? 0) > 0 ? 1.15 : 1.0;
     let totalTax = 0;
 
+    // Taxes apply STRICTLY to residential (townhouse) and designated commercial/entertainment venues.
+    // Production buildings (gather, industry, craft) are never taxed.
     for (const b of state.buildings) {
       if (!b.isConstructed || b.isDamaged || b.isOnFire) continue;
       const ageTaxMult = getAgeStageInfo(b.condition ?? 100).taxMult;
@@ -191,7 +219,7 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
         const houseTax = Math.max(
           1,
           Math.round(
-            residents * BASE_TAX_PER_RESIDENT * taxCfg.multiplier * townHallMult * ageTaxMult
+            residents * BASE_TAX_PER_RESIDENT * taxCfg.multiplier * townHallMult * ageTaxMult * festMult
           )
         );
         totalTax += houseTax;
@@ -201,12 +229,18 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
           text: `+${houseTax}g`,
           color: '#fde047',
         });
-      } else if (b.type === 'market' || b.type === 'tavern') {
+      } else if (
+        b.type === 'market' ||
+        b.type === 'tavern' ||
+        b.type === 'grand_plaza' ||
+        b.type === 'arena'
+      ) {
         const def = BUILDINGS[b.type];
         let bonus = Math.round(
           ((def.dailyCommerceGold ?? 0) + (b.type === 'market' ? Math.floor(pop * 0.6) : 0)) *
             ageTaxMult *
-            fairBonus
+            fairBonus *
+            festMult
         );
         if (b.type === 'market' && (state.resources.clothes ?? 0) > 0) {
           const sold = Math.min(state.resources.clothes, Math.max(1, Math.floor(pop / 4)));
@@ -243,6 +277,12 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       state.resources.boots -= wear;
     }
 
+    // Winter clothing wear even without a market (prevent infinite free warmth buff)
+    if (state.season === 'winter' && (state.resources.clothes ?? 0) > 0) {
+      const clothWear = Math.min(state.resources.clothes, Math.max(1, Math.floor(pop / 10)));
+      state.resources.clothes -= clothWear;
+    }
+
     // Daily tool wear (accumulates proportionally to active workshops)
     const toolInfo = getToolsEfficiencyInfo(state);
     if (toolInfo.activeSites > 0 && (state.resources.tools ?? 0) > 0) {
@@ -258,11 +298,25 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       }
     }
 
-    // Light furniture depreciation every 2 days
+    // Furniture depreciation every 2 days (at least 1 when any townhouse exists so 1-3 houses still consume furniture)
     if (state.day % 2 === 0 && (state.resources.furniture ?? 0) > 0) {
       const houses = state.buildings.filter((b) => b.type === 'townhouse' && b.isConstructed).length;
-      const furnWear = Math.min(state.resources.furniture, Math.max(1, Math.floor(houses / 4)));
-      state.resources.furniture -= furnWear;
+      if (houses > 0) {
+        const furnWear = Math.min(state.resources.furniture, Math.max(1, Math.ceil(houses / 4)));
+        state.resources.furniture -= furnWear;
+      }
+    }
+
+    // Periodic noble jewelry consumption in prosperous towns (pop >= 20, every 3 days)
+    if (pop >= 20 && state.day % 3 === 0 && (state.resources.jewelry ?? 0) >= 3) {
+      state.resources.jewelry -= 1;
+      state.resources.gold += 6;
+    }
+
+    // Festival buff countdown
+    if ((state.festivalBuffDays ?? 0) > 0) {
+      state.festivalBuffDays = Math.max(0, (state.festivalBuffDays ?? 0) - 1);
+      if (state.festivalBuffDays === 0) state.festivalTheme = undefined;
     }
 
     // Herbal wellness shield decay

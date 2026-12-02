@@ -13,6 +13,7 @@ import {
   getMissingSiteMaterialHint,
   isRoadBuildingType,
   spendCost,
+  syncSeasonalFestivalRotation,
 } from './BuildingSystem';
 import { getSeasonModifiers } from './SeasonSystem';
 import {
@@ -311,7 +312,15 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
   // 1.28. Periodic Day-off / Leisure when leisureNeed accumulates
   if ((townie.leisureNeed ?? 0) >= 85) {
     const leisureSpot =
-      findNearestBuildingOfTypes(state, townie.x, townie.y, ['tavern', 'church', 'market']) ??
+      findNearestBuildingOfTypes(state, townie.x, townie.y, [
+        'arena',
+        'grand_plaza',
+        'cathedral',
+        'festival_pillar',
+        'tavern',
+        'church',
+        'market',
+      ]) ??
       getBuildingById(state, townie.homeBuildingId) ??
       null;
     if (leisureSpot) {
@@ -487,8 +496,8 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
       } else if (def.isHunter && activeRecipe?.output) {
         const hasArrows = (state.resources.arrows ?? 0) > 0;
         const mainOut = activeRecipe.output;
-        const extraOut = hasArrows ? activeRecipe.extraOutput : undefined;
-        const mainAmt = hasArrows ? mainOut.amount : 1;
+        const extraOut = activeRecipe.extraOutput;
+        const mainAmt = hasArrows ? mainOut.amount : Math.min(2, mainOut.amount);
         const mainCount = getBufferAmount(wb.outputBuffer, mainOut.resource);
         const extraCount = extraOut ? getBufferAmount(wb.outputBuffer, extraOut.resource) : 0;
         const canStoreAll =
@@ -645,6 +654,9 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
 
 export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
   rebalanceWorkers(state);
+  if (state.tick % 30 === 0) {
+    syncSeasonalFestivalRotation(state, false);
+  }
   const moodMult = getProductivityMultiplier(state);
   const hasHerbary = state.buildings.some((b) => b.type === 'herbary' && b.isConstructed);
   const toolsMult = getToolsEfficiencyInfo(state).mult;
@@ -653,7 +665,7 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
     townie.prevX = townie.x;
     townie.prevY = townie.y;
     const shielded = (townie.herbShieldDays ?? 0) > 0;
-    const hungerRate = shielded ? 2.25 : hasHerbary ? 2.6 : 3.1;
+    const hungerRate = shielded ? 1.35 : hasHerbary ? 1.6 : 1.9;
     townie.hunger = Math.min(100, townie.hunger + dt * hungerRate);
 
     const isWorkingState =
@@ -729,10 +741,22 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           townie.leisureNeed = 0;
           const spot = getBuildingById(state, townie.job?.targetBuildingId);
           if (spot) {
+            const leisureMsg =
+              spot.type === 'arena'
+                ? '⚔️ 觀賞比武!'
+                : spot.type === 'grand_plaza'
+                  ? '🏟️ 廣場狂歡!'
+                  : spot.type === 'festival_pillar'
+                    ? '🎋 花柱共舞!'
+                    : spot.type === 'cathedral'
+                      ? '🕍 大教堂祈福'
+                      : spot.type === 'church'
+                        ? '⛪ 祈禱休憩'
+                        : '🍻 休假舒壓';
             bus.emit('floating:spawn', {
               gx: spot.x + spot.width * 0.5,
               gy: spot.y + spot.height * 0.5,
-              text: spot.type === 'church' ? '⛪ 祈禱休憩' : '🍻 休假舒壓',
+              text: leisureMsg,
               color: '#bae6fd',
             });
           }
@@ -986,15 +1010,15 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
             state.resources.arrows -= 1;
           } else if (townie.job) {
             townie.job.usedArrow = false;
-            townie.job.amount = 1;
-            townie.job.extraResource = undefined;
-            townie.job.extraAmount = undefined;
+            townie.job.amount = 2;
+            townie.job.extraResource = def.recipe?.extraOutput?.resource ?? 'hide';
+            townie.job.extraAmount = def.recipe?.extraOutput?.amount ?? 1;
           }
           const durMult = usedArrow ? 1.0 : 1.6;
           townie.state = 'HUNTING';
           townie.actionTimer = (baseDur * durMult) / (moodMult * toolsMult * (townie.isSick ? 0.6 : 1));
           wb.isWorking = true;
-          wb.statusText = usedArrow ? '🏹 林間射獵中' : '⚠️ 缺箭矢（陷阱慢速狩獵）';
+          wb.statusText = usedArrow ? '🏹 林間射獵中' : '⚠️ 缺箭矢（陷阱狩獵 2 肉）';
         }
         break;
       }
@@ -1127,9 +1151,17 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           wb.productionProgress = 0;
           wb.statusText = recipe.output
             ? `生產中 (${RESOURCES[recipe.output.resource].name})`
-            : recipe.goldOutput
-              ? '鑄幣鍛造中 💰'
-              : '營業服務中 🍺';
+            : wb.type === 'arena'
+              ? '⚔️ 比武賽事進行中'
+              : wb.type === 'grand_plaza'
+                ? '🏟️ 籌辦廣場慶典中'
+                : wb.type === 'cathedral'
+                  ? '🕍 大教堂聖典祈福中'
+                  : wb.type === 'tavern'
+                    ? '🍺 酒館營業供餐中'
+                    : recipe.goldOutput
+                      ? '鑄幣鍛造中 💰'
+                      : '營業服務中';
         }
         break;
       }
@@ -1177,12 +1209,51 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
               color: '#fef08a',
             });
           } else if (recipe?.goldOutput) {
-            state.resources.gold += recipe.goldOutput;
+            let goldGain = recipe.goldOutput;
+            let floatLabel = `+${goldGain} 💰`;
+            if (wb.type === 'arena') {
+              if (state.season === 'summer') goldGain = Math.round(goldGain * 1.35);
+              if (state.almanac) {
+                state.almanac.tournamentsHeld = (state.almanac.tournamentsHeld ?? 0) + 1;
+              }
+              for (const t of state.townies) {
+                t.leisureNeed = Math.max(0, (t.leisureNeed ?? 0) - 40);
+              }
+              floatLabel = `⚔️ 比武 +${goldGain}💰`;
+            } else if (wb.type === 'grand_plaza') {
+              if (state.season === 'autumn' || state.season === 'winter') {
+                goldGain = Math.round(goldGain * 1.25);
+              }
+              state.festivalBuffDays = Math.max(state.festivalBuffDays ?? 0, 2);
+              state.festivalTheme = state.season === 'autumn' ? '秋收慶典' : '城鎮盛典';
+              if (state.almanac) {
+                state.almanac.festivalsHosted = (state.almanac.festivalsHosted ?? 0) + 1;
+              }
+              for (const t of state.townies) {
+                t.leisureNeed = Math.max(0, (t.leisureNeed ?? 0) - 35);
+              }
+              floatLabel = `🏟️ 慶典 +${goldGain}💰`;
+            } else if (wb.type === 'cathedral') {
+              const shieldBoost = state.season === 'winter' ? 2 : 1;
+              for (const t of state.townies) {
+                t.herbShieldDays = Math.max(t.herbShieldDays ?? 0, shieldBoost);
+                t.leisureNeed = Math.max(0, (t.leisureNeed ?? 0) - 20);
+              }
+              if (state.almanac) {
+                state.almanac.festivalsHosted = (state.almanac.festivalsHosted ?? 0) + 1;
+              }
+              floatLabel = `🕍 聖典祝福 +${goldGain}💰`;
+            } else if (wb.type === 'tavern') {
+              const recId = 'id' in recipe ? recipe.id : undefined;
+              const hasMeat = recId === 'tavern_sausage' || recId === 'tavern_cured_meat';
+              floatLabel = hasMeat ? `🍺🥩 酒肉飄香 +${goldGain}💰` : `🍺 歡樂乾杯 +${goldGain}💰`;
+            }
+            state.resources.gold += goldGain;
             bus.emit('sound:play', 'coin');
             bus.emit('floating:spawn', {
               gx: wb.x + wb.width * 0.5,
               gy: wb.y + wb.height * 0.5,
-              text: `+${recipe.goldOutput} 💰`,
+              text: floatLabel,
               color: '#fde047',
             });
             bus.emit('hud:update');

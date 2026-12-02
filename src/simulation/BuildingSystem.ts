@@ -273,10 +273,13 @@ export function completeBuildingConstruction(
     building.type === 'well' ||
     building.type === 'herbary' ||
     building.type === 'church' ||
+    building.type === 'festival_pillar' ||
     building.type === 'market' ||
     building.type === 'town_hall'
   ) {
     building.statusText = def.isPassiveProducer ? '汲水運作中' : '正常運作中';
+  } else if (building.type === 'grand_plaza' || building.type === 'arena' || building.type === 'cathedral') {
+    building.statusText = '待備慶典物資';
   } else if (building.type === 'labor_camp') {
     building.statusText = '工寮待命（就近歇息）';
   } else if (building.type === 'repair_workshop') {
@@ -694,6 +697,36 @@ export function tickEnvironmentRegrowth(state: GameState, dt: number): void {
           ? `水井滿溢 (${curOut}/${levelOutMax}，按需取用)`
           : '產物已滿，等待搬運';
       }
+    } else if (b.type === 'festival_pillar') {
+      const fab = b.inputBuffer.fabric ?? 0;
+      const herb = b.inputBuffer.herbs ?? 0;
+      if (fab >= 1 && herb >= 1) {
+        const springMult = state.season === 'spring' ? 1.4 : 1.0;
+        b.isWorking = true;
+        b.statusText =
+          state.season === 'spring'
+            ? '🌸 春季主場花柱舞會 (1.4×)'
+            : '🎋 季節節慶柱慶典中';
+        b.productionProgress += (dt * springMult) / (def.recipe?.durationSec ?? 18);
+        if (b.productionProgress >= 1) {
+          b.productionProgress = 0;
+          b.inputBuffer.fabric = fab - 1;
+          b.inputBuffer.herbs = herb - 1;
+          state.festivalBuffDays = Math.max(state.festivalBuffDays ?? 0, 1);
+          if (!state.festivalTheme) {
+            state.festivalTheme = state.season === 'spring' ? '春神花柱舞會' : '花柱節慶';
+          }
+          if (state.almanac) {
+            state.almanac.festivalsHosted = (state.almanac.festivalsHosted ?? 0) + 1;
+          }
+          for (const t of state.townies) {
+            t.leisureNeed = Math.max(0, (t.leisureNeed ?? 0) - 25);
+          }
+        }
+      } else {
+        b.isWorking = false;
+        b.statusText = '🎋 常駐賜福 (+8民心，待布料/藥草辦舞會)';
+      }
     }
   }
 }
@@ -741,6 +774,13 @@ export function getUpgradeCost(b: BuildingInstance): ResourceCost {
   }
   if (!cost.stone) {
     cost.stone = lvl === 1 ? 2 : 5;
+  }
+  if (b.type === 'grand_plaza' || b.type === 'arena' || b.type === 'cathedral') {
+    cost.pottery = Math.max(cost.pottery ?? 0, lvl === 1 ? 2 : 4);
+    cost.furniture = Math.max(cost.furniture ?? 0, lvl === 1 ? 1 : 2);
+    if (b.type === 'cathedral') {
+      cost.gold_bar = Math.max(cost.gold_bar ?? 0, lvl === 1 ? 2 : 4);
+    }
   }
   if (lvl >= 2) {
     cost.tools = Math.max(cost.tools ?? 0, 2);
@@ -1079,15 +1119,18 @@ export function tickFires(
       const baseWear =
         b.type === 'town_hall' ||
         b.type === 'church' ||
+        b.type === 'cathedral' ||
+        b.type === 'grand_plaza' ||
+        b.type === 'arena' ||
         b.type === 'warehouse' ||
         b.type === 'quarry' ||
         b.type === 'well' ||
         b.type === 'fire_tower' ||
         b.type === 'repair_workshop'
-          ? 0.07
+          ? 0.025
           : (def.fireRisk ?? 0) >= 1.1
-            ? 0.16
-            : 0.12;
+            ? 0.055
+            : 0.04;
       b.condition = Math.max(0, (b.condition ?? 100) - dt * baseWear);
     }
 
@@ -1213,4 +1256,83 @@ export function scanBuildingHotspots(state: GameState): BuildingHotspot[] {
 
   list.sort((a, b) => a.priority - b.priority);
   return list;
+}
+
+/**
+ * Automatically rotates seasonal entertainment & festival venues (and tavern side-dish pairings)
+ * cleanly by season when season transitions or when the active recipe lacks ingredients while another is stocked.
+ */
+export function syncSeasonalFestivalRotation(
+  state: GameState,
+  forceSeasonAlign = false
+): void {
+  const hasStock = (r: ResourceType, amt: number, b: BuildingInstance) =>
+    (state.resources[r] ?? 0) + (b.inputBuffer[r] ?? 0) >= amt;
+
+  const currentReady = (b: BuildingInstance): boolean => {
+    const rec = getActiveRecipe(b);
+    if (!rec) return true;
+    if (rec.inputs && rec.inputs.length > 0) {
+      return rec.inputs.every((ing) => hasStock(ing.resource, ing.amount, b));
+    }
+    if (rec.input) {
+      if (hasStock(rec.input.resource, rec.input.amount, b)) return true;
+      if (rec.altInput && hasStock(rec.altInput.resource, rec.altInput.amount, b)) return true;
+      return false;
+    }
+    return true;
+  };
+
+  for (const b of state.buildings) {
+    if (!b.isConstructed || b.isDamaged || b.isOnFire) continue;
+    if (b.type === 'arena') {
+      const joustOk =
+        hasStock('sword', 1, b) && hasStock('armor', 1, b) && hasStock('ale', 1, b);
+      const archeryOk = hasStock('arrows', 3, b) && hasStock('sausage', 1, b);
+      if (forceSeasonAlign) {
+        b.selectedRecipeId =
+          state.season === 'summer'
+            ? joustOk || !archeryOk
+              ? 'arena_joust'
+              : 'arena_archery'
+            : archeryOk || !joustOk
+              ? 'arena_archery'
+              : 'arena_joust';
+      } else if (!currentReady(b)) {
+        if (b.selectedRecipeId === 'arena_joust' && archeryOk) b.selectedRecipeId = 'arena_archery';
+        else if (b.selectedRecipeId === 'arena_archery' && joustOk) b.selectedRecipeId = 'arena_joust';
+      }
+    } else if (b.type === 'grand_plaza') {
+      const feastOk =
+        hasStock('bread', 2, b) && hasStock('ale', 1, b) && hasStock('pottery', 1, b);
+      const galaOk =
+        hasStock('sausage', 2, b) && hasStock('clothes', 1, b) && hasStock('jewelry', 1, b);
+      if (forceSeasonAlign) {
+        b.selectedRecipeId =
+          state.season === 'winter' || state.season === 'spring'
+            ? galaOk || !feastOk
+              ? 'plaza_gala'
+              : 'plaza_feast'
+            : feastOk || !galaOk
+              ? 'plaza_feast'
+              : 'plaza_gala';
+      } else if (!currentReady(b)) {
+        if (b.selectedRecipeId === 'plaza_feast' && galaOk) b.selectedRecipeId = 'plaza_gala';
+        else if (b.selectedRecipeId === 'plaza_gala' && feastOk) b.selectedRecipeId = 'plaza_feast';
+      }
+    } else if (b.type === 'tavern') {
+      const sausOk = hasStock('ale', 1, b) && hasStock('sausage', 1, b);
+      const curedOk = hasStock('ale', 1, b) && hasStock('cured_meat', 1, b);
+      const aleOrWheatOk = hasStock('ale', 1, b) || hasStock('wheat', 1, b);
+      if (forceSeasonAlign || !currentReady(b)) {
+        b.selectedRecipeId = sausOk
+          ? 'tavern_sausage'
+          : curedOk
+            ? 'tavern_cured_meat'
+            : aleOrWheatOk
+              ? 'tavern_ale'
+              : b.selectedRecipeId ?? 'tavern_ale';
+      }
+    }
+  }
 }

@@ -36,8 +36,9 @@ import {
   upgradeBuilding,
 } from '../src/simulation/BuildingSystem';
 import { computeSeasonForDay, syncSeasonState } from '../src/simulation/SeasonSystem';
+import { BUILDINGS } from '../src/simulation/ResourceDef';
 import { cancelTownieJob, tickTownies } from '../src/simulation/TownieAI';
-import { getNearestFoodHub } from '../src/simulation/LogisticsManager';
+import { findBestHaulJob, getNearestFoodHub } from '../src/simulation/LogisticsManager';
 import { getToolsEfficiencyInfo, setTaxLevel, tickEconomy } from '../src/simulation/EconomySystem';
 import {
   executeManualTrade,
@@ -893,6 +894,129 @@ describe('v2.0.0 Trading Post, Almanac, Hotspots, Auto/Manual Cap Memory & Save 
     assert.ok(restored !== null);
     assert.equal(restored!.tiles.length, 6400);
     assert.equal(restored!.buildings.length, 3);
+  });
+});
+
+describe('v2.1.0 3x3 Festive Landmarks, Seasonal Auto-Rotation, Tavern Side-Dishes & Terminal Sinks', () => {
+  it('supports 3x3 arena, grand_plaza, festival_pillar, cathedral seasonal rotation and terminal resource consumption', () => {
+    const bus = new EventBus();
+    const state = makeTestState();
+    state.resources.gold = 2000;
+    state.resources.plank = 120;
+    state.resources.stone = 150;
+    state.resources.clay = 60;
+    state.resources.pottery = 25;
+    state.resources.gold_bar = 12;
+    state.resources.tools = 25;
+    state.resources.iron_goods = 25;
+    state.resources.fabric = 15;
+    state.resources.herbs = 20;
+    state.resources.sword = 4;
+    state.resources.armor = 4;
+    state.resources.arrows = 12;
+    state.resources.ale = 20;
+    state.resources.bread = 30;
+    state.resources.sausage = 12;
+    state.resources.cured_meat = 8;
+    state.resources.clothes = 6;
+    state.resources.jewelry = 6;
+
+    // Verify 3x3 footprints & monumental cathedral cost/buildTime
+    assert.equal(BUILDINGS.festival_pillar.width, 3);
+    assert.equal(BUILDINGS.grand_plaza.width, 3);
+    assert.equal(BUILDINGS.arena.width, 3);
+    assert.equal(BUILDINGS.cathedral.width, 3);
+    assert.ok(BUILDINGS.cathedral.buildTimeSec >= 25 && (BUILDINGS.cathedral.cost.stone ?? 0) >= 40);
+
+    // Place extra housing so workers cover all landmarks
+    assert.equal(placeBuilding(state, bus, 'townhouse', 17, 11), true);
+    assert.equal(placeBuilding(state, bus, 'townhouse', 17, 17), true);
+    assert.equal(placeBuilding(state, bus, 'festival_pillar', 9, 10), true);
+    assert.equal(placeBuilding(state, bus, 'grand_plaza', 9, 14), true);
+    assert.equal(placeBuilding(state, bus, 'arena', 9, 18), true);
+    assert.equal(placeBuilding(state, bus, 'cathedral', 20, 14), true);
+    assert.equal(placeBuilding(state, bus, 'tavern', 12, 10), true);
+
+    for (const b of state.buildings) completeBuildingConstruction(state, bus, b);
+
+    // Trigger Summer rollover -> Arena auto-selects jousting tournament (sword + armor + ale)
+    state.day = 4;
+    state.dayProgress = 0.99;
+    tickEconomy(state, bus, 1.0);
+    assert.equal(state.season, 'summer');
+    const arena = state.buildings.find((b) => b.type === 'arena')!;
+    assert.equal(getActiveRecipe(arena)?.id, 'arena_joust');
+
+    // Run ticks: tavern consumes ale + sausage, arena consumes sword/armor, festival_pillar runs passively, cathedral blesses townies
+    const swordBefore = state.resources.sword;
+    const armorBefore = state.resources.armor;
+    const jewelryBefore = state.resources.jewelry;
+    const sausageBefore = state.resources.sausage;
+    for (let i = 0; i < 600; i++) {
+      state.tick += 1;
+      tickEnvironmentRegrowth(state, 0.1);
+      tickTownies(state, bus, 0.1);
+      tickEconomy(state, bus, 0.1);
+    }
+
+    assert.ok(state.resources.sword < swordBefore, 'Arena jousting should consume sword');
+    assert.ok(state.resources.armor < armorBefore, 'Arena jousting should consume armor');
+    assert.ok(state.resources.jewelry < jewelryBefore, 'Cathedral/Grand Plaza should consume jewelry');
+    assert.ok(state.resources.sausage < sausageBefore, 'Tavern/Plaza should consume sausage');
+    assert.ok((state.almanac?.festivalsHosted ?? 0) + (state.almanac?.tournamentsHeld ?? 0) > 0);
+  });
+});
+
+describe('v2.1.0 Upgrade Self-Supply, Slower Wear, Yield Buffs & Tax-Exempt Production', () => {
+  it('retains self-produced upgrade materials on-site instead of evacuating them, slows aging, boosts wood/hunt, and exempts production from taxes', () => {
+    const bus = new EventBus();
+    const state = makeTestState();
+    state.resources.gold = 500;
+    state.resources.plank = 20;
+    state.resources.stone = 20;
+    state.resources.log = 20;
+
+    // 1. Upgrade self-supply priority test
+    assert.equal(placeBuilding(state, bus, 'sawmill', 11, 14), true);
+    const sawmill = state.buildings.find((b) => b.type === 'sawmill')!;
+    completeBuildingConstruction(state, bus, sawmill);
+    assert.equal(upgradeBuilding(state, bus, sawmill.id), true);
+    sawmill.outputBuffer.plank = 4;
+    const carrier = state.townies.find((t) => (t.roleType ?? 'worker') === 'worker')!;
+    findBestHaulJob(state, carrier);
+    assert.ok((sawmill.constructionDelivered?.plank ?? 0) > 0, 'Self-produced plank should be consumed directly by upgrading sawmill');
+
+    // 2. Slower aging check (full 30s day loses < 2.0 condition)
+    const condBefore = sawmill.condition ?? 100;
+    tickFires(state, bus, 30);
+    const lost = condBefore - (sawmill.condition ?? 100);
+    assert.ok(lost > 0 && lost < 2.0, `Aging wear should be gentle (<2/day), got ${lost}`);
+
+    // 3. Woodcutter produces 2 logs and Hunter produces 4 meat (or 2 meat + 1 hide without arrows)
+    assert.equal(BUILDINGS.woodcutter.recipe?.output?.amount, 2);
+    assert.equal(BUILDINGS.hunter_lodge.recipe?.output?.amount, 4);
+    state.resources.arrows = 0;
+    assert.equal(placeBuilding(state, bus, 'hunter_lodge', 10, 11), true);
+    const hunter = state.buildings.find((b) => b.type === 'hunter_lodge')!;
+    completeBuildingConstruction(state, bus, hunter);
+    for (let i = 0; i < 300; i++) {
+      tickTownies(state, bus, 0.1);
+      if ((hunter.outputBuffer.raw_meat ?? 0) >= 2) break;
+    }
+    assert.ok(
+      (hunter.outputBuffer.raw_meat ?? 0) >= 2 || state.resources.raw_meat >= 2,
+      'Hunter trap fallback should yield 2 raw_meat'
+    );
+
+    // 4. Furniture wears when houses < 4 & Production buildings pay 0 tax
+    state.resources.furniture = 3;
+    state.day = 1;
+    state.dayProgress = 0.99;
+    tickEconomy(state, bus, 1.0); // rolls into even day 2
+    assert.equal(state.resources.furniture, 2, 'Furniture should still depreciate by 1 even with 2 townhouses (<4)');
+
+    // Tax check: sawmill + hunter_lodge add 0 tax; only 2 townhouses (6 residents * 3g = 18g) are taxed
+    assert.equal(state.economy.lastDayTaxIncome, 18, 'Production buildings must not generate tax');
   });
 });
 

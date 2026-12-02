@@ -1,5 +1,19 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v2.1.0 (4 座 3×3 季節輪替節慶地標、全物資消耗閉環、升級自給優先與真實平衡大調校)
+- **Four 3×3 Grand Civic Landmarks & Seasonal Rotation (`ResourceDef.ts` / `BuildingSystem.ts` / `TownieAI.ts` / `SpriteBank.ts`)**:
+  - 擴充至 **48 種建築**：新增 4 座 **`3×3`** 建築（含 `SpriteBank` `construction_3x3` 與 `212×184/196px` 防裁切離屏精靈圖）：**🎋 節慶柱 (`festival_pillar`)**、**🏟️ 大廣場 (`grand_plaza`)**、**⚔️ 競技場 (`arena`)**、**🕍 大教堂 (`cathedral`，獨立高投資長期地標：`buildTimeSec: 28`、`45 石 + 30 木板 + 14 陶土 + 8 陶器 + 4 金塊 + 8 工具 + 6 鐵製品 + 450 金幣`)**。
+  - 新增 `syncSeasonalFestivalRotation()` 依春（節慶柱花神舞會 `1.4×`）／夏（競技場比武 `1.35×`）／秋（大廣場豐收饗宴 `1.25×`）／冬（大教堂抗寒祝聖＋歲末華服盛典）自動切換主題與可用配方。
+- **Terminal Sinks & Tavern Meat Pairings**:
+  - 完整補齊 7 項終端／低消耗物資閉環：競技場消耗 `sword`、`armor`、`arrows`；大廣場／大教堂／節慶柱消耗 `jewelry`、`clothes`、`pottery`、`clay`、`fabric`、`herbs`、`bread`、`sausage`、`ale`。
+  - **🍺 酒館 (`tavern`)** 擴充為多配方營業：支援 `ale + sausage`（+18 金）與 `ale + cured_meat`（+15 金），缺下酒菜時自動降級純供 `ale`/`wheat`（+6 金）。
+  - 修正 `<4` 棟民宅時 `furniture` 每日零損耗漏洞（`Math.ceil(houses / 4)`）、新增冬季成衣常態磨耗與繁榮期金飾偶發消耗。
+- **Upgrade Self-Supply & Gameplay Balance (`LogisticsManager.ts` / `GameState.ts` / `EconomySystem.ts`)**:
+  - `LogisticsManager` Priority 0.5 於 `dst.isUpgrading` 時優先原地吸收自身 `outputBuffer` 轉入 `constructionDelivered`，Priority 2 禁止搬走自產升級建材，徹底解決升級廠房素材被抽空繞路問題。
+  - 建築老化速度 `baseWear` 調慢 ~3×（`0.025 / 0.04 / 0.055` per sec）；大幅提升 `easy / normal / hard` 開局物資與初期木炭；`woodcutter` 提升至每次 `2 log`，`hunter_lodge` 提升至 `4 raw_meat + 1 hide`（無箭陷阱 `2 raw_meat + 1 hide`）；居民 `hungerRate` 調緩為 `1.9 / 1.6 / 1.35`（~0.75 餐／日）並平滑民心扣減上限。
+  - **稅收邊界**：明確維護僅對 `townhouse`（居家）與 `market` / `tavern` / `grand_plaza` / `arena`（特定商業娛樂場所）計稅，所有生產與採集建築完全免稅。
+- **Future Roadmap Note**: 預留「裝飾建築系統（`decor`）」至 `v2.2+`。
+
 ## v2.0.0 (四礦分類熔煉與軍工家具鏈、農畜醫衛與家居分工、商隊驛站貿易與雙排不跳動介面)
 - **Mineral Deposits, Smelting Intermediates & Multi-Recipe Industrial/Military/Furniture Chain**:
   - `WorldMap.ts` 擴充石材（`stone`）、陶土（`clay`，河岸優先）、鐵（`iron`）、金（`gold`）四類獨立礦脈生成與地圖切換保底，並強化鄰近判定 `isNearDeposit`。

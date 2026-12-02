@@ -1096,6 +1096,228 @@ function bakeChurch(): BakedSprite {
   return { canvas, anchorX: ax, anchorY: ay };
 }
 
+function bakeFestivalPillar(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(212, 184);
+  const ax = 106;
+  const ay = 78;
+  drawGroundPad(ctx, ax, ay, 3, 3, 'rgba(92,130,66,0.58)', 'rgba(68,98,48,0.48)');
+
+  // Circular cobblestone dance court & flower beds
+  const court = [
+    isoPt(ax, ay, 0.28, 0.28),
+    isoPt(ax, ay, 2.72, 0.28),
+    isoPt(ax, ay, 2.72, 2.72),
+    isoPt(ax, ay, 0.28, 2.72),
+  ];
+  fillPixelPoly(
+    ctx,
+    court,
+    (x, y) => ((x + y) % 4 === 0 ? '#a8a29e' : '#78716c'),
+    '#44403c'
+  );
+
+  // Corner flower/ribbon stands
+  for (const [fx, fy, col] of [
+    [0.55, 0.55, '#f43f5e'],
+    [2.45, 0.55, '#f59e0b'],
+    [0.55, 2.45, '#3b82f6'],
+    [2.45, 2.45, '#22c55e'],
+  ] as [number, number, string][]) {
+    const p = isoPt(ax, ay, fx, fy, 0);
+    ctx.fillStyle = '#5c381c';
+    ctx.fillRect(p[0] - 5, p[1] - 4, 10, 5);
+    ctx.fillStyle = col;
+    ctx.fillRect(p[0] - 4, p[1] - 7, 8, 4);
+  }
+
+  // Central stone plinth & tall Maypole pillar with bright festival ribbons
+  drawPixelIsoBox(ctx, ax, ay, 1.15, 1.15, 0.7, 0.7, 0, 8, 'stone');
+  const poleBase = isoPt(ax, ay, 1.5, 1.5, 8);
+  const poleTop: [number, number] = [poleBase[0], poleBase[1] - 56];
+
+  ctx.fillStyle = '#3b2412';
+  ctx.fillRect(poleBase[0] - 3, poleTop[1], 6, 56);
+  ctx.fillStyle = '#e5c185';
+  ctx.fillRect(poleBase[0] - 2, poleTop[1] + 1, 4, 54);
+  // Barber-pole festive stripe bands
+  for (let y = poleTop[1] + 6; y < poleBase[1] - 4; y += 6) {
+    ctx.fillStyle = (y / 6) % 2 === 0 ? '#dc2626' : '#facc15';
+    ctx.fillRect(poleBase[0] - 2, y, 4, 2);
+  }
+
+  // Radiant crown hoop & colorful streaming ribbons
+  ctx.fillStyle = '#22c55e';
+  ctx.fillRect(poleTop[0] - 10, poleTop[1] + 4, 20, 4);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(poleTop[0] - 3, poleTop[1] - 4, 6, 6);
+
+  const ribbonTargets = [
+    [isoPt(ax, ay, 0.7, 2.1, 3), '#ef4444'],
+    [isoPt(ax, ay, 2.2, 0.7, 3), '#38bdf8'],
+    [isoPt(ax, ay, 2.1, 2.2, 3), '#facc15'],
+    [isoPt(ax, ay, 0.8, 0.8, 3), '#f472b6'],
+  ] as [[number, number], string][];
+  for (const [end, col] of ribbonTargets) {
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(poleTop[0], poleTop[1] + 6);
+    ctx.lineTo(end[0], end[1]);
+    ctx.stroke();
+  }
+
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeGrandPlaza(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(212, 184);
+  const ax = 106;
+  const ay = 78;
+  drawGroundPad(ctx, ax, ay, 3, 3, 'rgba(130,110,88,0.6)', 'rgba(95,78,60,0.5)');
+
+  // Grand checkerboard terracotta & sandstone plaza pavement
+  const pad = [
+    isoPt(ax, ay, 0.08, 0.08),
+    isoPt(ax, ay, 2.92, 0.08),
+    isoPt(ax, ay, 2.92, 2.92),
+    isoPt(ax, ay, 0.08, 2.92),
+  ];
+  fillPixelPoly(
+    ctx,
+    pad,
+    (x, y) => {
+      const check = (Math.floor(x / 6) + Math.floor(y / 3)) % 2 === 0;
+      return check ? '#d6c3a5' : '#b45309';
+    },
+    '#44403c'
+  );
+
+  // Corner festive canopies (harvest & gala pavilions)
+  const booths: { gx: number; gy: number; stripe: string }[] = [
+    { gx: 0.24, gy: 0.26, stripe: '#dc2626' },
+    { gx: 2.02, gy: 0.26, stripe: '#2563eb' },
+    { gx: 0.24, gy: 2.02, stripe: '#ca8a04' },
+  ];
+  for (const s of booths) {
+    drawPixelIsoBox(ctx, ax, ay, s.gx, s.gy, 0.72, 0.72, 0, 8, 'wood', '#f5e6c8');
+    const t = isoPt(ax, ay, s.gx, s.gy, 15);
+    const r = isoPt(ax, ay, s.gx + 0.74, s.gy, 15);
+    const b = isoPt(ax, ay, s.gx + 0.74, s.gy + 0.74, 13);
+    const l = isoPt(ax, ay, s.gx, s.gy + 0.74, 13);
+    fillPixelPoly(ctx, [t, r, b, l], (x) => (Math.floor(x / 3) % 2 === 0 ? s.stripe : '#fef3c7'), '#29140c');
+  }
+
+  // Central tiered fountain & royal banner spire
+  drawPixelIsoBox(ctx, ax, ay, 1.05, 1.05, 0.9, 0.9, 0, 7, 'stone', '#38bdf8');
+  drawPixelIsoBox(ctx, ax, ay, 1.3, 1.3, 0.4, 0.4, 7, 9, 'stone', '#bae6fd');
+  const fTop = isoPt(ax, ay, 1.5, 1.5, 16);
+  ctx.fillStyle = '#e0f2fe';
+  ctx.fillRect(fTop[0] - 2, fTop[1] - 7, 4, 7);
+  ctx.fillRect(fTop[0] - 5, fTop[1] - 5, 10, 2);
+
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeArena(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(212, 184);
+  const ax = 106;
+  const ay = 78;
+  drawGroundPad(ctx, ax, ay, 3, 3, 'rgba(116,96,68,0.62)', 'rgba(84,68,48,0.5)');
+
+  // Outer perimeter grandstand tiers
+  drawPixelIsoBox(ctx, ax, ay, 0.12, 0.12, 2.76, 0.56, 0, 16, 'stone', '#a89f91');
+  drawPixelIsoBox(ctx, ax, ay, 0.12, 0.68, 0.56, 2.2, 0, 16, 'stone', '#a89f91');
+  drawPixelIsoBox(ctx, ax, ay, 2.32, 0.68, 0.56, 2.2, 0, 14, 'stone', '#94a3b8');
+  drawPixelIsoBox(ctx, ax, ay, 0.68, 2.36, 1.64, 0.52, 0, 11, 'stone', '#94a3b8');
+
+  // Sandy tournament ground inside ring
+  const sand = [
+    isoPt(ax, ay, 0.68, 0.68, 1),
+    isoPt(ax, ay, 2.32, 0.68, 1),
+    isoPt(ax, ay, 2.32, 2.36, 1),
+    isoPt(ax, ay, 0.68, 2.36, 1),
+  ];
+  fillPixelPoly(
+    ctx,
+    sand,
+    (x, y) => ((x + y) % 5 === 0 ? '#d97706' : '#eab308'),
+    '#78350f'
+  );
+
+  // Central wooden jousting tilt fence
+  const f1 = isoPt(ax, ay, 0.9, 1.5, 2);
+  const f2 = isoPt(ax, ay, 2.1, 1.5, 2);
+  ctx.strokeStyle = '#5c381c';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(f1[0], f1[1]);
+  ctx.lineTo(f2[0], f2[1]);
+  ctx.stroke();
+
+  // Royal crimson & blue grandstands + banners
+  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 0.9, 0.58, 16, 10, 'shingle_red', 'timber');
+  drawPixelGableRoof(ctx, ax, ay, 1.98, 0.12, 0.9, 0.58, 16, 10, 'shingle_blue', 'timber');
+  for (const [bx, by, col] of [
+    [0.2, 0.2, '#ef4444'],
+    [2.75, 0.2, '#3b82f6'],
+    [0.2, 2.75, '#facc15'],
+    [2.75, 2.75, '#ef4444'],
+  ] as [number, number, string][]) {
+    const bp = isoPt(ax, ay, bx, by, 14);
+    ctx.fillStyle = '#3b2412';
+    ctx.fillRect(bp[0], bp[1] - 14, 2, 14);
+    ctx.fillStyle = col;
+    ctx.fillRect(bp[0] + 2, bp[1] - 14, 7, 5);
+  }
+
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeCathedral(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(212, 196);
+  const ax = 106;
+  const ay = 92;
+  drawGroundPad(ctx, ax, ay, 3, 3, 'rgba(98,94,88,0.58)', 'rgba(72,68,64,0.48)');
+
+  // Grand stone transept & nave hall
+  drawPixelIsoBox(ctx, ax, ay, 0.22, 0.45, 2.52, 1.9, 0, 26, 'stone');
+  drawPixelGableRoof(ctx, ax, ay, 0.18, 0.42, 2.6, 1.96, 25, 20, 'shingle_blue', 'stone');
+
+  // Twin towering Gothic bell spires at front corners
+  const drawSpire = (gx: number, gy: number) => {
+    drawPixelIsoBox(ctx, ax, ay, gx, gy, 0.82, 0.82, 24, 32, 'stone');
+    const t = isoPt(ax, ay, gx, gy, 56);
+    const r = isoPt(ax, ay, gx + 0.82, gy, 56);
+    const b = isoPt(ax, ay, gx + 0.82, gy + 0.82, 56);
+    const l = isoPt(ax, ay, gx, gy + 0.82, 56);
+    const apex: [number, number] = [
+      Math.round((t[0] + b[0]) * 0.5),
+      Math.round((t[1] + b[1]) * 0.5 - 26),
+    ];
+    fillPixelPoly(ctx, [l, b, apex], (x, y) => textureColor('shingle_blue', x, y, 'dark'), '#1e293b');
+    fillPixelPoly(ctx, [b, r, apex], (x, y) => textureColor('shingle_blue', x, y, 'light'), '#1e293b');
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(apex[0] - 1, apex[1] - 8, 2, 8);
+    ctx.fillRect(apex[0] - 3, apex[1] - 6, 6, 2);
+  };
+  drawSpire(0.24, 1.48);
+  drawSpire(1.48, 0.24);
+
+  // Stained glass rose window & grand arched cathedral portal
+  const rose = isoPt(ax, ay, 1.85, 2.34, 18);
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(rose[0] - 6, rose[1] - 6, 12, 12);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(rose[0] - 5, rose[1] - 5, 10, 10);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(rose[0] - 2, rose[1] - 2, 4, 4);
+
+  const door = isoPt(ax, ay, 1.85, 2.36, 0);
+  drawPixelDoor(ctx, door[0] - 5, door[1] - 14, 10, 14);
+
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
 function bakeHerbary(): BakedSprite {
   const { canvas, ctx } = makeCanvas(76, 80);
   const ax = 38;
@@ -1396,10 +1618,11 @@ function bakeBlacksmith(working: boolean): BakedSprite {
 }
 
 function bakeConstructionSite(w: number, h: number): BakedSprite {
+  const isHuge = w >= 3 || h >= 3;
   const isLarge = w > 1 || h > 1;
-  const { canvas, ctx } = makeCanvas(isLarge ? 136 : 76, isLarge ? 124 : 76);
-  const ax = isLarge ? 68 : 38;
-  const ay = isLarge ? 58 : 38;
+  const { canvas, ctx } = makeCanvas(isHuge ? 212 : isLarge ? 136 : 76, isHuge ? 180 : isLarge ? 124 : 76);
+  const ax = isHuge ? 106 : isLarge ? 68 : 38;
+  const ay = isHuge ? 78 : isLarge ? 58 : 38;
 
   // Excavated dirt construction pad
   drawGroundPad(ctx, ax, ay, w, h, '#8c6b43', '#755734');
@@ -2189,6 +2412,7 @@ export class SpriteBank {
 
     this.buildings.set('construction_1x1', bakeConstructionSite(1, 1));
     this.buildings.set('construction_2x2', bakeConstructionSite(2, 2));
+    this.buildings.set('construction_3x3', bakeConstructionSite(3, 3));
     this.buildings.set('warehouse', bakeWarehouse());
     this.buildings.set('townhouse', bakeTownhouse());
     this.buildings.set('labor_camp', bakeLaborCamp());
@@ -2239,6 +2463,10 @@ export class SpriteBank {
     this.buildings.set('market', bakeMarket());
     this.buildings.set('trading_post', bakeTradingPost());
     this.buildings.set('church', bakeChurch());
+    this.buildings.set('festival_pillar', bakeFestivalPillar());
+    this.buildings.set('grand_plaza', bakeGrandPlaza());
+    this.buildings.set('arena', bakeArena());
+    this.buildings.set('cathedral', bakeCathedral());
     this.buildings.set('town_hall', bakeTownHall());
 
     this.flames = [bakeFireFlame(0), bakeFireFlame(1)];
@@ -2270,6 +2498,7 @@ export class SpriteBank {
 
   getConstructionSite(width: number, height: number): BakedSprite {
     this.ensureBaked();
+    if (width >= 3 || height >= 3) return this.buildings.get('construction_3x3')!;
     return this.buildings.get(width > 1 || height > 1 ? 'construction_2x2' : 'construction_1x1')!;
   }
 

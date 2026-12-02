@@ -245,6 +245,24 @@ export function findBestHaulJob(
     if (dst.isConstructed && !dst.isUpgrading) continue;
     if (dst.isOnFire || dst.unreachableCooldown > 0) continue;
     const reqs = getRequiredSiteMaterials(dst);
+    // Self-supply first: if an upgrading building already produced its own upgrade material, consume it on-site!
+    if (dst.isUpgrading) {
+      if (!dst.constructionDelivered) dst.constructionDelivered = {};
+      for (const r of reqs) {
+        const curRem = r.required - r.delivered;
+        if (curRem <= 0) continue;
+        const availSelf =
+          getBufferAmount(dst.outputBuffer, r.resource) -
+          getBufferAmount(dst.reservedOut, r.resource);
+        if (availSelf > 0) {
+          const take = Math.min(curRem, availSelf);
+          addBufferAmount(dst.outputBuffer, r.resource, -take);
+          dst.constructionDelivered[r.resource] =
+            (dst.constructionDelivered[r.resource] ?? 0) + take;
+          r.delivered += take;
+        }
+      }
+    }
     for (const r of reqs) {
       const reserved = getBufferAmount(dst.reservedIn, r.resource);
       const remaining = r.required - r.delivered - reserved;
@@ -380,6 +398,13 @@ export function findBestHaulJob(
     for (const res of candidates) {
       if (RESOURCES[res].nonWarehouse) continue;
       if (!canStoreResource(state, res)) continue;
+      // Do not haul away self-produced materials if this building itself is upgrading and needs them
+      if (src.isUpgrading) {
+        const needed = getRequiredSiteMaterials(src).find(
+          (r) => r.resource === res && r.required - r.delivered - getBufferAmount(src.reservedIn, res) > 0
+        );
+        if (needed) continue;
+      }
       const avail = getBufferAmount(src.outputBuffer, res) - getBufferAmount(src.reservedOut, res);
       if (avail <= 0) continue;
 

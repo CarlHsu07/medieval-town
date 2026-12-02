@@ -118,6 +118,14 @@ export const TOWN_ACHIEVEMENTS: AchievementDef[] = [
       (s.resources.armor ?? 0) >= 3 &&
       (s.resources.arrows ?? 0) >= 3,
   },
+  {
+    id: 'festival_patron',
+    icon: '🎪',
+    title: '萬民同慶',
+    desc: '累計舉辦 3 場城鎮慶典或競技場比武大賽',
+    check: (s) =>
+      (s.almanac?.festivalsHosted ?? 0) + (s.almanac?.tournamentsHeld ?? 0) >= 3,
+  },
 ];
 
 export function getCurrentTownTitle(state: GameState): MilestoneDef {

@@ -340,5 +340,10 @@ function sanitizeLoadedState(state: GameState): GameState {
     w.prevX = w.x;
     w.prevY = w.y;
   }
+  state.festivalBuffDays ??= 0;
+  if (state.almanac) {
+    state.almanac.festivalsHosted ??= 0;
+    state.almanac.tournamentsHeld ??= 0;
+  }
   return state;
 }

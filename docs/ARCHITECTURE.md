@@ -1,6 +1,6 @@
 # 《中世紀小鎮 Medieval Town》完整技術架構與開發指南 (Architecture & Developer Spec)
 
-> 本文件整併原設計文件與 `v1.0–v2.0.0` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
+> 本文件整併原設計文件與 `v1.0–v2.1.0` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
 
 ---
 
@@ -10,9 +10,9 @@
 | :--- | :--- |
 | **遊戲類型** | 2D 等角（2:1 Isometric）中世紀城鎮模擬經營遊戲 |
 | **技術架構** | Zero-Framework Vanilla **TypeScript** + **HTML5 Canvas 2D** + **Vite 5** |
-| **核心規模** | **44 種建築**、**34 種物資**、**4 類獨立礦脈**、四季/年鑑事件、商隊貿易、居家分工與居民狀態機 |
+| **核心規模** | **48 種建築**、**34 種物資**、**4 類獨立礦脈**、四季自動輪替慶典、商隊貿易、居家分工與居民狀態機 |
 | **部署模式** | 1) PWA 靜態站台（`dist/` + `sw.js` + `version.json`）<br/>2) 單檔離線版（`dist-single/index.html` via `vite-plugin-singlefile`） |
-| **品質把關** | 17 組 29 項無頭模擬測試（`node:test`）、嚴格型別檢查（`tsc --noEmit`）、390×844 行動端實機 E2E 驗證 |
+| **品質把關** | 19 組 31 項無頭模擬測試（`node:test`）、嚴格型別檢查（`tsc --noEmit`）、390×844 行動端實機 E2E 驗證 |
 
 ---
 
@@ -106,16 +106,21 @@ medieval-town/
 
 ---
 
-## 4. 44 種建築一覽表（`BUILDINGS` · 6 分類）
+## 4. 48 種建築一覽表（`BUILDINGS` · 6 分類）
 
 | 分類 | 建築清單（ID 與名稱） |
 | :--- | :--- |
 | **道路 (`road`)** | `road` 土路、`cobble_road` 石板路 |
-| **民生 (`civic`)** | `townhouse` 民宅、`labor_camp` 工寮、`well` 水井、`fire_tower` 消防望樓、`repair_workshop` 修繕工坊、`herbary` 草藥鋪、`infirmary` 藥劑醫館、`tavern` 酒館、`church` 教堂 |
+| **民生 (`civic`)** | `townhouse` 民宅、`labor_camp` 工寮、`well` 水井、`fire_tower` 消防望樓、`repair_workshop` 修繕工坊、`herbary` 草藥鋪、`infirmary` 藥劑醫館、`tavern` 酒館（麥酒/香腸/燻肉套餐）、`church` 教堂、`festival_pillar` 節慶柱（3×3）、`grand_plaza` 大廣場（3×3）、`arena` 競技場（3×3）、`cathedral` 大教堂（3×3 獨立重資源地標） |
 | **採集 (`gather`)** | `woodcutter` 伐木小屋、`hunter_lodge` 獵人小屋、`farm` 農田、`herb_garden` 藥草園、`sheep_farm` 牧羊場、`pig_farm` 養豬場、`fisherman` 漁夫小屋、`quarry` 採石場、`clay_pit` 黏土坑、`iron_mine` 鐵礦場（可切換採石）、`gold_mine` 金礦坑（可切換採石） |
 | **礦冶軍工 (`industry`)** | `sawmill` 鋸木廠、`charcoal_kiln` 木炭窯、`smelter` 熔煉爐（鐵錠/金塊）、`pottery_kiln` 陶器窯、`blacksmith` 鍛造坊（工具/鐵製品）、`furniture_shop` 家具坊、`goldsmith` 金工坊（金飾/鑄幣）、`fletcher` 製箭坊（鐵鏃/木石箭）、`armory` 軍械坊（刀劍/鎧甲） |
 | **民生加工 (`craft`)** | `windmill` 風車磨坊、`bakery` 麵包坊、`butcher` 肉舖（屠宰/香腸）、`smokehouse` 燻肉坊、`brewery` 釀酒廠、`weaver` 織布坊、`tailor` 裁縫鋪、`tannery` 製革廠、`cobbler` 鞋匠鋪 |
 | **樞紐 (`hub`)** | `warehouse` 倉庫（`320` 格起）、`market` 市集、`trading_post` 馬車驛站、`town_hall` 市政廳（`140` 格起、就近取糧與民宅稅收 `+25%`） |
+
+### 4.1 v2.1.0 經濟閉環、稅制與後期 Roadmap 預留
+- **四季自動輪替慶典與終端去化**：`festival_pillar`、`grand_plaza`、`arena`、`cathedral` 隨四季自動切換主題與可用配方，完整消納 `sword`、`armor`、`arrows`、`jewelry`、`clothes`、`furniture`、`pottery`、`clay`；`tavern` 同步供應麥酒搭 `sausage` / `cured_meat` 下酒套餐。
+- **升級自給優先與稅收邊界**：`LogisticsManager` 於升級備料優先就地耗用自身 `outputBuffer`（防被搬走）；每日收稅嚴格僅針對 `townhouse`（居家）與 `market`、`tavern`、`grand_plaza`、`arena`（營業娛樂場所），**所有生產與採集場所完全免稅**。
+- **後期預留項目（`v2.2+` Roadmap）**：**裝飾建築系統（`decor` 分類：花圃、噴泉、石像、王國戰旗、街燈、林蔭樹籬與環境魅力光環）** 與軍事駐防／防衛系統已於路線圖保留，將於後續版本實作。
 
 ---
 
@@ -124,7 +129,7 @@ medieval-town/
 - **Save Schema v3（`SaveManager.ts`）**：地圖地塊陣列採用 RLE 行程壓縮（`packedTiles`）大幅降低 `localStorage` 體積，並維持 `v1`、`v2` 舊存檔自動遷移。
 
 ```bash
-# 1. 執行 17 suites / 29 項模擬引擎整合測試
+# 1. 執行 19 suites / 31 項模擬引擎整合測試
 npm test
 
 # 2. TypeScript 嚴格檢查 + 雙模式生產建置 (dist/ 與 dist-single/)
@@ -136,5 +141,5 @@ npx vite preview --host 127.0.0.1 --port 4173 --strictPort
 
 每次更新發布時，請同步確認：
 1. `src/core/version.ts`、`public/version.json`、`public/sw.js`（`CACHE_NAME`）與 `package.json` 四處版本號完全一致。
-2. Git push 至 `origin main` 並部署 Vercel 生產環境（確認線上 `/version.json`）。
+2. Git push 至 `origin main` 並部署 Vercel 生產環境（`vercel --prod --yes`，確認線上 `/version.json`）。
 3. 同步更新 Google Drive 專案資料夾內的來源碼壓縮包、單檔離線 HTML 與技術文件。

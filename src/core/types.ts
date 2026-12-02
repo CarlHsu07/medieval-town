@@ -72,6 +72,10 @@ export type BuildingType =
   | 'infirmary'
   | 'tavern'
   | 'church'
+  | 'festival_pillar'
+  | 'grand_plaza'
+  | 'arena'
+  | 'cathedral'
   | 'woodcutter'
   | 'hunter_lodge'
   | 'farm'
@@ -410,6 +414,8 @@ export interface AlmanacState {
   firesExtinguished: number;
   repairsCompleted: number;
   healingsCompleted: number;
+  festivalsHosted?: number;
+  tournamentsHeld?: number;
   unlockedMilestones: string[];
   unlockedAchievements: string[];
   eventsLog: ChronicleEntry[];
@@ -425,6 +431,8 @@ export interface GameState {
   dayProgress: number;
   season: SeasonType;
   year: number;
+  festivalBuffDays?: number;
+  festivalTheme?: string;
   nextEntityId: number;
   mapSize: number;
   tiles: TileData[];

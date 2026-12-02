@@ -544,7 +544,8 @@ export class HudController {
         (state.resources.cured_meat ?? 0)
     );
     const sm = getSeasonModifiers(state.season);
-    this.el('hud-day').textContent = `${sm.icon} ${sm.name} ${state.year ?? 1}年 第${state.day}天`;
+    const festTag = (state.festivalBuffDays ?? 0) > 0 ? ` 🎪` : '';
+    this.el('hud-day').textContent = `${sm.icon} ${sm.name} ${state.year ?? 1}年 第${state.day}天${festTag}`;
     this.el('hud-day-bar').style.width = `${Math.round(state.dayProgress * 100)}%`;
 
     const happyEl = this.el('res-happy');
@@ -762,6 +763,14 @@ export class HudController {
         }
         if (def.dailyCommerceGold) {
           detailsHtml += `<div class="insp-row"><span>每日商業收益</span><strong>+${Math.round(def.dailyCommerceGold * ageInfo.taxMult)} 💰</strong></div>`;
+        }
+        if ((state.festivalBuffDays ?? 0) > 0 && (b.type === 'grand_plaza' || b.type === 'festival_pillar')) {
+          detailsHtml += `<div class="insp-row"><span>慶典狀態</span><strong style="color:#fde047">🎪 慶典歡騰（剩 ${state.festivalBuffDays} 天 · +8民心/+15%稅）</strong></div>`;
+        }
+        if (b.type === 'arena') {
+          detailsHtml += `<div class="insp-row"><span>當季特色</span><strong>${state.season === 'summer' ? '☀️ 夏季比武主場 (1.35× 門票)' : '⚔️ 跨季比武／射箭自動輪替'}</strong></div>`;
+        } else if (b.type === 'cathedral') {
+          detailsHtml += `<div class="insp-row"><span>宗教庇護</span><strong style="color:#bae6fd">🕍 減半建築老化扣心 · 全鎮抗病賜福</strong></div>`;
         }
         if (activeRecipe?.inputs && activeRecipe.inputs.length > 0) {
           for (const ing of activeRecipe.inputs) {

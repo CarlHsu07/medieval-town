@@ -47,6 +47,8 @@ export function createDefaultAlmanacState(pop = 6): AlmanacState {
     firesExtinguished: 0,
     repairsCompleted: 0,
     healingsCompleted: 0,
+    festivalsHosted: 0,
+    tournamentsHeld: 0,
     unlockedMilestones: ['hamlet'],
     unlockedAchievements: [],
     eventsLog: [{ day: 1, year: 1, season: 'spring', text: '🏰 王國基石奠定，首批拓荒者抵達橡木谷地。' }],
@@ -176,6 +178,7 @@ const DIFFICULTY_STARTER: Record<
     log: number;
     plank: number;
     stone: number;
+    charcoal: number;
     tools: number;
     bread: number;
     fish: number;
@@ -184,9 +187,9 @@ const DIFFICULTY_STARTER: Record<
     herbs: number;
   }
 > = {
-  easy: { gold: 360, log: 24, plank: 36, stone: 16, tools: 6, bread: 20, fish: 8, wheat: 12, arrows: 12, herbs: 4 },
-  normal: { gold: 200, log: 16, plank: 24, stone: 10, tools: 4, bread: 14, fish: 6, wheat: 10, arrows: 8, herbs: 2 },
-  hard: { gold: 95, log: 10, plank: 14, stone: 6, tools: 2, bread: 8, fish: 4, wheat: 6, arrows: 4, herbs: 1 },
+  easy: { gold: 480, log: 40, plank: 50, stone: 26, charcoal: 10, tools: 8, bread: 32, fish: 14, wheat: 18, arrows: 18, herbs: 6 },
+  normal: { gold: 300, log: 28, plank: 36, stone: 18, charcoal: 6, tools: 6, bread: 24, fish: 10, wheat: 14, arrows: 12, herbs: 4 },
+  hard: { gold: 150, log: 18, plank: 22, stone: 10, charcoal: 3, tools: 3, bread: 14, fish: 6, wheat: 10, arrows: 8, herbs: 2 },
 };
 
 export function createInitialGameState(options?: {
@@ -217,6 +220,7 @@ export function createInitialGameState(options?: {
     dayProgress: 0,
     season: 'spring',
     year: 1,
+    festivalBuffDays: 0,
     nextEntityId: 1,
     mapSize,
     tiles: generateValleyTiles(mapSize, seed, terrain),
@@ -226,6 +230,7 @@ export function createInitialGameState(options?: {
       log: starter.log,
       plank: starter.plank,
       stone: starter.stone,
+      charcoal: starter.charcoal,
       tools: starter.tools,
       wheat: starter.wheat,
       bread: starter.bread,
@@ -240,6 +245,7 @@ export function createInitialGameState(options?: {
       log: starter.log,
       plank: starter.plank,
       stone: starter.stone,
+      charcoal: starter.charcoal,
       tools: starter.tools,
       wheat: starter.wheat,
       bread: starter.bread,
