@@ -66,9 +66,13 @@ function tileHash(x: number, y: number, salt: number): number {
 export class TerrainCache {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
+  private prevCanvas: HTMLCanvasElement;
+  private prevCtx: CanvasRenderingContext2D;
   private dirty = true;
   private lastMapSize = -1;
   private lastSeason: SeasonType | null = null;
+  private transitionTimer = 0;
+  private readonly transitionDuration = 2.8;
   originX = 0;
   originY = 0;
 
@@ -77,6 +81,11 @@ export class TerrainCache {
     const ctx = this.canvas.getContext('2d');
     if (!ctx) throw new Error('2D context unavailable for TerrainCache');
     this.ctx = ctx;
+
+    this.prevCanvas = document.createElement('canvas');
+    const pCtx = this.prevCanvas.getContext('2d');
+    if (!pCtx) throw new Error('2D prev context unavailable for TerrainCache');
+    this.prevCtx = pCtx;
   }
 
   markDirty(): void {
@@ -88,11 +97,60 @@ export class TerrainCache {
     if (!this.dirty && this.lastMapSize === state.mapSize && this.lastSeason === season) {
       return this.canvas;
     }
+    if (
+      this.lastSeason !== null &&
+      this.lastSeason !== season &&
+      this.lastMapSize === state.mapSize &&
+      this.canvas.width > 0 &&
+      this.canvas.height > 0
+    ) {
+      if (
+        this.prevCanvas.width !== this.canvas.width ||
+        this.prevCanvas.height !== this.canvas.height
+      ) {
+        this.prevCanvas.width = this.canvas.width;
+        this.prevCanvas.height = this.canvas.height;
+      }
+      this.prevCtx.clearRect(0, 0, this.prevCanvas.width, this.prevCanvas.height);
+      this.prevCtx.drawImage(this.canvas, 0, 0);
+      this.transitionTimer = this.transitionDuration;
+    }
     this.rebuild(state);
     this.lastMapSize = state.mapSize;
     this.lastSeason = season;
     this.dirty = false;
     return this.canvas;
+  }
+
+  renderToContext(
+    targetCtx: CanvasRenderingContext2D,
+    state: GameState,
+    realDt: number,
+    smoothTransition: boolean
+  ): void {
+    this.ensureBuilt(state);
+    if (!smoothTransition) {
+      this.transitionTimer = 0;
+    }
+    if (
+      this.transitionTimer > 0 &&
+      this.prevCanvas.width === this.canvas.width &&
+      this.prevCanvas.height === this.canvas.height
+    ) {
+      const progress = Math.max(
+        0,
+        Math.min(1, 1 - this.transitionTimer / this.transitionDuration)
+      );
+      const smooth = progress * progress * (3 - 2 * progress);
+      targetCtx.drawImage(this.prevCanvas, -this.originX, -this.originY);
+      targetCtx.save();
+      targetCtx.globalAlpha = smooth;
+      targetCtx.drawImage(this.canvas, -this.originX, -this.originY);
+      targetCtx.restore();
+      this.transitionTimer = Math.max(0, this.transitionTimer - Math.max(0, realDt));
+      return;
+    }
+    targetCtx.drawImage(this.canvas, -this.originX, -this.originY);
   }
 
   private rebuild(state: GameState): void {
@@ -145,6 +203,16 @@ export class TerrainCache {
           ctx.fillStyle = pal.grass[tile.variant % pal.grass.length];
         }
         ctx.fill();
+
+        if (
+          tile.depositType &&
+          tile.depositMax &&
+          tile.depositAmount !== undefined &&
+          tile.depositAmount < tile.depositMax * 0.28
+        ) {
+          ctx.fillStyle = 'rgba(20, 14, 10, 0.22)';
+          ctx.fill();
+        }
 
         // Crisp subtle grid edge
         ctx.strokeStyle =

@@ -7,10 +7,10 @@ import {
   completeBuildingConstruction,
   completeBuildingRepair,
   completeBuildingUpgrade,
-  getActiveRecipe,
   getArtisanRepairCost,
   getBuildingById,
   getMissingSiteMaterialHint,
+  getRecipeForSlot,
   isRoadBuildingType,
   spendCost,
   syncSeasonalFestivalRotation,
@@ -27,9 +27,11 @@ import {
 } from './LogisticsManager';
 import { getProductivityMultiplier, getToolsEfficiencyInfo } from './EconomySystem';
 import {
+  consumeNearbyDeposit,
   findNearestForestTile,
   findNearestWildlife,
   getBuildingAccessTiles,
+  getNearbyDepositSummary,
   getTile,
   getTileRoadTier,
 } from '../world/WorldMap';
@@ -186,7 +188,7 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
     }
   }
 
-  // 1.1. Sickness check -> seek Infirmary with Herbs
+  // 1.1. Sickness check -> seek Infirmary first, else fallback to buying herbs at Herbary
   if (townie.isSick) {
     const infirmary = findNearestBuildingOfTypes(
       state,
@@ -204,6 +206,24 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
         townie.job = { kind: 'heal', targetBuildingId: infirmary.id };
         townie.path = path;
         townie.state = 'WALK_TO_HEAL';
+        return;
+      }
+    }
+
+    const herbary = findNearestBuildingOfTypes(
+      state,
+      townie.x,
+      townie.y,
+      ['herbary'],
+      (b) => (b.inputBuffer.herbs ?? 0) > 0
+    );
+    if (herbary) {
+      const access = getBuildingAccessTiles(state, herbary);
+      const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
+      if (path !== null) {
+        townie.job = { kind: 'herbary', targetBuildingId: herbary.id };
+        townie.path = path;
+        townie.state = 'WALK_TO_HERBARY';
         return;
       }
     }
@@ -442,7 +462,8 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
     const wb = getBuildingById(state, townie.workBuildingId);
     if (wb && wb.isConstructed && !wb.isOnFire && !wb.isDamaged) {
       const def = BUILDINGS[wb.type];
-      const activeRecipe = getActiveRecipe(wb);
+      const slotIdx = Math.max(0, wb.assignedWorkerIds.indexOf(townie.id));
+      const activeRecipe = getRecipeForSlot(wb, slotIdx);
       const levelOutMax = def.outputMax + Math.max(0, (wb.level ?? 1) - 1) * 3;
       if ((wb.targetWorkers ?? def.workersNeeded) === 0) {
         wb.statusText = '已停工（未指派人力）';
@@ -597,7 +618,31 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
           isCropBuilding && state.almanac?.activeEvent?.id === 'spring_bloom' ? 1.15 : 1.0;
         const farmSeasonRate = baseSeasonRate * bloomMult;
 
-        if (!canStoreOut && out) {
+        let depositExhausted = false;
+        if (def.requiresDeposit) {
+          const recId = 'id' in activeRecipe ? activeRecipe.id : undefined;
+          const mineDeps =
+            (wb.type === 'iron_mine' || wb.type === 'gold_mine') && recId === 'mine_stone'
+              ? (['stone'] as const)
+              : def.requiresDeposit;
+          const summary = getNearbyDepositSummary(
+            state,
+            wb.x,
+            wb.y,
+            wb.width,
+            wb.height,
+            mineDeps as any,
+            3
+          );
+          if (summary.total <= 0) {
+            depositExhausted = true;
+          }
+        }
+
+        if (depositExhausted) {
+          wb.isWorking = false;
+          wb.statusText = '⛔ 周邊礦脈已枯竭';
+        } else if (!canStoreOut && out) {
           wb.statusText = '倉庫已滿，暫停生產';
         } else if (isCropBuilding && farmSeasonRate <= 0) {
           wb.isWorking = false;
@@ -685,6 +730,7 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
       // Heavy work without leisure increases slight sickness risk
       if ((townie.leisureNeed ?? 0) > 95 && !townie.isSick && !shielded && Math.random() < dt * 0.002) {
         townie.isSick = true;
+        townie.sickDays = 0;
       }
     }
 
@@ -719,6 +765,19 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
         townie.energy = Math.min(100, (townie.energy ?? 100) + dt * rate);
         townie.leisureNeed = Math.max(0, (townie.leisureNeed ?? 0) - dt * 3);
         if (townie.energy >= 95) {
+          if (townie.isSick) {
+            const restCureChance = homeHasHomemaker ? 0.25 : 0.15;
+            if (Math.random() < restCureChance) {
+              townie.isSick = false;
+              townie.sickDays = 0;
+              bus.emit('floating:spawn', {
+                gx: townie.x + 0.5,
+                gy: townie.y + 0.5,
+                text: '🌿 休養康復!',
+                color: '#86efac',
+              });
+            }
+          }
           townie.job = null;
           townie.state = 'IDLE';
           townie.idleCooldown = 0.2;
@@ -789,6 +848,7 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           }
           if (consumedHerb) {
             townie.isSick = false;
+            townie.sickDays = 0;
             townie.herbShieldDays = 2;
             townie.energy = Math.max(65, townie.energy ?? 65);
             if (state.almanac) state.almanac.healingsCompleted += 1;
@@ -822,13 +882,36 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           if (herbary && (herbary.inputBuffer.herbs ?? 0) > 0) {
             addBufferAmount(herbary.inputBuffer, 'herbs', -1);
             state.resources.gold += 3;
-            townie.herbShieldDays = 3;
-            bus.emit('floating:spawn', {
-              gx: herbary.x + 0.5,
-              gy: herbary.y + 0.5,
-              text: '🌿 +3g 購草',
-              color: '#86efac',
-            });
+            if (townie.isSick) {
+              townie.herbShieldDays = 2;
+              if (Math.random() < 0.45) {
+                townie.isSick = false;
+                townie.sickDays = 0;
+                townie.energy = Math.max(60, townie.energy ?? 60);
+                if (state.almanac) state.almanac.healingsCompleted += 1;
+                bus.emit('floating:spawn', {
+                  gx: herbary.x + 0.5,
+                  gy: herbary.y + 0.5,
+                  text: '🌿🩺 藥草治癒! +3g',
+                  color: '#86efac',
+                });
+              } else {
+                bus.emit('floating:spawn', {
+                  gx: herbary.x + 0.5,
+                  gy: herbary.y + 0.5,
+                  text: '🌿 +3g 緩解症狀',
+                  color: '#a7f3d0',
+                });
+              }
+            } else {
+              townie.herbShieldDays = 3;
+              bus.emit('floating:spawn', {
+                gx: herbary.x + 0.5,
+                gy: herbary.y + 0.5,
+                text: '🌿 +3g 購草',
+                color: '#86efac',
+              });
+            }
             bus.emit('hud:update');
           }
           townie.job = null;
@@ -1072,7 +1155,12 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
             cancelTownieJob(state, townie.id);
             break;
           }
-          const recipe = getActiveRecipe(wb);
+          const def = BUILDINGS[wb.type];
+          const slotIdx = Math.max(0, wb.assignedWorkerIds.indexOf(townie.id));
+          const jobRecId = townie.job?.recipeId;
+          const recipe =
+            (jobRecId ? def.recipes?.find((r) => r.id === jobRecId) : undefined) ??
+            getRecipeForSlot(wb, slotIdx);
           if (!recipe) {
             cancelTownieJob(state, townie.id);
             break;
@@ -1173,7 +1261,12 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           cancelTownieJob(state, townie.id);
           break;
         }
-        const recipe = getActiveRecipe(wb);
+        const def = BUILDINGS[wb.type];
+        const slotIdx = Math.max(0, wb.assignedWorkerIds.indexOf(townie.id));
+        const jobRecId = townie.job?.recipeId;
+        const recipe =
+          (jobRecId ? def.recipes?.find((r) => r.id === jobRecId) : undefined) ??
+          getRecipeForSlot(wb, slotIdx);
         const isCropBuilding = wb.type === 'farm' || wb.type === 'herb_garden';
         const baseSeasonRate = isCropBuilding ? getSeasonModifiers(state.season).cropRateMult : 1;
         const bloomMult =
@@ -1198,14 +1291,48 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           wb.productionProgress = 0;
           if (recipe?.output) {
             const out = recipe.output;
-            addBufferAmount(wb.outputBuffer, out.resource, out.amount);
+            let producedAmt = out.amount;
+            if (def.requiresDeposit) {
+              const recId = 'id' in recipe ? recipe.id : undefined;
+              const mineDeps =
+                (wb.type === 'iron_mine' || wb.type === 'gold_mine') && recId === 'mine_stone'
+                  ? (['stone'] as const)
+                  : def.requiresDeposit;
+              const mined = consumeNearbyDeposit(
+                state,
+                wb.x,
+                wb.y,
+                wb.width,
+                wb.height,
+                mineDeps as any,
+                out.amount,
+                3
+              );
+              if (!mined.ok) {
+                wb.statusText = '⛔ 周邊礦脈已枯竭';
+                townie.job = null;
+                townie.state = 'IDLE';
+                townie.idleCooldown = 0.5;
+                break;
+              }
+              if (mined.depleted) {
+                bus.emit('terrain:dirty');
+                bus.emit('log:message', {
+                  message: `⛏️ 「${def.name}」旁一處礦脈已開採完畢！`,
+                  category: 'info',
+                  gx: wb.x + wb.width * 0.5,
+                  gy: wb.y + wb.height * 0.5,
+                });
+              }
+            }
+            addBufferAmount(wb.outputBuffer, out.resource, producedAmt);
             if (recipe.extraOutput) {
               addBufferAmount(wb.outputBuffer, recipe.extraOutput.resource, recipe.extraOutput.amount);
             }
             bus.emit('floating:spawn', {
               gx: wb.x + wb.width * 0.5,
               gy: wb.y + wb.height * 0.5,
-              text: `+${out.amount} ${RESOURCES[out.resource].icon}`,
+              text: `+${producedAmt} ${RESOURCES[out.resource].icon}`,
               color: '#fef08a',
             });
           } else if (recipe?.goldOutput) {

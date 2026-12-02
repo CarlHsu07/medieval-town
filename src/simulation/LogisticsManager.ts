@@ -2,8 +2,9 @@ import { BuildingInstance, GameState, ResourceType, TownieInstance, TownieJob } 
 import { BUILDINGS, RESOURCES } from './ResourceDef';
 import {
   canStoreResource,
-  getActiveRecipe,
+  getActiveSlotRecipes,
   getBuildingById,
+  getBuildingRequiredInputs,
   getMissingSiteMaterialHint,
   getRequiredSiteMaterials,
   hasAllSiteMaterials,
@@ -272,99 +273,98 @@ export function findBestHaulJob(
     }
   }
 
-  // Priority 1: Supply workshops & service buildings based on active recipe
-  for (const dst of state.buildings) {
+  // Priority 1: Supply workshops & service buildings based on active slot recipes (infirmary herbs first)
+  const operationalInfirmaries = state.buildings.filter(
+    (b) =>
+      b.type === 'infirmary' &&
+      b.isConstructed &&
+      !b.isOnFire &&
+      !b.isDamaged &&
+      b.unreachableCooldown <= 0
+  );
+  const hasSickResident = state.townies.some((t) => t.isSick);
+  const reserveHerbsForInfirmary =
+    operationalInfirmaries.length > 0 &&
+    (operationalInfirmaries.some(
+      (inf) =>
+        getBufferAmount(inf.inputBuffer, 'herbs') + getBufferAmount(inf.reservedIn, 'herbs') < 4
+    ) ||
+      (hasSickResident && (state.resources.herbs ?? 0) < 8));
+
+  const supplyTargets = [...state.buildings].sort(
+    (a, b) => (a.type === 'infirmary' ? 0 : 1) - (b.type === 'infirmary' ? 0 : 1)
+  );
+
+  for (const dst of supplyTargets) {
     if (!dst.isConstructed || dst.isOnFire || dst.isDamaged || dst.isUpgrading || dst.unreachableCooldown > 0) {
       continue;
     }
     const def = BUILDINGS[dst.type];
-    const recipe = getActiveRecipe(dst);
-    if (!recipe) continue;
+    const reqs = getBuildingRequiredInputs(dst);
+    if (reqs.primary.length === 0) continue;
     if (def.workersNeeded > 0 && (dst.targetWorkers ?? def.workersNeeded) === 0) continue;
     const levelInputMax = def.inputMax + Math.max(0, (dst.level ?? 1) - 1) * 2;
 
-    if (recipe.inputs && recipe.inputs.length > 0) {
-      let totalIn = 0;
-      const allTracked = [...recipe.inputs.map((i) => i.resource)];
-      if (recipe.altInput && !allTracked.includes(recipe.altInput.resource)) {
-        allTracked.push(recipe.altInput.resource);
-      }
-      for (const res of allTracked) {
-        totalIn += getBufferAmount(dst.inputBuffer, res) + getBufferAmount(dst.reservedIn, res);
-      }
-      const spaceLeft = levelInputMax - totalIn;
-      if (spaceLeft <= 0) continue;
-
-      const sortedIngs = [...recipe.inputs].sort((a, b) => {
-        const ca =
-          getBufferAmount(dst.inputBuffer, a.resource) +
-          getBufferAmount(dst.reservedIn, a.resource);
-        const cb =
-          getBufferAmount(dst.inputBuffer, b.resource) +
-          getBufferAmount(dst.reservedIn, b.resource);
-        return ca - cb;
-      });
-
-      const ingCap = Math.ceil(levelInputMax / recipe.inputs.length);
-      for (const ing of sortedIngs) {
-        const cur =
-          getBufferAmount(dst.inputBuffer, ing.resource) +
-          getBufferAmount(dst.reservedIn, ing.resource);
-        if (cur >= ingCap) continue;
-        const job = tryCreateSupplyJob(
-          state,
-          warehouse,
-          dst,
-          ing.resource,
-          Math.min(2, spaceLeft, ingCap - cur)
-        );
-        if (job) return job;
-
-        // If primary ingredient (index 0, e.g., flour in bakery) unavailable, try altInput (e.g., wheat)
-        if (recipe.altInput && ing.resource === recipe.inputs[0].resource) {
-          const altCur =
-            getBufferAmount(dst.inputBuffer, recipe.altInput.resource) +
-            getBufferAmount(dst.reservedIn, recipe.altInput.resource);
-          if (altCur < ingCap) {
-            const altJob = tryCreateSupplyJob(
-              state,
-              warehouse,
-              dst,
-              recipe.altInput.resource,
-              Math.min(2, spaceLeft, ingCap - altCur)
-            );
-            if (altJob) return altJob;
-          }
-        }
-      }
-      continue;
+    let totalIn = 0;
+    for (const res of reqs.allTracked) {
+      totalIn += getBufferAmount(dst.inputBuffer, res) + getBufferAmount(dst.reservedIn, res);
     }
-
-    if (!recipe.input) continue;
-
-    const primaryRes = recipe.input.resource;
-    const altRes = recipe.altInput?.resource;
-    const totalIn =
-      getBufferAmount(dst.inputBuffer, primaryRes) +
-      getBufferAmount(dst.reservedIn, primaryRes) +
-      (altRes
-        ? getBufferAmount(dst.inputBuffer, altRes) + getBufferAmount(dst.reservedIn, altRes)
-        : 0);
     const spaceLeft = levelInputMax - totalIn;
     if (spaceLeft <= 0) continue;
 
-    const primaryJob = tryCreateSupplyJob(
-      state,
-      warehouse,
-      dst,
-      primaryRes,
-      Math.min(2, spaceLeft)
-    );
-    if (primaryJob) return primaryJob;
+    const sortedIngs = [...reqs.primary].sort((a, b) => {
+      const ca =
+        getBufferAmount(dst.inputBuffer, a.resource) +
+        getBufferAmount(dst.reservedIn, a.resource);
+      const cb =
+        getBufferAmount(dst.inputBuffer, b.resource) +
+        getBufferAmount(dst.reservedIn, b.resource);
+      return ca - cb;
+    });
 
-    if (altRes) {
-      const altJob = tryCreateSupplyJob(state, warehouse, dst, altRes, Math.min(2, spaceLeft));
-      if (altJob) return altJob;
+    const ingCap =
+      reqs.primary.length === 1
+        ? levelInputMax
+        : Math.max(2, Math.ceil(levelInputMax / reqs.primary.length));
+
+    for (const ing of sortedIngs) {
+      const cur =
+        getBufferAmount(dst.inputBuffer, ing.resource) +
+        getBufferAmount(dst.reservedIn, ing.resource);
+      if (cur < ingCap) {
+        const blockHerbTransfer =
+          ing.resource === 'herbs' && reserveHerbsForInfirmary && dst.type !== 'infirmary';
+        if (!blockHerbTransfer) {
+          const job = tryCreateSupplyJob(
+            state,
+            warehouse,
+            dst,
+            ing.resource,
+            Math.min(2, spaceLeft, ingCap - cur)
+          );
+          if (job) return job;
+        }
+      }
+
+      for (const altPair of reqs.altPairs) {
+        if (altPair.primary !== ing.resource) continue;
+        if (altPair.alt === 'herbs' && reserveHerbsForInfirmary && dst.type !== 'infirmary') {
+          continue;
+        }
+        const altCur =
+          getBufferAmount(dst.inputBuffer, altPair.alt) +
+          getBufferAmount(dst.reservedIn, altPair.alt);
+        if (altCur < ingCap) {
+          const altJob = tryCreateSupplyJob(
+            state,
+            warehouse,
+            dst,
+            altPair.alt,
+            Math.min(2, spaceLeft, ingCap - altCur)
+          );
+          if (altJob) return altJob;
+        }
+      }
     }
   }
 
@@ -384,10 +384,16 @@ export function findBestHaulJob(
       continue;
     }
     const def = BUILDINGS[src.type];
-    const recipe = getActiveRecipe(src);
+    const slotRecipes = getActiveSlotRecipes(src);
     const candidates: ResourceType[] = [];
-    if (recipe?.output) candidates.push(recipe.output.resource);
-    if (recipe?.extraOutput) candidates.push(recipe.extraOutput.resource);
+    for (const recipe of slotRecipes) {
+      if (recipe?.output && !candidates.includes(recipe.output.resource)) {
+        candidates.push(recipe.output.resource);
+      }
+      if (recipe?.extraOutput && !candidates.includes(recipe.extraOutput.resource)) {
+        candidates.push(recipe.extraOutput.resource);
+      }
+    }
     // Also evacuate any leftover outputBuffer items from prior recipes
     for (const k of Object.keys(src.outputBuffer) as ResourceType[]) {
       if ((src.outputBuffer[k] ?? 0) > 0 && !candidates.includes(k)) {

@@ -319,14 +319,8 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       if (state.festivalBuffDays === 0) state.festivalTheme = undefined;
     }
 
-    // Herbal wellness shield decay
-    for (const t of state.townies) {
-      if ((t.herbShieldDays ?? 0) > 0) {
-        t.herbShieldDays = Math.max(0, (t.herbShieldDays ?? 0) - 1);
-      }
-    }
-
     // Winter heating consumption (charcoal preferred, fallback to log)
+    let winterHeated = true;
     if (getSeasonModifiers(state.season).winterHeating) {
       const extraCold = state.almanac?.activeEvent?.id === 'winter_coldsnap' ? 1 : 0;
       const heatNeeded = Math.max(1, Math.ceil(pop / 8)) + extraCold;
@@ -342,17 +336,53 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
         heated += useL;
       }
       if (heated < heatNeeded) {
+        winterHeated = false;
         state.economy.happiness = Math.max(0, state.economy.happiness - 8);
         // Unheated winter increases sickness risk
         for (const t of state.townies) {
           if (!t.isSick && (t.herbShieldDays ?? 0) <= 0 && Math.random() < 0.25) {
             t.isSick = true;
+            t.sickDays = 0;
           }
         }
         bus.emit('log:message', {
           message: '❄️ 冬季缺少木炭與原木取暖，居民受凍導致民心下降 (-8) 並可能染病！',
           category: 'alert',
         });
+      }
+    }
+
+    // Herbal wellness shield decay & daily natural recovery progression
+    const pantryFood =
+      (state.resources.bread ?? 0) +
+      (state.resources.fish ?? 0) +
+      (state.resources.raw_meat ?? 0) +
+      (state.resources.cured_meat ?? 0) +
+      (state.resources.sausage ?? 0);
+    for (const t of state.townies) {
+      const hasShield = (t.herbShieldDays ?? 0) > 0;
+      if (t.isSick) {
+        t.sickDays = (t.sickDays ?? 0) + 1;
+        let cureProb = 0.2;
+        if (hasShield) cureProb = 0.55;
+        else if (t.hunger < 60 && pantryFood > 0 && winterHeated) cureProb = 0.32;
+
+        if (t.sickDays >= 4 || Math.random() < cureProb) {
+          t.isSick = false;
+          t.sickDays = 0;
+          t.energy = Math.max(60, t.energy ?? 60);
+          bus.emit('floating:spawn', {
+            gx: t.x + 0.5,
+            gy: t.y + 0.5,
+            text: '🌿 自然康復!',
+            color: '#86efac',
+          });
+        }
+      } else {
+        t.sickDays = 0;
+      }
+      if (hasShield) {
+        t.herbShieldDays = Math.max(0, (t.herbShieldDays ?? 0) - 1);
       }
     }
 

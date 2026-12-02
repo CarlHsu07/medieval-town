@@ -1,5 +1,6 @@
 import {
   BuildingInstance,
+  DAYS_PER_SEASON,
   FloatingText,
   GameState,
   GridPoint,
@@ -10,7 +11,13 @@ import {
   TownieInstance,
 } from '../core/types';
 import { getFootprintDiamond, gridCenterToWorld, gridToWorld } from '../world/IsoMath';
-import { getTile, getTileDepositType, getTileRoadTier, isInBounds } from '../world/WorldMap';
+import {
+  getTile,
+  getTileDepositType,
+  getTileRoadTier,
+  isAdjacentToWater,
+  isInBounds,
+} from '../world/WorldMap';
 import { RoadPlanResult } from '../world/Pathfinder';
 import { IsoSortable, sortIsometricItems } from '../world/IsoSort';
 import { BUILDINGS } from '../simulation/ResourceDef';
@@ -28,6 +35,17 @@ interface RenderableItem extends IsoSortable {
   draw: (ctx: CanvasRenderingContext2D) => void;
 }
 
+interface WeatherParticle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  alpha: number;
+  phase: number;
+  color: string;
+}
+
 export interface BuildPreviewState {
   buildingAnchor: GridPoint | null;
   roadCursor: GridPoint | null;
@@ -41,14 +59,24 @@ export class IsoRenderer {
   private sprites = new SpriteBank();
   private floatingTexts: FloatingText[] = [];
   private smokeParticles: SmokeParticle[] = [];
+  private weatherParticles: WeatherParticle[] = [];
   private nextFloatId = 1;
   private timeSec = 0;
   private powerSaver = false;
+  private seasonFxEnabled = true;
 
   setPowerSaver(enabled: boolean): void {
     this.powerSaver = enabled;
     if (enabled) {
       this.smokeParticles = [];
+      this.weatherParticles = [];
+    }
+  }
+
+  setSeasonFxEnabled(enabled: boolean): void {
+    this.seasonFxEnabled = enabled;
+    if (!enabled) {
+      this.weatherParticles = [];
     }
   }
 
@@ -83,7 +111,7 @@ export class IsoRenderer {
     selectedTownieId: string | null
   ): void {
     this.timeSec += realDt;
-    this.updateParticles(state, realDt);
+    this.updateParticles(state, realDt, canvasW, canvasH);
 
     // Enforce crisp micro-pixel rendering (no bilinear blur)
     ctx.imageSmoothingEnabled = false;
@@ -101,9 +129,55 @@ export class IsoRenderer {
     ctx.scale(camera.zoom, camera.zoom);
     ctx.imageSmoothingEnabled = false;
 
-    // 2. Blit Offscreen Micro-Pixel Terrain Cache (1 single drawImage call!)
-    const terrainImg = this.terrainCache.ensureBuilt(state);
-    ctx.drawImage(terrainImg, -this.terrainCache.originX, -this.terrainCache.originY);
+    // 2. Blit Offscreen Micro-Pixel Terrain Cache (with 2.8s smooth seasonal cross-fade)
+    this.terrainCache.renderToContext(
+      ctx,
+      state,
+      realDt,
+      !this.powerSaver && this.seasonFxEnabled
+    );
+
+    // 2.5 Highlight matching mineral veins or shoreline tiles during specialized placement preview
+    if (toolMode.kind === 'build') {
+      const def = BUILDINGS[toolMode.buildingType];
+      if (def.requiresDeposit || def.requiresWaterAdjacent) {
+        const pulse = 0.2 + Math.sin(this.timeSec * 4) * 0.08;
+        const deps = def.requiresDeposit
+          ? Array.isArray(def.requiresDeposit)
+            ? def.requiresDeposit
+            : [def.requiresDeposit]
+          : [];
+        for (const t of state.tiles) {
+          if (def.requiresDeposit) {
+            const dep = getTileDepositType(t);
+            if (dep && deps.includes(dep) && (t.depositAmount ?? 1) > 0) {
+              this.drawTileOutline(
+                ctx,
+                t.x,
+                t.y,
+                `rgba(250, 204, 21, ${pulse.toFixed(2)})`,
+                '#facc15'
+              );
+            }
+          } else if (
+            def.requiresWaterAdjacent &&
+            t.terrain !== 'water' &&
+            t.terrain !== 'stone' &&
+            t.terrain !== 'clay' &&
+            t.buildingId === null &&
+            isAdjacentToWater(state, t.x, t.y, 1, 1)
+          ) {
+            this.drawTileOutline(
+              ctx,
+              t.x,
+              t.y,
+              `rgba(56, 189, 248, ${(pulse * 0.9).toFixed(2)})`,
+              '#38bdf8'
+            );
+          }
+        }
+      }
+    }
 
     // 3. Road Start-to-End Plan Overlay or Demolish/Hover outline
     if (toolMode.kind === 'build' && isRoadBuildingType(toolMode.buildingType)) {
@@ -580,6 +654,17 @@ export class IsoRenderer {
     }
 
     ctx.restore();
+
+    // 8. Seasonal atmosphere micro-particles (screen-space, off in powerSaver / seasonFxEnabled=false)
+    if (!this.powerSaver && this.seasonFxEnabled && this.weatherParticles.length > 0) {
+      for (const wp of this.weatherParticles) {
+        ctx.save();
+        ctx.globalAlpha = wp.alpha;
+        ctx.fillStyle = wp.color;
+        ctx.fillRect(Math.round(wp.x), Math.round(wp.y), wp.size, wp.size);
+        ctx.restore();
+      }
+    }
   }
 
   private drawProtectionRadius(
@@ -806,7 +891,12 @@ export class IsoRenderer {
     ctx.stroke();
   }
 
-  private updateParticles(state: GameState, dt: number): void {
+  private updateParticles(
+    state: GameState,
+    dt: number,
+    canvasW: number,
+    canvasH: number
+  ): void {
     for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
       this.floatingTexts[i].age += dt;
       if (this.floatingTexts[i].age >= this.floatingTexts[i].maxAge) {
@@ -841,6 +931,57 @@ export class IsoRenderer {
       p.offsetY += p.vy * dt;
       if (p.age >= p.maxAge) {
         this.smokeParticles.splice(i, 1);
+      }
+    }
+
+    if (!this.powerSaver && this.seasonFxEnabled && canvasW > 0 && canvasH > 0) {
+      const dayInSeason = ((Math.max(1, state.day) - 1) % DAYS_PER_SEASON) + 1;
+      const isLateTransition = dayInSeason >= DAYS_PER_SEASON;
+      const effectiveSeason = isLateTransition
+        ? state.season === 'spring'
+          ? 'summer'
+          : state.season === 'summer'
+            ? 'autumn'
+            : state.season === 'autumn'
+              ? 'winter'
+              : 'spring'
+        : state.season;
+
+      const targetCount = effectiveSeason === 'winter' ? 32 : 18;
+      if (this.weatherParticles.length < targetCount && Math.random() < dt * 10) {
+        const palette =
+          effectiveSeason === 'spring'
+            ? ['#fbcfe8', '#fda4af', '#f9a8d4']
+            : effectiveSeason === 'summer'
+              ? ['#fef08a', '#fde047', '#fef9c3']
+              : effectiveSeason === 'autumn'
+                ? ['#fb923c', '#f59e0b', '#dc2626']
+                : ['#f8fafc', '#e2e8f0', '#dbeafe'];
+        const isFloatUp = effectiveSeason === 'summer';
+        this.weatherParticles.push({
+          x: Math.random() * canvasW,
+          y: isFloatUp ? canvasH * (0.25 + Math.random() * 0.7) : -8,
+          vx: (Math.random() - 0.35) * (effectiveSeason === 'autumn' ? 28 : 16),
+          vy: isFloatUp
+            ? -(6 + Math.random() * 10)
+            : effectiveSeason === 'winter'
+              ? 24 + Math.random() * 18
+              : 18 + Math.random() * 14,
+          size: effectiveSeason === 'winter' ? (Math.random() < 0.5 ? 2 : 3) : 3,
+          alpha: effectiveSeason === 'summer' ? 0.55 : 0.68,
+          phase: Math.random() * Math.PI * 2,
+          color: palette[Math.floor(Math.random() * palette.length)],
+        });
+      }
+
+      for (let i = this.weatherParticles.length - 1; i >= 0; i--) {
+        const wp = this.weatherParticles[i];
+        wp.phase += dt * 2.4;
+        wp.x += (wp.vx + Math.sin(wp.phase) * 8) * dt;
+        wp.y += wp.vy * dt;
+        if (wp.y > canvasH + 10 || wp.y < -20 || wp.x < -20 || wp.x > canvasW + 20) {
+          this.weatherParticles.splice(i, 1);
+        }
       }
     }
   }

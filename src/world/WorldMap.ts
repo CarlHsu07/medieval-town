@@ -38,6 +38,20 @@ function mulberry32(seed: number): () => number {
   };
 }
 
+export function defaultDepositReserve(deposit: DepositType, variant = 0): number {
+  const step = variant & 3;
+  switch (deposit) {
+    case 'stone':
+      return 95 + step * 10;
+    case 'clay':
+      return 80 + step * 10;
+    case 'iron':
+      return 70 + step * 8;
+    case 'gold':
+      return 48 + step * 7;
+  }
+}
+
 function stampDepositCluster(
   tiles: TileData[],
   size: number,
@@ -50,15 +64,21 @@ function stampDepositCluster(
   const center = size / 2;
   const centerClear = Math.max(5.5, size * 0.16);
   let stamped = 0;
+  const assignDep = (t: TileData) => {
+    t.terrain = deposit === 'clay' ? 'clay' : 'stone';
+    t.depositType = deposit;
+    const amt = defaultDepositReserve(deposit, t.variant);
+    t.depositAmount = amt;
+    t.depositMax = amt;
+    t.treeHealth = 0;
+  };
   for (let y = Math.max(1, Math.floor(cy - radius)); y <= Math.min(size - 2, Math.ceil(cy + radius)); y++) {
     for (let x = Math.max(1, Math.floor(cx - radius)); x <= Math.min(size - 2, Math.ceil(cx + radius)); x++) {
       if (Math.hypot(x - center, y - center) <= centerClear) continue;
       if (Math.hypot(x - cx, y - cy) <= radius + (rand() - 0.5) * 0.5) {
         const t = tiles[y * size + x];
         if (!t || t.terrain === 'water') continue;
-        t.terrain = deposit === 'clay' ? 'clay' : 'stone';
-        t.depositType = deposit;
-        t.treeHealth = 0;
+        assignDep(t);
         stamped++;
       }
     }
@@ -68,9 +88,7 @@ function stampDepositCluster(
     const iy = Math.max(1, Math.min(size - 2, Math.round(cy)));
     const t = tiles[iy * size + ix];
     if (t && t.terrain !== 'water') {
-      t.terrain = deposit === 'clay' ? 'clay' : 'stone';
-      t.depositType = deposit;
-      t.treeHealth = 0;
+      assignDep(t);
     }
   }
 }
@@ -170,12 +188,16 @@ export function generateValleyTiles(
         }
       }
 
+      const variant = Math.floor(rand() * 4);
+      const depAmt = depositType ? defaultDepositReserve(depositType, variant) : undefined;
       tiles.push({
         x,
         y,
         terrain,
         depositType,
-        variant: Math.floor(rand() * 4),
+        depositAmount: depAmt,
+        depositMax: depAmt,
+        variant,
         treeHealth: terrain === 'forest' ? 100 : 0,
         buildingId: null,
         hasRoad: false,
@@ -275,6 +297,7 @@ export function isAdjacentToWater(
 
 export function getTileDepositType(tile: TileData | null): DepositType | null {
   if (!tile) return null;
+  if (tile.depositAmount !== undefined && tile.depositAmount <= 0) return null;
   if (tile.depositType) return tile.depositType;
   if (tile.terrain === 'clay') return 'clay';
   if (tile.terrain === 'stone') return 'stone';
@@ -310,6 +333,158 @@ export function isNearStoneVein(
   radius = 3
 ): boolean {
   return isNearDeposit(state, gx, gy, w, h, ['stone', 'iron', 'gold'], radius);
+}
+
+/**
+ * Returns total remaining and maximum mineral reserve near a building footprint for given deposit types.
+ */
+export function getNearbyDepositSummary(
+  state: GameState,
+  gx: number,
+  gy: number,
+  w: number,
+  h: number,
+  deposits: DepositType | DepositType[],
+  radius = 3
+): { total: number; max: number; tiles: number } {
+  const allowed = Array.isArray(deposits) ? deposits : [deposits];
+  let total = 0;
+  let max = 0;
+  let tiles = 0;
+  for (let y = gy - radius; y <= gy + h - 1 + radius; y++) {
+    for (let x = gx - radius; x <= gx + w - 1 + radius; x++) {
+      const t = getTile(state, x, y);
+      const dep = getTileDepositType(t);
+      if (t && dep && allowed.includes(dep)) {
+        const rem = t.depositAmount ?? defaultDepositReserve(dep, t.variant);
+        const cap = t.depositMax ?? rem;
+        total += rem;
+        max += cap;
+        tiles += 1;
+      }
+    }
+  }
+  return { total, max, tiles };
+}
+
+/**
+ * Consumes `amount` units from the closest matching deposit tile within radius around a building.
+ * Returns `{ consumed, depletedTile }` — returns false if no remaining deposit tiles exist.
+ */
+export function consumeNearbyDeposit(
+  state: GameState,
+  gx: number,
+  gy: number,
+  w: number,
+  h: number,
+  deposits: DepositType | DepositType[],
+  amount: number,
+  radius = 3
+): { ok: boolean; depleted: boolean } {
+  const allowed = Array.isArray(deposits) ? deposits : [deposits];
+  const cx = gx + (w - 1) * 0.5;
+  const cy = gy + (h - 1) * 0.5;
+  let bestTile: TileData | null = null;
+  let bestDist = Infinity;
+  for (let y = gy - radius; y <= gy + h - 1 + radius; y++) {
+    for (let x = gx - radius; x <= gx + w - 1 + radius; x++) {
+      const t = getTile(state, x, y);
+      const dep = getTileDepositType(t);
+      if (t && dep && allowed.includes(dep)) {
+        const d = Math.hypot(t.x - cx, t.y - cy);
+        if (d < bestDist) {
+          bestDist = d;
+          bestTile = t;
+        }
+      }
+    }
+  }
+  if (!bestTile) return { ok: false, depleted: false };
+  const dep = getTileDepositType(bestTile)!;
+  const cur = bestTile.depositAmount ?? defaultDepositReserve(dep, bestTile.variant);
+  bestTile.depositMax ??= cur;
+  const next = Math.max(0, cur - amount);
+  bestTile.depositAmount = next;
+  let depleted = false;
+  if (next <= 0) {
+    bestTile.depositAmount = 0;
+    bestTile.depositType = undefined;
+    bestTile.terrain = 'grass';
+    depleted = true;
+  }
+  return { ok: true, depleted };
+}
+
+/**
+ * Computes connected mineral deposit cluster totals starting from tile (tx, ty).
+ */
+export function getConnectedDepositCluster(
+  state: GameState,
+  tx: number,
+  ty: number
+): { depositType: DepositType | null; total: number; max: number; tiles: number } {
+  const start = getTile(state, tx, ty);
+  const startDep = getTileDepositType(start);
+  if (!start || !startDep) return { depositType: null, total: 0, max: 0, tiles: 0 };
+
+  const visited = new Set<number>();
+  const queue: TileData[] = [start];
+  visited.add(start.y * state.mapSize + start.x);
+  let total = 0;
+  let max = 0;
+  let tiles = 0;
+
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    const rem = cur.depositAmount ?? defaultDepositReserve(startDep, cur.variant);
+    total += rem;
+    max += cur.depositMax ?? rem;
+    tiles += 1;
+
+    for (let oy = -1; oy <= 1; oy++) {
+      for (let ox = -1; ox <= 1; ox++) {
+        if (ox === 0 && oy === 0) continue;
+        const nt = getTile(state, cur.x + ox, cur.y + oy);
+        if (!nt) continue;
+        const idx = nt.y * state.mapSize + nt.x;
+        if (visited.has(idx)) continue;
+        if (getTileDepositType(nt) === startDep) {
+          visited.add(idx);
+          queue.push(nt);
+        }
+      }
+    }
+  }
+  return { depositType: startDep, total, max, tiles };
+}
+
+/**
+ * Estimates immediately harvestable timber logs and regenerating tree count around a footprint.
+ */
+export function getForestWoodSummary(
+  state: GameState,
+  gx: number,
+  gy: number,
+  w: number,
+  h: number,
+  radius = 6
+): { harvestableLogs: number; matureTrees: number; regrowingTrees: number } {
+  let harvestableLogs = 0;
+  let matureTrees = 0;
+  let regrowingTrees = 0;
+  for (let y = gy - radius; y <= gy + h - 1 + radius; y++) {
+    for (let x = gx - radius; x <= gx + w - 1 + radius; x++) {
+      const t = getTile(state, x, y);
+      if (!t || t.terrain !== 'forest' || t.buildingId !== null) continue;
+      if (t.treeHealth >= 50) {
+        matureTrees += 1;
+        harvestableLogs += Math.floor(t.treeHealth / 50) * 2;
+      } else {
+        regrowingTrees += 1;
+      }
+    }
+  }
+  return { harvestableLogs, matureTrees, regrowingTrees };
 }
 
 export function getBuildingAccessTiles(state: GameState, building: BuildingInstance): GridPoint[] {

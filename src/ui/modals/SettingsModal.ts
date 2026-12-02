@@ -12,10 +12,13 @@ export interface SettingsModalDeps {
   setTab: (tab: 'general' | 'guide' | 'changelog') => void;
   isPowerSaver: () => boolean;
   setPowerSaver: (enabled: boolean) => void;
+  isSeasonFxEnabled: () => boolean;
+  setSeasonFxEnabled: (enabled: boolean) => void;
   isVolumeLocked: () => boolean;
   setVolumeLocked: (locked: boolean) => void;
   isOnHome: () => boolean;
   showHome: () => void;
+  onOpenManual: () => void;
   onClose: () => void;
   onLog: (cat: 'info' | 'alert', msg: string) => void;
 }
@@ -27,6 +30,7 @@ export function renderSettingsModal(
   const tab = deps.getTab();
   const audio = deps.sound.getSettings();
   const powerSaver = deps.isPowerSaver();
+  const seasonFx = deps.isSeasonFxEnabled();
   const upd = deps.updater.getLatestInfo();
   const volLocked = deps.isVolumeLocked();
 
@@ -38,10 +42,20 @@ export function renderSettingsModal(
         <div class="setting-row">
           <div>
             <div class="setting-title">🔋 省電模式</div>
-            <div class="setting-sub">降低畫布解析度與幀率、關閉炊煙粒子，減少手機發熱耗電</div>
+            <div class="setting-sub">降低畫布解析度與幀率、關閉炊煙與天氣粒子，減少手機發熱耗電</div>
           </div>
           <button id="toggle-power-saver" class="btn-small ${powerSaver ? 'btn-primary' : ''}">
             ${powerSaver ? '已開啟' : '已關閉'}
+          </button>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">🌸 季節轉場與天氣粒子</div>
+            <div class="setting-sub">開啟四季柔和地面轉場、落葉飛雪與季節橫幅（省電模式下自動關閉）</div>
+          </div>
+          <button id="toggle-season-fx" class="btn-small ${seasonFx ? 'btn-primary' : ''}" ${powerSaver ? 'disabled style="opacity:0.5"' : ''}>
+            ${seasonFx ? '已開啟' : '已關閉'}
           </button>
         </div>
 
@@ -78,25 +92,20 @@ export function renderSettingsModal(
   } else if (tab === 'guide') {
     bodyHtml = `
       <div class="guide-box">
-        <div class="guide-card">
-          <strong>⛏️ 礦脈分類、冶煉與用火燃料（v2.0）</strong><br/>
-          地圖分布石材、河岸陶土、鐵礦、金礦四類礦脈（鐵/金礦場可切換兼採石材）。冶煉爐將原礦煉成鐵錠／金塊，再於鍛造坊、金匠坊、軍械坊或家具坊深加工；用火建築須消耗原木或木炭！
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">📘 完整領主百科手冊（v2.2.0）</div>
+            <div class="setting-sub">收錄全 48 座建築用途配方、34 種物資生態、人力醫療與季節財政規則</div>
+          </div>
+          <button id="btn-open-full-manual" class="btn-small btn-primary">開啟手冊</button>
         </div>
         <div class="guide-card">
-          <strong>🐎 馬車驛站與王國年鑑</strong><br/>
-          興建「🐎 馬車驛站」後，商隊每 2 天依季節更新高價收購與特惠貨品，支援手動買賣及自動上下限委託；點擊頂部「🏆」可查看王國稱號、成就與大事記。
+          <strong>⛏️ 有限礦脈、多崗位配方與三層醫療</strong><br/>
+          礦脈蘊藏量有限，點地圖岩石／陶土／鐵金礦脈或森林即可檢視數量；多工人建築可於檢視窗或人力面板為不同工位指派不同生產項目。
         </div>
         <div class="guide-card">
-          <strong>🏡 在家人口、疲勞工寮、休假與藥劑醫館</strong><br/>
-          民宅居民包含勞動人口與居家家眷；重勞動工種疲勞更快，可於遠區蓋「⛺ 工寮」就近休息。勞工定期休假；飢餓或受寒生病時，須建「🩺 藥劑醫館」耗藥草治療，民眾也可到「🌿 草藥鋪」買藥草養生！
-        </div>
-        <div class="guide-card">
-          <strong>📦 雙排物資視窗與熱點輪巡</strong><br/>
-          物資視窗標題固定不滾動，每項物資下方可切換「🤖 自動 / ✋ 手動記憶」並用 ±1/±10/±100 微調；訊息列右側「⚠️」可一鍵定位失火、受損或卡料建築。
-        </div>
-        <div class="guide-card">
-          <strong>🏗️ 藍圖備料、建築老化與修繕工坊</strong><br/>
-          擺放藍圖只預扣金幣，由自由搬運工運齊建材後才動工；修繕工坊巡檢保養與大修會消耗木板、石材與金幣。
+          <strong>🎪 建造目錄與連建流程</strong><br/>
+          點擊底部「🏗️ 建造目錄」開啟分類建築總覽（附「？」詳細用途/耗用/產出）；選定後即可於預覽列使用「📌 連建」快速重複鋪設。
         </div>
       </div>
     `;
@@ -122,16 +131,16 @@ export function renderSettingsModal(
       ${updCard}
       <div class="guide-box">
         <div class="guide-card">
-          <strong>v2.0 商業王國、礦冶軍工、農畜醫療生態與物資介面革新</strong><br/>
+          <strong>v${APP_VERSION} 建造目錄重構、多崗位指派、百科手冊與自然資源系統</strong><br/>
           ${APP_RELEASE_HIGHLIGHTS.map((line) => `• ${line}`).join('<br/>')}
         </div>
         <div class="guide-card">
-          <strong>v1.9 藍圖備料、建築老化與修繕工坊、人力總覽與道路瞄準</strong><br/>
-          • 藍圖先扣金幣再運料動工、建築老化與修繕工坊、錯峰休息、等角小地圖與道路瞄準手把。
+          <strong>v2.1 經濟平衡深化、3×3 地標節慶輪替與稅制調整</strong><br/>
+          • 3×3 節慶柱／大廣場／競技場／大教堂季節輪替；升級優先自用現場產物；居家與商業稅制明確區分。
         </div>
         <div class="guide-card">
-          <strong>v1.8 四季流轉、消防望樓、小地圖與底層優化</strong><br/>
-          • 四季與冬雪、自帶蓄水池消防望樓、火災受損停工、物資分類與 Binary Heap 尋路優化。
+          <strong>v2.0 商業王國、礦冶軍工、農畜醫療生態與物資介面革新</strong><br/>
+          • 馬車驛站、王國年鑑、雙排物資分類控制與熱點巡檢系統。
         </div>
       </div>
     `;
@@ -144,7 +153,7 @@ export function renderSettingsModal(
     </div>
     <div class="modal-tabs">
       <button class="tab-btn ${tab === 'general' ? 'active' : ''}" data-stab="general">設定</button>
-      <button class="tab-btn ${tab === 'guide' ? 'active' : ''}" data-stab="guide">❓ 說明書</button>
+      <button class="tab-btn ${tab === 'guide' ? 'active' : ''}" data-stab="guide">📘 百科手冊</button>
       <button class="tab-btn ${tab === 'changelog' ? 'active' : ''}" data-stab="changelog">📜 更新</button>
     </div>
     <div class="modal-scroll-body">
@@ -168,6 +177,13 @@ export function renderSettingsModal(
       renderSettingsModal(content, deps);
     });
 
+    content.querySelector('#toggle-season-fx')?.addEventListener('click', () => {
+      const next = !deps.isSeasonFxEnabled();
+      deps.setSeasonFxEnabled(next);
+      deps.onLog('info', next ? '已開啟季節柔和轉場與天氣粒子' : '已關閉季節粒子動畫');
+      renderSettingsModal(content, deps);
+    });
+
     content.querySelector('#toggle-sound')?.addEventListener('click', () => {
       deps.sound.setEnabled(!audio.enabled);
       renderSettingsModal(content, deps);
@@ -188,6 +204,11 @@ export function renderSettingsModal(
       saveToSlot(AUTOSAVE_SLOT, '自動存檔', deps.getState());
       deps.onClose();
       deps.showHome();
+    });
+  } else if (tab === 'guide') {
+    content.querySelector('#btn-open-full-manual')?.addEventListener('click', () => {
+      deps.sound.playClick();
+      deps.onOpenManual();
     });
   } else if (tab === 'changelog') {
     content.querySelector('#btn-modal-apply-update')?.addEventListener('click', () => {

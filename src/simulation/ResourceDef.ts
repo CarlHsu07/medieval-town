@@ -2,6 +2,7 @@ import {
   BuildingCategory,
   BuildingDef,
   BuildingType,
+  BuildUiCategory,
   ResourceCategory,
   ResourceType,
 } from '../core/types';
@@ -1626,6 +1627,71 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     icon: '🏰',
   },
 };
+
+export const BUILD_UI_CATEGORIES: { id: BuildUiCategory; label: string; icon: string; desc: string }[] = [
+  { id: 'road_infra', label: '道路基建', icon: '🛤️', desc: '道路與公庫樞紐，構成運輸動線與儲藏中樞' },
+  { id: 'living', label: '民居生活', icon: '🏠', desc: '住宅、水利、消防修繕與藥草醫療設施' },
+  { id: 'gather', label: '農林牧漁', icon: '🌾', desc: '伐木、農耕、草藥、畜牧與漁獲等第一線生產' },
+  { id: 'mining', label: '礦冶窯爐', icon: '⛏️', desc: '石材、陶土、鐵金礦脈開採與高溫冶煉燒窯' },
+  { id: 'food_drink', label: '飲食釀造', icon: '🍞', desc: '磨坊、烘焙、屠宰、燻製與釀酒食物鏈' },
+  { id: 'craft_war', label: '工藝軍需', icon: '⚒️', desc: '木工、金屬器物、紡織皮革與弓劍護具工藝' },
+  { id: 'commerce_fest', label: '商貿慶典', icon: '🎪', desc: '市集交易、酒館信仰、廣場節慶與宏偉地標' },
+];
+
+export const BUILDING_UI_CATEGORY_MAP: Record<BuildingType, BuildUiCategory> = {
+  road: 'road_infra',
+  cobble_road: 'road_infra',
+  warehouse: 'road_infra',
+  town_hall: 'road_infra',
+  townhouse: 'living',
+  labor_camp: 'living',
+  well: 'living',
+  fire_tower: 'living',
+  repair_workshop: 'living',
+  herbary: 'living',
+  infirmary: 'living',
+  woodcutter: 'gather',
+  hunter_lodge: 'gather',
+  farm: 'gather',
+  herb_garden: 'gather',
+  sheep_farm: 'gather',
+  pig_farm: 'gather',
+  fisherman: 'gather',
+  quarry: 'mining',
+  clay_pit: 'mining',
+  iron_mine: 'mining',
+  gold_mine: 'mining',
+  smelter: 'mining',
+  charcoal_kiln: 'mining',
+  pottery_kiln: 'mining',
+  windmill: 'food_drink',
+  bakery: 'food_drink',
+  butcher: 'food_drink',
+  smokehouse: 'food_drink',
+  brewery: 'food_drink',
+  sawmill: 'craft_war',
+  blacksmith: 'craft_war',
+  furniture_shop: 'craft_war',
+  goldsmith: 'craft_war',
+  weaver: 'craft_war',
+  tailor: 'craft_war',
+  tannery: 'craft_war',
+  cobbler: 'craft_war',
+  fletcher: 'craft_war',
+  armory: 'craft_war',
+  market: 'commerce_fest',
+  trading_post: 'commerce_fest',
+  tavern: 'commerce_fest',
+  church: 'commerce_fest',
+  festival_pillar: 'commerce_fest',
+  grand_plaza: 'commerce_fest',
+  arena: 'commerce_fest',
+  cathedral: 'commerce_fest',
+};
+
+for (const [bType, uiCat] of Object.entries(BUILDING_UI_CATEGORY_MAP) as [BuildingType, BuildUiCategory][]) {
+  BUILDINGS[bType].uiCategory = uiCat;
+}
 
 export const BUILD_MENU_ORDER: BuildingType[] = [
   'road',

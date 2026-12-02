@@ -17,7 +17,7 @@
     <div class="home-card">
       <div class="home-emblem">🏰</div>
       <h1 class="home-title">中世紀小鎮</h1>
-      <div class="home-subtitle">MEDIEVAL TOWN · 等角城鎮經營 <span id="home-version" class="ver-badge">v2.1.0</span></div>
+      <div class="home-subtitle">MEDIEVAL TOWN · 等角城鎮經營 <span id="home-version" class="ver-badge">v2.2.0</span></div>
 
       <!-- Version Update Banner (shown when new version is available) -->
       <div id="home-update-banner" class="update-banner hidden">
@@ -133,7 +133,10 @@
     <!-- Entity Inspector Card -->
     <aside id="inspector-panel" class="hidden"></aside>
 
-    <!-- Categorized Bottom Build Dock + Thumb-Friendly Build Confirm Banner -->
+    <!-- Seasonal Transition Parchment Banner -->
+    <div id="season-banner" class="season-banner hidden" aria-live="polite"></div>
+
+    <!-- Option A Compact Bottom Quick Bar + Thumb-Friendly Build Confirm Banner -->
     <nav id="build-dock-wrap">
       <div id="mode-banner" class="hidden">
         <span id="mode-banner-text">建造模式</span>
@@ -148,8 +151,7 @@
         <button id="btn-reset-mode" class="btn-small hidden">🔄 重設</button>
         <button id="btn-cancel-mode" class="btn-small">取消</button>
       </div>
-      <div id="build-cat-tabs"></div>
-      <div id="build-dock"></div>
+      <div id="build-dock" class="build-quick-bar"></div>
     </nav>
   </div>
 

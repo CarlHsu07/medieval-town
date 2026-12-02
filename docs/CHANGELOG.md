@@ -1,5 +1,23 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v2.2.0 (建造目錄與百科手冊重構、動態多工位排程、三層醫療保障、有限自然資源與四季柔和轉場)
+- **Build Menu Refactoring (`BuildCatalogModal.ts` / `ResourceDef.ts` / `HudController.ts`)**:
+  - 擴編為 **7 大 UI 分類（`BUILD_UI_CATEGORIES`）**：`road_infra`、`living`、`gather`、`mining`、`food_drink`、`craft_war`、`commerce_fest`，納入全部 48 種建築。
+  - 新增大型寬版 **`BuildCatalogModal`**：支援關鍵字搜尋、`💰 僅可負擔` 篩選與每張建築卡右上角 `？` 詳細說明展開（用途、屬性/免稅、原料消耗、產出配方與選址限制）。
+  - 底部 HUD 改用 **方案 A 精簡快捷列**（`🏗️ 建造目錄` + `🛤️ 鋪路` + `🏠 民宅` + `最近使用` + `🔨 拆除`），並於 `#mode-banner` 完整保留 `📌 連建` 與微調按鈕手感。
+- **Dynamic Multi-Slot Production Assignment (`BuildingSystem.ts` / `LogisticsManager.ts` / `TownieAI.ts` / `WorkforceModal.ts`)**:
+  - 新增 `BuildingInstance.slotRecipes?: string[]` 與 `getRecipeForSlot()`、`setBuildingSlotRecipe()`、`getBuildingRequiredInputs()`。多工人多配方工坊可於 **建築檢視窗** 或 **人力配置彈窗** 分別指定各工位生產項目，並由 `assignedWorkerIds` 動態領班、物流自動併集補料與收貨。
+- **3-Layer Healthcare & Herb Anti-Deadlock (`LogisticsManager.ts` / `TownieAI.ts` / `EconomySystem.ts`)**:
+  - `LogisticsManager` Priority 1 強制 `infirmary` 優先獲得 `herbs` 運輸（醫館存藥 `< 4` 或有病患且全域 `< 8` 時暫停向花柱／草藥鋪供藥）。
+  - 無運作中醫館或缺藥時，生病居民可赴有貨的 `herbary` 購草（`+3g`、`herbShieldDays = 2` 且有 **45% 機率當場治癒**）。
+  - 導入漸進自然康復：`RESTING` 完整休養結束有 `15%`（有家眷在旁 `25%`）康復；每日換日依據養護有 `20% / 32% / 55%` 機率康復，且 **`sickDays >= 4` 100% 保證自然康復**。
+- **Finite Natural Resources & Resource Tile Inspector (`WorldMap.ts` / `SaveManager.ts` / `TownieAI.ts` / `IsoRenderer.ts`)**:
+  - 岩石（`95–125`）、陶土（`80–110`）、鐵礦（`70–94`）、金礦（`48–69`）具有限 `depositAmount / depositMax`，採完轉回草地並觸發 `terrain:dirty` 與熱點警告；`SaveManager` PackedTiles v3 稀疏保存 `d` 礦脈儲量陣列。
+  - 點擊地圖任意 **森林** 或 **礦脈地塊** 可直接開啟自然資源檢視器（樹木健康與估計可採原木、單格剩餘礦藏與相連礦脈群總量）；建築預覽同步高亮對應礦脈與岸邊地塊。
+- **Interactive Encyclopedia Manual & Smooth Seasonal Cross-Fade (`ManualModal.ts` / `TerrainCache.ts` / `IsoRenderer.ts` / `SettingsModal.ts`)**:
+  - 新增 6 章節動態領主百科手冊 **`ManualModal`**（新手入門、48 建築百科、34 物資百科、人力醫療、季節財政與未來藍圖 — 明確註記 **軍事防衛 `v2.3+`** 先於裝飾建築）。
+  - `TerrainCache` 實作雙畫布 2.8 秒 `smoothstep` 四季柔和轉場，搭配 `IsoRenderer` 預告／當季氣候粒子、`#season-banner` 羊皮紙橫幅與設定開關。
+
 ## v2.1.0 (4 座 3×3 季節輪替節慶地標、全物資消耗閉環、升級自給優先與真實平衡大調校)
 - **Four 3×3 Grand Civic Landmarks & Seasonal Rotation (`ResourceDef.ts` / `BuildingSystem.ts` / `TownieAI.ts` / `SpriteBank.ts`)**:
   - 擴充至 **48 種建築**：新增 4 座 **`3×3`** 建築（含 `SpriteBank` `construction_3x3` 與 `212×184/196px` 防裁切離屏精靈圖）：**🎋 節慶柱 (`festival_pillar`)**、**🏟️ 大廣場 (`grand_plaza`)**、**⚔️ 競技場 (`arena`)**、**🕍 大教堂 (`cathedral`，獨立高投資長期地標：`buildTimeSec: 28`、`45 石 + 30 木板 + 14 陶土 + 8 陶器 + 4 金塊 + 8 工具 + 6 鐵製品 + 450 金幣`)**。

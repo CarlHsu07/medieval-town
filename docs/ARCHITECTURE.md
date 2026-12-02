@@ -1,6 +1,6 @@
 # 《中世紀小鎮 Medieval Town》完整技術架構與開發指南 (Architecture & Developer Spec)
 
-> 本文件整併原設計文件與 `v1.0–v2.1.0` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
+> 本文件整併原設計文件與 `v1.0–v2.2.0` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
 
 ---
 
@@ -10,9 +10,9 @@
 | :--- | :--- |
 | **遊戲類型** | 2D 等角（2:1 Isometric）中世紀城鎮模擬經營遊戲 |
 | **技術架構** | Zero-Framework Vanilla **TypeScript** + **HTML5 Canvas 2D** + **Vite 5** |
-| **核心規模** | **48 種建築**、**34 種物資**、**4 類獨立礦脈**、四季自動輪替慶典、商隊貿易、居家分工與居民狀態機 |
+| **核心規模** | **48 種建築（7 大目錄分類）**、**34 種物資**、**4 類有限礦脈**、動態多工位排程、三層醫療防線、四季漸層與百科手冊 |
 | **部署模式** | 1) PWA 靜態站台（`dist/` + `sw.js` + `version.json`）<br/>2) 單檔離線版（`dist-single/index.html` via `vite-plugin-singlefile`） |
-| **品質把關** | 19 組 31 項無頭模擬測試（`node:test`）、嚴格型別檢查（`tsc --noEmit`）、390×844 行動端實機 E2E 驗證 |
+| **品質把關** | 無頭模擬核心測試（`node:test`）、嚴格型別檢查（`tsc --noEmit`）、390×844 行動端實機 E2E 驗證 |
 
 ---
 
@@ -20,21 +20,21 @@
 
 ```text
 medieval-town/
-├── index.html                  # HUD 框架、頂部列(#top-bar)、訊息與熱點列(#msg-row)、#right-hud-dock、6 分頁建造列與固定標題彈窗容器
+├── index.html                  # HUD 框架、頂部列(#top-bar)、訊息與熱點列(#msg-row)、#right-hud-dock、方案A 底部快捷列與季節橫幅
 ├── public/
 │   ├── manifest.webmanifest    # PWA 設定
 │   ├── sw.js                   # Service Worker（Cache-Control / version.json no-store）
 │   └── version.json            # 線上版本檢查端點（須與 src/core/version.ts 同步）
 ├── src/
-│   ├── main.ts                 # 進入點：初始化 Engine、Canvas、MiniMap、HUD 與輸入事件綁定
-│   ├── style.css               # 中世紀木質/羊皮紙 UI、響應式 390×844 單行控制列、雙排物資卡與固定標題捲動視窗
+│   ├── main.ts                 # 進入點：初始化 Engine、Canvas、MiniMap、HUD 與地塊點擊輸入
+│   ├── style.css               # 中世紀木質/羊皮紙 UI、寬版建築目錄與百科手冊、雙排物資卡與固定標題捲動視窗
 │   ├── core/
-│   │   ├── types.ts            # 全域核心型別（34 物資、44 建築、DepositType、多配方、家眷/生病/休假、TradeState、AlmanacState）
+│   │   ├── types.ts            # 全域核心型別（34 物資、48 建築、7 UI 分類、有限礦脈儲量、slotRecipes、sickDays）
 │   │   ├── GameLoop.ts         # 定時步長（dt）模擬循環、倍速控制（0×/1×/2×/3×）與省電模式節流
 │   │   ├── EventBus.ts         # 輕量發布訂閱總線（hud:update, terrain:dirty, sound:play, log:message）
 │   │   ├── MessageLog.ts       # 歷史日誌佇列與分類篩選（alert/economy/production/info）
 │   │   ├── UpdateManager.ts    # /version.json 自動與手動版本比對、SW SKIP_WAITING 與清快取重載
-│   │   └── version.ts          # APP_VERSION (2.0.0) 與玩家向更新亮點（APP_RELEASE_HIGHLIGHTS）
+│   │   └── version.ts          # APP_VERSION (2.2.0) 與玩家向更新亮點（APP_RELEASE_HIGHLIGHTS）
 │   ├── world/
 │   │   ├── IsoMath.ts          # 2:1 等角投影與逆變換（gridCenterToWorld / worldToGrid）
 │   │   ├── WorldMap.ts         # 四地形/四尺寸地圖生成、四類礦脈(stone/clay/iron/gold)保底生成與 isNearDeposit 檢驗
@@ -117,25 +117,29 @@ medieval-town/
 | **民生加工 (`craft`)** | `windmill` 風車磨坊、`bakery` 麵包坊、`butcher` 肉舖（屠宰/香腸）、`smokehouse` 燻肉坊、`brewery` 釀酒廠、`weaver` 織布坊、`tailor` 裁縫鋪、`tannery` 製革廠、`cobbler` 鞋匠鋪 |
 | **樞紐 (`hub`)** | `warehouse` 倉庫（`320` 格起）、`market` 市集、`trading_post` 馬車驛站、`town_hall` 市政廳（`140` 格起、就近取糧與民宅稅收 `+25%`） |
 
-### 4.1 v2.1.0 經濟閉環、稅制與後期 Roadmap 預留
-- **四季自動輪替慶典與終端去化**：`festival_pillar`、`grand_plaza`、`arena`、`cathedral` 隨四季自動切換主題與可用配方，完整消納 `sword`、`armor`、`arrows`、`jewelry`、`clothes`、`furniture`、`pottery`、`clay`；`tavern` 同步供應麥酒搭 `sausage` / `cured_meat` 下酒套餐。
-- **升級自給優先與稅收邊界**：`LogisticsManager` 於升級備料優先就地耗用自身 `outputBuffer`（防被搬走）；每日收稅嚴格僅針對 `townhouse`（居家）與 `market`、`tavern`、`grand_plaza`、`arena`（營業娛樂場所），**所有生產與採集場所完全免稅**。
-- **後期預留項目（`v2.2+` Roadmap）**：**裝飾建築系統（`decor` 分類：花圃、噴泉、石像、王國戰旗、街燈、林蔭樹籬與環境魅力光環）** 與軍事駐防／防衛系統已於路線圖保留，將於後續版本實作。
+### 4.1 v2.1.0–v2.2.0 經濟閉環、建造目錄、多工位排程與未來藍圖
+- **四季輪替、稅制與升級自用**：`festival_pillar`、`grand_plaza`、`arena`、`cathedral` 隨四季自動輪替，嚴格僅對 `townhouse`、`market`、`tavern`、`grand_plaza`、`arena` 課稅（生產廠房全免）；`LogisticsManager` 於升級優先耗用自身 `outputBuffer`。
+- **建造重構與百科手冊（v2.2.0）**：`BUILD_UI_CATEGORIES`（7 大分類）搭配 `BuildCatalogModal`（搜尋、僅可負擔、每卡 `？` 詳細配方與屬性）與方案 A 底部快捷列（保留 `📌 連建`）；`ManualModal` 提供 6 大章節動態百科圖鑑。
+- **多工位、三層醫療與有限礦脈（v2.2.0）**：`slotRecipes[]` 依在職勞工動態領班並行生產；`LogisticsManager` 確保 `infirmary` 優先獲得 `herbs`，不足時病患可至 `herbary` 購草急救（45% 痊癒）加上休養與第 4 天 100% 保證自然康復；礦脈擁有 `depositAmount/depositMax`，採盡轉為草地且點擊森林/礦脈地塊可檢視資源藏量。
+- **四季柔和轉場（v2.2.0）**：`TerrainCache` 以雙離屏畫布進行 2.8 秒 smoothstep 漸層混合，並搭配換季預告／當季氣候粒子與羊皮紙橫幅。
+- **後期預留藍圖優先序**：
+  1. **⚔️ 第一優先 — 軍事與城鎮防衛系統（`v2.3+`）**：讓 `arrows`、`sword`、`armor` 進入實戰防衛循環（哨塔、城牆、民兵駐防與山賊襲擾）。
+  2. **⛲ 後續更新 — 裝飾與造景建築系統（`decor`）**：花圃、噴泉、石像、路燈與環境魅力光環等美化設施。
 
 ---
 
 ## 5. 存檔壓縮與驗證發布流程
 
-- **Save Schema v3（`SaveManager.ts`）**：地圖地塊陣列採用 RLE 行程壓縮（`packedTiles`）大幅降低 `localStorage` 體積，並維持 `v1`、`v2` 舊存檔自動遷移。
+- **Save Schema v3（`SaveManager.ts`）**：地圖地塊陣列採用 `packedTiles`（含稀疏 `d` 礦脈儲量陣列 `[idx, amount, max]`）大幅降低 `localStorage` 體積，並維持 `v1`、`v2`、`v3` 舊存檔自動遷移與向下相容。
 
 ```bash
-# 1. 執行 19 suites / 31 項模擬引擎整合測試
+# 1. 執行模擬引擎整合測試
 npm test
 
 # 2. TypeScript 嚴格檢查 + 雙模式生產建置 (dist/ 與 dist-single/)
 npm run build && npm run build:single
 
-# 3. 本機啟動預覽伺服器驗證 390×844 行動端實機佈局與 8 大彈窗
+# 3. 本機啟動預覽伺服器驗證 390×844 行動端實機佈局與全彈窗
 npx vite preview --host 127.0.0.1 --port 4173 --strictPort
 ```
 

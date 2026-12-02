@@ -147,12 +147,23 @@ export interface TileData {
   y: number;
   terrain: TerrainType;
   depositType?: DepositType;
+  depositAmount?: number; // Remaining finite mineral reserve on this tile
+  depositMax?: number; // Initial maximum reserve for inspector gauge
   variant: number;
   treeHealth: number; // 0 = felled stump, 1..35 = sapling, 36..74 = young, 75..100 = mature
   buildingId: string | null;
   hasRoad: boolean;
   roadTier?: 0 | 1 | 2;
 }
+
+export type BuildUiCategory =
+  | 'road_infra'
+  | 'living'
+  | 'gather'
+  | 'mining'
+  | 'food_drink'
+  | 'craft_war'
+  | 'commerce_fest';
 
 export type ResourceCost = Partial<Record<ResourceType | 'gold', number>>;
 
@@ -179,6 +190,7 @@ export interface NamedBuildingRecipe extends BuildingRecipe {
 export interface BuildingDef {
   type: BuildingType;
   category: BuildingCategory;
+  uiCategory?: BuildUiCategory;
   name: string;
   shortDesc: string;
   width: number;
@@ -215,6 +227,7 @@ export interface BuildingInstance {
   level: number;
   targetWorkers: number;
   selectedRecipeId?: string;
+  slotRecipes?: string[]; // Per-slot recipe ID overrides for multi-worker workshops
   isConstructed: boolean;
   constructionProgress: number; // 0..1
   constructionCost?: ResourceCost;
@@ -317,6 +330,7 @@ export interface TownieInstance {
   energy?: number; // 0..100 stamina
   leisureNeed?: number; // 0..100 stress/day-off pressure
   isSick?: boolean;
+  sickDays?: number;
   herbShieldDays?: number; // preventative herbal wellness days remaining
   idleCooldown: number;
   facing: number;

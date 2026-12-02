@@ -17,6 +17,7 @@ import {
   placeRoadBatch,
   repairDamagedBuilding,
   setBuildingRecipe,
+  setBuildingSlotRecipe,
   setBuildingTargetWorkers,
   setCustomResourceCap,
   tickEnvironmentRegrowth,
@@ -28,7 +29,7 @@ import { executeManualTrade, setAutoTradeRule } from './simulation/TradeSystem';
 import { cancelTownieJob, tickTownies } from './simulation/TownieAI';
 import { tickEconomy } from './simulation/EconomySystem';
 import { gridCenterToWorld, worldToGridFloat } from './world/IsoMath';
-import { getTile, isInBounds } from './world/WorldMap';
+import { getTile, getTileDepositType, isInBounds } from './world/WorldMap';
 import { planRoadPath } from './world/Pathfinder';
 import { Camera2D } from './render/Camera2D';
 import { BuildPreviewState, IsoRenderer } from './render/IsoRenderer';
@@ -38,6 +39,7 @@ import { AUTOSAVE_SLOT, saveToSlot } from './storage/SaveManager';
 import { HudController } from './ui/HudController';
 
 const POWER_SAVER_KEY = 'medieval_town_power_saver_v1';
+const SEASON_FX_KEY = 'medieval_town_season_fx_v1';
 
 function bootstrap(): void {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -54,8 +56,10 @@ function bootstrap(): void {
   let hoverTile: GridPoint | null = null;
   let selectedBuildingId: string | null = null;
   let selectedTownieId: string | null = null;
+  let selectedTile: GridPoint | null = null;
   let lastAutoSaveDay = 1;
   let powerSaver = false;
+  let seasonFxEnabled = true;
   let continuousBuild = false;
   let isPlaying = false;
   let roadGrabOffsetY = 0;
@@ -78,13 +82,16 @@ function bootstrap(): void {
 
   try {
     powerSaver = localStorage.getItem(POWER_SAVER_KEY) === '1';
+    seasonFxEnabled = localStorage.getItem(SEASON_FX_KEY) !== '0';
   } catch {
     powerSaver = false;
+    seasonFxEnabled = true;
   }
 
   const camera = new Camera2D();
   const renderer = new IsoRenderer();
   renderer.setPowerSaver(powerSaver);
+  renderer.setSeasonFxEnabled(seasonFxEnabled);
 
   const defaultZoom = () => (window.innerWidth < 640 ? 0.85 : 1.05);
 
@@ -382,7 +389,18 @@ function bootstrap(): void {
       const picked = renderer.pickEntityAt(state, worldX, worldY, tile);
       selectedBuildingId = picked.building?.id ?? null;
       selectedTownieId = picked.townie?.id ?? null;
-      if (selectedBuildingId || selectedTownieId) {
+      selectedTile = null;
+      if (!selectedBuildingId && !selectedTownieId && isInBounds(tile.x, tile.y, state.mapSize)) {
+        const clickedTile = getTile(state, tile.x, tile.y);
+        if (
+          clickedTile &&
+          (clickedTile.terrain === 'forest' ||
+            (getTileDepositType(clickedTile) !== null && (clickedTile.depositAmount ?? 1) > 0))
+        ) {
+          selectedTile = { x: clickedTile.x, y: clickedTile.y };
+        }
+      }
+      if (selectedBuildingId || selectedTownieId || selectedTile) {
         sound.playClick();
       }
       bus.emit('selection:changed', {
@@ -399,6 +417,7 @@ function bootstrap(): void {
       clearPreview();
       selectedBuildingId = null;
       selectedTownieId = null;
+      selectedTile = null;
       hud.closeDialog();
       hud.closeModal();
       hud.refreshDockActiveState();
@@ -420,6 +439,7 @@ function bootstrap(): void {
       lastAutoSaveDay = state.day;
       selectedBuildingId = null;
       selectedTownieId = null;
+      selectedTile = null;
       clearPreview();
       renderer.markTerrainDirty();
       centerOnTown();
@@ -431,6 +451,7 @@ function bootstrap(): void {
       lastAutoSaveDay = 1;
       selectedBuildingId = null;
       selectedTownieId = null;
+      selectedTile = null;
       toolMode = { kind: 'inspect' };
       clearPreview();
       messageLog.clear();
@@ -449,6 +470,7 @@ function bootstrap(): void {
       if (mode.kind !== 'inspect') {
         selectedBuildingId = null;
         selectedTownieId = null;
+        selectedTile = null;
         bus.emit('selection:changed', { buildingId: null, townieId: null });
       }
     },
@@ -465,6 +487,16 @@ function bootstrap(): void {
       loop.setPowerSaver(enabled);
       renderer.setPowerSaver(enabled);
       resizeCanvas();
+    },
+    isSeasonFxEnabled: () => seasonFxEnabled,
+    setSeasonFxEnabled: (enabled) => {
+      seasonFxEnabled = enabled;
+      try {
+        localStorage.setItem(SEASON_FX_KEY, enabled ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      renderer.setSeasonFxEnabled(enabled);
     },
     isContinuousBuild: () => continuousBuild,
     setContinuousBuild: (enabled) => {
@@ -485,6 +517,9 @@ function bootstrap(): void {
     },
     onSetBuildingRecipe: (buildingId, recipeId) => {
       setBuildingRecipe(state, bus, buildingId, recipeId);
+    },
+    onSetSlotRecipe: (buildingId, slotIdx, recipeId) => {
+      setBuildingSlotRecipe(state, bus, buildingId, slotIdx, recipeId);
     },
     onSetTargetWorkers: (buildingId, target) => {
       setBuildingTargetWorkers(state, bus, buildingId, target);
@@ -513,15 +548,21 @@ function bootstrap(): void {
     onCancelUpgrade: (buildingId) => {
       cancelBuildingUpgrade(state, bus, buildingId, cancelTownieJob);
     },
-    getSelection: () => ({ buildingId: selectedBuildingId, townieId: selectedTownieId }),
+    getSelection: () => ({
+      buildingId: selectedBuildingId,
+      townieId: selectedTownieId,
+      tile: selectedTile,
+    }),
     onSelectBuilding: (buildingId) => {
       selectedBuildingId = buildingId;
       selectedTownieId = null;
+      selectedTile = null;
       bus.emit('selection:changed', { buildingId: selectedBuildingId, townieId: null });
     },
     clearSelection: () => {
       selectedBuildingId = null;
       selectedTownieId = null;
+      selectedTile = null;
       bus.emit('selection:changed', { buildingId: null, townieId: null });
     },
     getBuildBannerState: () => {

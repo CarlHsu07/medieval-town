@@ -1,5 +1,6 @@
 import { DepositType, GameState, TerrainType, TileData } from '../core/types';
 import { BUILDINGS, RESOURCE_LIST } from '../simulation/ResourceDef';
+import { defaultDepositReserve } from '../world/WorldMap';
 import {
   CURRENT_SCHEMA_VERSION,
   createDefaultAlmanacState,
@@ -21,6 +22,7 @@ interface PackedTilesV3 {
   v: string; // variant 0..3
   r: string; // roadTier 0..2
   h: [number, number][]; // sparse [tileIdx, treeHealth] where forest & treeHealth < 100
+  d?: [number, number, number][]; // sparse [tileIdx, depositAmount, depositMax] for finite mineral deposits
 }
 
 export interface SavePayload {
@@ -73,6 +75,7 @@ function packStateForSave(state: GameState): Record<string, unknown> {
   const vChars: string[] = [];
   const rChars: string[] = [];
   const hSparse: [number, number][] = [];
+  const dSparse: [number, number, number][] = [];
 
   for (let i = 0; i < state.tiles.length; i++) {
     const tile = state.tiles[i];
@@ -82,6 +85,12 @@ function packStateForSave(state: GameState): Record<string, unknown> {
     if (tile.terrain === 'forest' && tile.treeHealth < 100) {
       hSparse.push([i, Math.round(tile.treeHealth * 10) / 10]);
     }
+    if (tile.depositType) {
+      const defAmt = defaultDepositReserve(tile.depositType, tile.variant);
+      const amt = Math.max(0, Math.round(tile.depositAmount ?? defAmt));
+      const maxAmt = Math.max(amt, Math.round(tile.depositMax ?? defAmt));
+      dSparse.push([i, amt, maxAmt]);
+    }
   }
 
   const packed: PackedTilesV3 = {
@@ -89,6 +98,7 @@ function packStateForSave(state: GameState): Record<string, unknown> {
     v: vChars.join(''),
     r: rChars.join(''),
     h: hSparse,
+    d: dSparse,
   };
 
   const { tiles: _omitTiles, ...rest } = state;
@@ -118,6 +128,18 @@ function unpackTiles(rawState: any): TileData[] | null {
     }
   }
 
+  const depositMap = new Map<number, [number, number]>();
+  if (Array.isArray(packed.d)) {
+    for (const entry of packed.d) {
+      if (Array.isArray(entry) && entry.length >= 2) {
+        const idx = Number(entry[0]);
+        const amt = Math.max(0, Number(entry[1]));
+        const maxAmt = Math.max(amt, Number(entry[2] ?? amt));
+        depositMap.set(idx, [amt, maxAmt]);
+      }
+    }
+  }
+
   const tiles: TileData[] = new Array(size * size);
   for (let i = 0; i < size * size; i++) {
     const x = i % size;
@@ -125,11 +147,15 @@ function unpackTiles(rawState: any): TileData[] | null {
     const { terrain, depositType } = decodeTileChar(packed.t[i]);
     const roadTier = (Number(packed.r?.[i] ?? 0) as 0 | 1 | 2) || 0;
     const variant = Number(packed.v?.[i] ?? 0);
+    const depPair = depositType ? depositMap.get(i) : undefined;
+    const defaultDep = depositType ? defaultDepositReserve(depositType, variant) : undefined;
     tiles[i] = {
       x,
       y,
       terrain,
       depositType,
+      depositAmount: depPair ? depPair[0] : defaultDep,
+      depositMax: depPair ? depPair[1] : defaultDep,
       variant,
       treeHealth: terrain === 'forest' ? (healthMap.get(i) ?? 100) : 0,
       buildingId: null,
@@ -302,6 +328,11 @@ function sanitizeLoadedState(state: GameState): GameState {
     if (tile.terrain === 'clay' && !tile.depositType) {
       tile.depositType = 'clay';
     }
+    if (tile.depositType) {
+      const defAmt = defaultDepositReserve(tile.depositType, tile.variant);
+      tile.depositAmount ??= defAmt;
+      tile.depositMax ??= Math.max(tile.depositAmount, defAmt);
+    }
   }
   for (const b of state.buildings) {
     b.level ??= 1;
@@ -309,6 +340,19 @@ function sanitizeLoadedState(state: GameState): GameState {
     const def = BUILDINGS[b.type];
     if (def?.recipes && !b.selectedRecipeId) {
       b.selectedRecipeId = def.recipes[0]?.id;
+    }
+    if (def?.recipes && def.recipes.length > 1) {
+      const fallbackId = b.selectedRecipeId ?? def.recipes[0].id;
+      const validIds = new Set(def.recipes.map((r) => r.id));
+      const target = Math.max(1, b.targetWorkers || def.workersNeeded || 1);
+      if (!Array.isArray(b.slotRecipes) || b.slotRecipes.length === 0) {
+        b.slotRecipes = Array.from({ length: target }, () => fallbackId);
+      } else {
+        b.slotRecipes = Array.from({ length: Math.max(target, b.slotRecipes.length) }, (_, idx) => {
+          const rid = b.slotRecipes![idx];
+          return rid && validIds.has(rid) ? rid : fallbackId;
+        });
+      }
     }
     if (b.isConstructed === undefined) {
       b.isConstructed = true;
@@ -334,6 +378,7 @@ function sanitizeLoadedState(state: GameState): GameState {
     t.roleType ??= i % 3 === 2 ? 'homemaker' : 'worker';
     t.leisureNeed ??= (i * 11) % 35;
     t.isSick ??= false;
+    t.sickDays ??= t.isSick ? 1 : 0;
     t.herbShieldDays ??= 0;
   }
   for (const w of state.wildlife) {

@@ -1,8 +1,9 @@
 import {
-  BuildingCategory,
   BuildingType,
+  BuildUiCategory,
   DifficultyPreset,
   GameState,
+  GridPoint,
   MapSizePreset,
   NewGameOptions,
   ResourceCategory,
@@ -15,20 +16,18 @@ import { LogCategory, MessageLog } from '../core/MessageLog';
 import { UpdateCheckResult, UpdateManager } from '../core/UpdateManager';
 import { APP_VERSION } from '../core/version';
 import { SoundSynth } from '../audio/SoundSynth';
-import {
-  BUILD_CATEGORIES,
-  BUILD_MENU_ORDER,
-  BUILDINGS,
-  RESOURCES,
-} from '../simulation/ResourceDef';
+import { BUILDINGS, RESOURCES } from '../simulation/ResourceDef';
 import {
   canAfford,
   getActiveRecipe,
+  getActiveSlotRecipes,
   getAgeStageInfo,
   getBuildingMaxWorkers,
+  getBuildingRequiredInputs,
   getFireProtectionRadius,
   getManualRepairCost,
   getPerResourceCap,
+  getRecipeForSlot,
   getRequiredSiteMaterials,
   getTotalStoredResources,
   getWarehouseCapacity,
@@ -43,6 +42,12 @@ import { getSeasonModifiers } from '../simulation/SeasonSystem';
 import { getBufferAmount } from '../simulation/LogisticsManager';
 import { getTaxConfig } from '../simulation/EconomySystem';
 import { getTownieStateLabel } from '../simulation/TownieAI';
+import {
+  getConnectedDepositCluster,
+  getForestWoodSummary,
+  getNearbyDepositSummary,
+  getTile,
+} from '../world/WorldMap';
 import { AUTOSAVE_SLOT, MANUAL_SLOTS, listAllSlotMeta, loadFromSlot } from '../storage/SaveManager';
 import { refreshResourcesModalLive, renderResourcesModal } from './modals/ResourcesModal';
 import { renderTradeModal } from './modals/TradeModal';
@@ -52,6 +57,8 @@ import { renderWorkforceModal } from './modals/WorkforceModal';
 import { renderSaveModal } from './modals/SaveModal';
 import { renderSettingsModal } from './modals/SettingsModal';
 import { renderLogModal, renderTaxModal } from './modals/TaxModal';
+import { renderBuildCatalogModal } from './modals/BuildCatalogModal';
+import { ManualChapter, renderManualModal } from './modals/ManualModal';
 
 export interface HudCallbacks {
   getState: () => GameState;
@@ -63,6 +70,8 @@ export interface HudCallbacks {
   setSpeed: (speed: number) => void;
   isPowerSaver: () => boolean;
   setPowerSaver: (enabled: boolean) => void;
+  isSeasonFxEnabled: () => boolean;
+  setSeasonFxEnabled: (enabled: boolean) => void;
   isContinuousBuild: () => boolean;
   setContinuousBuild: (enabled: boolean) => void;
   onCenterCamera: () => void;
@@ -72,6 +81,7 @@ export interface HudCallbacks {
   onUpgradeBuilding: (buildingId: string) => void;
   onCancelUpgrade: (buildingId: string) => void;
   onSetBuildingRecipe: (buildingId: string, recipeId: string) => void;
+  onSetSlotRecipe: (buildingId: string, slotIdx: number, recipeId: string) => void;
   onSetTargetWorkers: (buildingId: string, target: number) => void;
   onDiscardResource: (res: ResourceType, amount: number) => void;
   onSetResourceCap: (res: ResourceType, cap: number | null) => void;
@@ -80,7 +90,11 @@ export interface HudCallbacks {
   onManualTrade: (res: ResourceType, side: 'buy' | 'sell', amount: number) => void;
   onSetAutoTradeRule: (res: ResourceType, sellAbove?: number, buyBelow?: number) => void;
   onRepairBuilding: (buildingId: string) => void;
-  getSelection: () => { buildingId: string | null; townieId: string | null };
+  getSelection: () => {
+    buildingId: string | null;
+    townieId: string | null;
+    tile: GridPoint | null;
+  };
   onSelectBuilding: (buildingId: string) => void;
   clearSelection: () => void;
   getBuildBannerState: () => {
@@ -107,10 +121,19 @@ type ModalKind =
   | 'workforce'
   | 'trade'
   | 'almanac'
-  | 'hotspots';
+  | 'hotspots'
+  | 'build_catalog'
+  | 'manual';
 
 export class HudController {
-  private activeCategory: BuildingCategory = 'gather';
+  private catalogCategory: BuildUiCategory = 'gather';
+  private catalogSearch = '';
+  private catalogAffordableOnly = false;
+  private manualChapter: ManualChapter = 'intro';
+  private manualSearch = '';
+  private recentBuilding: BuildingType = 'woodcutter';
+  private lastBannerSeason: string | null = null;
+  private seasonBannerTimeout: number | null = null;
   private logFilter: LogCategory | 'all' = 'all';
   private resourceFilter: 'all' | ResourceCategory = 'all';
   private tradeTab: 'market' | 'auto' = 'market';
@@ -129,8 +152,7 @@ export class HudController {
     private updater: UpdateManager,
     private cb: HudCallbacks
   ) {
-    this.buildCategoryTabs();
-    this.buildDockForCategory();
+    this.buildQuickDock();
     this.bindControls();
     this.bindHomeControls();
 
@@ -306,8 +328,9 @@ export class HudController {
 
     this.el('btn-home-guide').addEventListener('click', () => {
       this.sound.playClick();
-      this.settingsTab = 'guide';
-      this.openModal('settings');
+      this.manualChapter = 'intro';
+      this.manualSearch = '';
+      this.openModal('manual');
     });
 
     this.el('btn-home-apply-update').addEventListener('click', () => {
@@ -328,50 +351,58 @@ export class HudController {
     this.el('msg-bar-text').textContent = `第 ${entry.day} 天｜${entry.message}`;
   }
 
-  private buildCategoryTabs(): void {
-    const wrap = this.el('build-cat-tabs');
-    wrap.innerHTML = '';
-
-    for (const cat of BUILD_CATEGORIES) {
-      const btn = document.createElement('button');
-      btn.className = `cat-tab-btn ${cat.id === this.activeCategory ? 'active' : ''}`;
-      btn.dataset.cat = cat.id;
-      btn.textContent = `${cat.icon} ${cat.label}`;
-      btn.addEventListener('click', () => {
-        this.sound.playClick();
-        this.activeCategory = cat.id;
-        wrap.querySelectorAll('.cat-tab-btn').forEach((b) => {
-          b.classList.toggle('active', (b as HTMLElement).dataset.cat === cat.id);
-        });
-        this.buildDockForCategory();
-        this.refresh();
-      });
-      wrap.appendChild(btn);
+  private selectBuildingForBuild(type: BuildingType): void {
+    const def = BUILDINGS[type];
+    if (type !== 'road' && type !== 'townhouse') {
+      this.recentBuilding = type;
+      this.buildQuickDock();
     }
+    this.cb.setToolMode({ kind: 'build', buildingType: type });
+    this.pushLog('info', `建造模式：${def.name}（可拖曳預覽框或於上方開啟📌連建）`);
+    this.refresh();
   }
 
-  private buildDockForCategory(): void {
+  private buildQuickDock(): void {
     const dock = this.el('build-dock');
     dock.innerHTML = '';
 
-    const list = BUILD_MENU_ORDER.filter((t) => BUILDINGS[t].category === this.activeCategory);
-    for (const type of list) {
+    const catalogBtn = document.createElement('button');
+    catalogBtn.id = 'btn-open-build-catalog';
+    catalogBtn.className = 'build-btn build-btn-catalog';
+    catalogBtn.innerHTML = `
+      <span class="b-icon">🏗️</span>
+      <span class="b-name">建造目錄</span>
+      <span class="b-cost">7類 · 48座</span>
+    `;
+    catalogBtn.title = '開啟完整分類建造目錄（含？詳細配方說明）';
+    catalogBtn.addEventListener('click', () => {
+      this.sound.playClick();
+      this.openModal('build_catalog');
+    });
+    dock.appendChild(catalogBtn);
+
+    const quickTypes: BuildingType[] = ['road', 'townhouse', this.recentBuilding];
+    for (const type of quickTypes) {
       const def = BUILDINGS[type];
       const btn = document.createElement('button');
       btn.className = 'build-btn';
       btn.dataset.building = type;
+      if (type === this.recentBuilding && type !== 'road' && type !== 'townhouse') {
+        btn.id = 'btn-quick-recent';
+      } else {
+        btn.id = `btn-quick-${type}`;
+      }
 
       const costParts: string[] = [];
       if (def.cost.gold) costParts.push(`💰${def.cost.gold}`);
       if (def.cost.log) costParts.push(`🪵${def.cost.log}`);
       if (def.cost.plank) costParts.push(`${RESOURCES.plank.htmlIcon}${def.cost.plank}`);
       if (def.cost.stone) costParts.push(`🪨${def.cost.stone}`);
-      if (def.cost.tools) costParts.push(`🔧${def.cost.tools}`);
 
       btn.innerHTML = `
         <span class="b-icon">${def.icon}</span>
         <span class="b-name">${def.name}</span>
-        <span class="b-cost">${costParts.join(' ')}</span>
+        <span class="b-cost">${costParts.slice(0, 2).join(' ')}</span>
       `;
       btn.title = def.shortDesc;
       btn.addEventListener('click', () => {
@@ -380,8 +411,7 @@ export class HudController {
         if (cur.kind === 'build' && cur.buildingType === type) {
           this.cb.setToolMode({ kind: 'inspect' });
         } else {
-          this.cb.setToolMode({ kind: 'build', buildingType: type });
-          this.pushLog('info', `建造模式：${def.name}（可直接拖曳預覽框或點地圖調整位置）`);
+          this.selectBuildingForBuild(type);
         }
         this.refreshDockActiveState();
       });
@@ -548,6 +578,25 @@ export class HudController {
     this.el('hud-day').textContent = `${sm.icon} ${sm.name} ${state.year ?? 1}年 第${state.day}天${festTag}`;
     this.el('hud-day-bar').style.width = `${Math.round(state.dayProgress * 100)}%`;
 
+    if (
+      this.lastBannerSeason !== null &&
+      this.lastBannerSeason !== state.season &&
+      !this.isOnHome &&
+      this.cb.isSeasonFxEnabled() &&
+      !this.cb.isPowerSaver()
+    ) {
+      const sb = this.el('season-banner');
+      if (sb) {
+        sb.innerHTML = `<span class="season-banner-icon">${sm.icon}</span><div><strong>進入第 ${state.year ?? 1} 年 · ${sm.name}</strong><div style="font-size:11px;opacity:0.9">${sm.desc}</div></div>`;
+        sb.className = `season-banner season-${state.season}`;
+        if (this.seasonBannerTimeout !== null) window.clearTimeout(this.seasonBannerTimeout);
+        this.seasonBannerTimeout = window.setTimeout(() => {
+          sb.classList.add('hidden');
+        }, 4200);
+      }
+    }
+    this.lastBannerSeason = state.season;
+
     const happyEl = this.el('res-happy');
     const h = state.economy.happiness;
     happyEl.style.color = h >= 75 ? '#4ade80' : h < 35 ? '#f87171' : '#fde047';
@@ -628,7 +677,7 @@ export class HudController {
 
   refreshInspector(): void {
     const panel = this.el('inspector-panel');
-    const { buildingId, townieId } = this.cb.getSelection();
+    const { buildingId, townieId, tile } = this.cb.getSelection();
     const state = this.cb.getState();
 
     if (buildingId) {
@@ -693,19 +742,63 @@ export class HudController {
           detailsHtml += `<div class="insp-row"><span style="font-size:10px;color:#fcd34d">⚠️ 陳舊影響：稅收 ×${Math.round(ageInfo.taxMult * 100)}% · 火險 ×${ageInfo.fireMult}${ageInfo.moodPenalty > 0 ? ` · 民心 -${ageInfo.moodPenalty}` : ''}</span></div>`;
         }
 
+        if (b.type === 'woodcutter') {
+          const woodSum = getForestWoodSummary(state, b.x, b.y, b.width, b.height, 12);
+          detailsHtml += `<div class="insp-row"><span>🌲 採伐範圍林木</span><strong>${woodSum.matureTrees} 格成熟 · 約 ${woodSum.harvestableLogs} 原木</strong></div>`;
+        } else if (def.requiresDeposit) {
+          const depSum = getNearbyDepositSummary(
+            state,
+            b.x,
+            b.y,
+            b.width,
+            b.height,
+            def.requiresDeposit,
+            3
+          );
+          const pctDep = depSum.max > 0 ? Math.round((depSum.total / depSum.max) * 100) : 0;
+          detailsHtml += `<div class="insp-row"><span>⛰️ 周邊礦脈儲量</span><strong style="color:${depSum.total <= 0 ? '#fca5a5' : '#fde047'}">${depSum.total} / ${depSum.max} (${pctDep}%)</strong></div>`;
+        }
+
         if (def.recipes && def.recipes.length > 0) {
-          const pills = def.recipes
-            .map(
-              (rec) =>
-                `<button class="recipe-pill-btn ${rec.id === (activeRecipe && 'id' in activeRecipe ? activeRecipe.id : '') ? 'active' : ''}" data-insp-recipe="${rec.id}">${rec.label}</button>`
-            )
-            .join('');
-          detailsHtml += `
-            <div class="insp-recipe-row">
-              <span style="color:var(--parchment-dim);font-size:10px">⚙️ 生產項目切換</span>
-              <div class="insp-recipe-pills">${pills}</div>
-            </div>
-          `;
+          if (def.recipes.length > 1 && targetW > 1) {
+            const slotHtml = Array.from({ length: targetW }, (_, idx) => {
+              const cur = getRecipeForSlot(b, idx);
+              const curId = cur && 'id' in cur ? cur.id : def.recipes![0].id;
+              const wId = b.assignedWorkerIds[idx];
+              const wObj = wId ? state.townies.find((t) => t.id === wId) : undefined;
+              const pills = def.recipes!
+                .map(
+                  (rec) =>
+                    `<button class="recipe-pill-btn ${rec.id === curId ? 'active' : ''}" data-insp-slot="${idx}" data-insp-srec="${rec.id}">${rec.label}</button>`
+                )
+                .join('');
+              return `
+                <div class="insp-slot-block">
+                  <span style="color:var(--parchment-dim);font-size:10px">👷 崗位 ${idx + 1} (${wObj ? wObj.name : '待補'})</span>
+                  <div class="insp-recipe-pills">${pills}</div>
+                </div>
+              `;
+            }).join('');
+            detailsHtml += `
+              <div class="insp-recipe-row">
+                <span style="color:var(--parchment-dim);font-size:10px">⚙️ 各工位生產項目指派</span>
+                ${slotHtml}
+              </div>
+            `;
+          } else {
+            const pills = def.recipes
+              .map(
+                (rec) =>
+                  `<button class="recipe-pill-btn ${rec.id === (activeRecipe && 'id' in activeRecipe ? activeRecipe.id : '') ? 'active' : ''}" data-insp-recipe="${rec.id}">${rec.label}</button>`
+              )
+              .join('');
+            detailsHtml += `
+              <div class="insp-recipe-row">
+                <span style="color:var(--parchment-dim);font-size:10px">⚙️ 生產項目切換</span>
+                <div class="insp-recipe-pills">${pills}</div>
+              </div>
+            `;
+          }
         }
 
         if (b.isUpgrading) {
@@ -772,33 +865,33 @@ export class HudController {
         } else if (b.type === 'cathedral') {
           detailsHtml += `<div class="insp-row"><span>宗教庇護</span><strong style="color:#bae6fd">🕍 減半建築老化扣心 · 全鎮抗病賜福</strong></div>`;
         }
-        if (activeRecipe?.inputs && activeRecipe.inputs.length > 0) {
-          for (const ing of activeRecipe.inputs) {
-            const cur = getBufferAmount(b.inputBuffer, ing.resource);
-            detailsHtml += `<div class="insp-row"><span>原料槽 (${RESOURCES[ing.resource].htmlIcon} ${RESOURCES[ing.resource].name})</span><strong>${cur}</strong></div>`;
-          }
-        } else if (activeRecipe?.input) {
-          const res = activeRecipe.input.resource;
-          const cur = getBufferAmount(b.inputBuffer, res);
+        const aggInputs = getBuildingRequiredInputs(b);
+        if (aggInputs.primary.length > 0) {
           const cap = def.inputMax + (lvl - 1) * 2;
-          detailsHtml += `<div class="insp-row"><span>原料槽 (${RESOURCES[res].htmlIcon} ${RESOURCES[res].name})</span><strong>${cur} / ${cap}</strong></div>`;
+          for (const ing of aggInputs.primary) {
+            const cur = getBufferAmount(b.inputBuffer, ing.resource);
+            detailsHtml += `<div class="insp-row"><span>原料槽 (${RESOURCES[ing.resource].htmlIcon} ${RESOURCES[ing.resource].name})</span><strong>${cur}${aggInputs.primary.length === 1 ? ` / ${cap}` : ''}</strong></div>`;
+          }
+          for (const ap of aggInputs.altPairs) {
+            const cur = getBufferAmount(b.inputBuffer, ap.alt);
+            detailsHtml += `<div class="insp-row"><span>替代原料 (${RESOURCES[ap.alt].htmlIcon} ${RESOURCES[ap.alt].name})</span><strong>${cur}</strong></div>`;
+          }
         }
-        if (activeRecipe?.altInput) {
-          const res = activeRecipe.altInput.resource;
-          const cur = getBufferAmount(b.inputBuffer, res);
-          detailsHtml += `<div class="insp-row"><span>替代原料 (${RESOURCES[res].htmlIcon} ${RESOURCES[res].name})</span><strong>${cur}</strong></div>`;
-        }
-        if (activeRecipe?.output && b.type !== 'fire_tower') {
-          const res = activeRecipe.output.resource;
-          const cur = getBufferAmount(b.outputBuffer, res);
-          const cap = def.outputMax + (lvl - 1) * 3;
-          detailsHtml += `<div class="insp-row"><span>產物槽 (${RESOURCES[res].htmlIcon} ${RESOURCES[res].name})</span><strong>${cur} / ${cap}</strong></div>`;
-        }
-        if (activeRecipe?.extraOutput) {
-          const res = activeRecipe.extraOutput.resource;
-          const cur = getBufferAmount(b.outputBuffer, res);
-          const cap = def.outputMax + (lvl - 1) * 3;
-          detailsHtml += `<div class="insp-row"><span>副產物 (${RESOURCES[res].htmlIcon} ${RESOURCES[res].name})</span><strong>${cur} / ${cap}</strong></div>`;
+        const slotRecs = getActiveSlotRecipes(b);
+        const shownOut = new Set<ResourceType>();
+        for (const rec of slotRecs) {
+          if (rec.output && b.type !== 'fire_tower' && !shownOut.has(rec.output.resource)) {
+            shownOut.add(rec.output.resource);
+            const cur = getBufferAmount(b.outputBuffer, rec.output.resource);
+            const cap = def.outputMax + (lvl - 1) * 3;
+            detailsHtml += `<div class="insp-row"><span>產物槽 (${RESOURCES[rec.output.resource].htmlIcon} ${RESOURCES[rec.output.resource].name})</span><strong>${cur} / ${cap}</strong></div>`;
+          }
+          if (rec.extraOutput && !shownOut.has(rec.extraOutput.resource)) {
+            shownOut.add(rec.extraOutput.resource);
+            const cur = getBufferAmount(b.outputBuffer, rec.extraOutput.resource);
+            const cap = def.outputMax + (lvl - 1) * 3;
+            detailsHtml += `<div class="insp-row"><span>副產物 (${RESOURCES[rec.extraOutput.resource].htmlIcon} ${RESOURCES[rec.extraOutput.resource].name})</span><strong>${cur} / ${cap}</strong></div>`;
+          }
         }
         if ((def.storageCapacity ?? 0) > 0) {
           const used = getTotalStoredResources(state);
@@ -875,6 +968,14 @@ export class HudController {
           this.refreshInspector();
         });
       });
+      panel.querySelectorAll<HTMLButtonElement>('[data-insp-slot]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const sIdx = Number(btn.dataset.inspSlot ?? 0);
+          const recId = btn.dataset.inspSrec!;
+          this.cb.onSetSlotRecipe(b.id, sIdx, recId);
+          this.refreshInspector();
+        });
+      });
       this.el('insp-w-minus')?.addEventListener('click', () => {
         this.sound.playClick();
         this.cb.onSetTargetWorkers(b.id, targetW - 1);
@@ -937,13 +1038,72 @@ export class HudController {
         </div>
         <div class="insp-row"><span>身分／職業</span><strong>${role}</strong></div>
         <div class="insp-row"><span>目前行動</span><strong>${getTownieStateLabel(t)}</strong></div>
-        <div class="insp-row"><span>健康狀況</span><strong style="color:${t.isSick ? '#fca5a5' : '#86efac'}">${t.isSick ? '🤒 生病中（須醫館）' : (t.herbShieldDays ?? 0) > 0 ? '🌿 藥草養生中' : '✨ 健康'}</strong></div>
+        <div class="insp-row"><span>健康狀況</span><strong style="color:${t.isSick ? '#fca5a5' : '#86efac'}">${t.isSick ? `🤒 生病第 ${(t.sickDays ?? 0) + 1} 天（醫館/草藥/休養可痊癒）` : (t.herbShieldDays ?? 0) > 0 ? '🌿 藥草養生中' : '✨ 健康'}</strong></div>
         <div class="insp-row"><span>手執物資</span><strong>${carryingStr}</strong></div>
         <div class="insp-row"><span>飢餓度</span><strong>${Math.round(t.hunger)}%</strong></div>
         <div class="insp-row"><span>體力 / 休假壓力</span><strong>⚡${Math.round(t.energy ?? 100)}% · 🍻${Math.round(t.leisureNeed ?? 0)}%</strong></div>
       `;
       this.el('insp-close-btn').addEventListener('click', () => this.cb.clearSelection());
       return;
+    }
+
+    if (tile) {
+      const t = getTile(state, tile.x, tile.y);
+      if (t && t.terrain === 'forest') {
+        const healthPct = Math.round(t.treeHealth);
+        const estLogs = t.treeHealth >= 50 ? Math.floor(t.treeHealth / 50) * 2 : 0;
+        const woodSum = getForestWoodSummary(state, t.x, t.y, 1, 1, 4);
+        panel.classList.remove('hidden');
+        panel.innerHTML = `
+          <div class="insp-header">
+            <span>🌲 森林資源地塊 <small style="color:var(--parchment-dim)">(${t.x}, ${t.y})</small></span>
+            <button class="insp-close" id="insp-close-btn">✕</button>
+          </div>
+          <div class="insp-desc">伐木屋工人可於 12 格範圍內採伐森林原木；春／夏／秋季會隨自然生長逐漸恢復。</div>
+          <div class="insp-row"><span>林木健康／成熟度</span><strong style="color:${healthPct >= 50 ? '#86efac' : '#fde68a'}">${healthPct}%</strong></div>
+          <div class="insp-progress"><div class="insp-progress-fill" style="width:${healthPct}%;background:#4ade80"></div></div>
+          <div class="insp-row" style="margin-top:6px"><span>單格估計可採原木</span><strong>🪵 約 ${estLogs} 根</strong></div>
+          <div class="insp-row"><span>鄰近林區合計 (${woodSum.matureTrees} 成熟/${woodSum.regrowingTrees} 再生)</span><strong>🪵 約 ${woodSum.harvestableLogs} 根</strong></div>
+        `;
+        this.el('insp-close-btn').addEventListener('click', () => this.cb.clearSelection());
+        return;
+      }
+
+      if (t && t.depositType && (t.depositAmount ?? 0) > 0) {
+        const depTitle =
+          t.depositType === 'stone'
+            ? '⛰️ 岩石礦脈'
+            : t.depositType === 'clay'
+              ? '🟤 河岸陶土礦床'
+              : t.depositType === 'iron'
+                ? '🔩 鐵礦脈'
+                : '🪙 金礦脈';
+        const mineHint =
+          t.depositType === 'stone'
+            ? '請於 3 格內空地興建「⛏️ 採石場」或「⚒️ 鐵礦場（副採石）」開採'
+            : t.depositType === 'clay'
+              ? '請於 3 格內空地興建「🏺 採陶場」開採陶土'
+              : t.depositType === 'iron'
+                ? '請於 3 格內空地興建「⚒️ 鐵礦場」開採鐵礦'
+                : '請於 3 格內空地興建「🪙 金礦場」開採金礦';
+        const curAmt = Math.round(t.depositAmount ?? 0);
+        const maxAmt = Math.max(curAmt, Math.round(t.depositMax ?? curAmt));
+        const pct = maxAmt > 0 ? Math.round((curAmt / maxAmt) * 100) : 0;
+        const cluster = getConnectedDepositCluster(state, t.x, t.y);
+        panel.classList.remove('hidden');
+        panel.innerHTML = `
+          <div class="insp-header">
+            <span>${depTitle} <small style="color:var(--parchment-dim)">(${t.x}, ${t.y})</small></span>
+            <button class="insp-close" id="insp-close-btn">✕</button>
+          </div>
+          <div class="insp-desc">${mineHint}；礦脈為有限資源，採盡後地塊會轉為草地。</div>
+          <div class="insp-row"><span>單格剩餘蘊藏</span><strong style="color:${pct < 25 ? '#fca5a5' : '#fde047'}">${curAmt} / ${maxAmt} (${pct}%)</strong></div>
+          <div class="insp-progress"><div class="insp-progress-fill" style="width:${pct}%"></div></div>
+          <div class="insp-row" style="margin-top:6px"><span>相連礦區總藏量 (${cluster.tiles} 格)</span><strong>${cluster.total} / ${cluster.max}</strong></div>
+        `;
+        this.el('insp-close-btn').addEventListener('click', () => this.cb.clearSelection());
+        return;
+      }
     }
 
     panel.classList.add('hidden');
@@ -1091,7 +1251,44 @@ export class HudController {
 
   private renderActiveModal(): void {
     const content = this.el('modal-content');
-    if (this.activeModal === 'tax') {
+    content.classList.remove('modal-wide');
+    if (this.activeModal === 'build_catalog') {
+      renderBuildCatalogModal(content, {
+        getState: this.cb.getState,
+        getCategory: () => this.catalogCategory,
+        setCategory: (cat) => {
+          this.catalogCategory = cat;
+        },
+        getSearch: () => this.catalogSearch,
+        setSearch: (q) => {
+          this.catalogSearch = q;
+        },
+        isAffordableOnly: () => this.catalogAffordableOnly,
+        setAffordableOnly: (v) => {
+          this.catalogAffordableOnly = v;
+        },
+        onSelectBuilding: (type) => this.selectBuildingForBuild(type),
+        onOpenManual: () => {
+          this.manualChapter = 'buildings';
+          this.openModal('manual');
+        },
+        onClose: () => this.closeModal(),
+        onPlayClick: () => this.sound.playClick(),
+      });
+    } else if (this.activeModal === 'manual') {
+      renderManualModal(content, {
+        getChapter: () => this.manualChapter,
+        setChapter: (ch) => {
+          this.manualChapter = ch;
+        },
+        getSearch: () => this.manualSearch,
+        setSearch: (q) => {
+          this.manualSearch = q;
+        },
+        onClose: () => this.closeModal(),
+        onPlayClick: () => this.sound.playClick(),
+      });
+    } else if (this.activeModal === 'tax') {
       renderTaxModal(
         content,
         this.cb.getState(),
@@ -1122,12 +1319,18 @@ export class HudController {
         },
         isPowerSaver: this.cb.isPowerSaver,
         setPowerSaver: this.cb.setPowerSaver,
+        isSeasonFxEnabled: this.cb.isSeasonFxEnabled,
+        setSeasonFxEnabled: this.cb.setSeasonFxEnabled,
         isVolumeLocked: () => this.volumeSliderLocked,
         setVolumeLocked: (v) => {
           this.volumeSliderLocked = v;
         },
         isOnHome: () => this.isOnHome,
         showHome: () => this.showHome(),
+        onOpenManual: () => {
+          this.manualChapter = 'intro';
+          this.openModal('manual');
+        },
         onClose: () => this.closeModal(),
         onLog: (cat, msg) => this.pushLog(cat, msg),
       });
@@ -1151,6 +1354,7 @@ export class HudController {
         onClose: () => this.closeModal(),
         onPlayClick: () => this.sound.playClick(),
         onSetTargetWorkers: this.cb.onSetTargetWorkers,
+        onSetSlotRecipe: this.cb.onSetSlotRecipe,
       });
     } else if (this.activeModal === 'trade') {
       renderTradeModal(content, {

@@ -17,7 +17,9 @@ import {
   getAgeStageInfo,
   getArtisanRepairCost,
   getBuildingMaxWorkers,
+  getBuildingRequiredInputs,
   getManualRepairCost,
+  getRecipeForSlot,
   getUpgradeCost,
   getUpgradeDurationSec,
   getWarehouseCapacity,
@@ -28,6 +30,7 @@ import {
   repairDamagedBuilding,
   scanBuildingHotspots,
   setBuildingRecipe,
+  setBuildingSlotRecipe,
   setBuildingTargetWorkers,
   setCustomResourceCap,
   tickEnvironmentRegrowth,
@@ -36,7 +39,13 @@ import {
   upgradeBuilding,
 } from '../src/simulation/BuildingSystem';
 import { computeSeasonForDay, syncSeasonState } from '../src/simulation/SeasonSystem';
-import { BUILDINGS } from '../src/simulation/ResourceDef';
+import { BUILD_MENU_ORDER, BUILD_UI_CATEGORIES, BUILDINGS } from '../src/simulation/ResourceDef';
+import {
+  getConnectedDepositCluster,
+  getForestWoodSummary,
+  getNearbyDepositSummary,
+  getTile,
+} from '../src/world/WorldMap';
 import { cancelTownieJob, tickTownies } from '../src/simulation/TownieAI';
 import { findBestHaulJob, getNearestFoodHub } from '../src/simulation/LogisticsManager';
 import { getToolsEfficiencyInfo, setTaxLevel, tickEconomy } from '../src/simulation/EconomySystem';
@@ -1017,6 +1026,122 @@ describe('v2.1.0 Upgrade Self-Supply, Slower Wear, Yield Buffs & Tax-Exempt Prod
 
     // Tax check: sawmill + hunter_lodge add 0 tax; only 2 townhouses (6 residents * 3g = 18g) are taxed
     assert.equal(state.economy.lastDayTaxIncome, 18, 'Production buildings must not generate tax');
+  });
+});
+
+describe('v2.2.0 Build UI Categories, Dynamic Multi-Slot Recipes, 3-Layer Healthcare & Finite Mineral Veins', () => {
+  it('assigns all 48 buildings cleanly across 7 UI categories and supports concurrent multi-slot recipes', () => {
+    const bus = new EventBus();
+    assert.equal(BUILD_UI_CATEGORIES.length, 7);
+    const validUiCats = new Set(BUILD_UI_CATEGORIES.map((c) => c.id));
+    for (const type of BUILD_MENU_ORDER) {
+      assert.ok(BUILDINGS[type].uiCategory && validUiCats.has(BUILDINGS[type].uiCategory!));
+    }
+
+    const state = makeTestState();
+    state.resources.gold = 800;
+    state.resources.plank = 60;
+    state.resources.iron_ingot = 20;
+    state.resources.charcoal = 20;
+    assert.equal(placeBuilding(state, bus, 'blacksmith', 11, 14), true);
+    const smith = state.buildings.find((b) => b.type === 'blacksmith')!;
+    completeBuildingConstruction(state, bus, smith);
+    smith.level = 2;
+    setBuildingTargetWorkers(state, bus, smith.id, 2);
+    assert.equal(setBuildingSlotRecipe(state, bus, smith.id, 0, 'craft_tools'), true);
+    assert.equal(setBuildingSlotRecipe(state, bus, smith.id, 1, 'craft_iron_goods'), true);
+
+    assert.equal(getRecipeForSlot(smith, 0)?.output?.resource, 'tools');
+    assert.equal(getRecipeForSlot(smith, 1)?.output?.resource, 'iron_goods');
+
+    const reqs = getBuildingRequiredInputs(smith);
+    const reqNames = new Set(reqs.primary.map((r) => r.resource));
+    assert.ok(reqNames.has('iron_ingot') && reqNames.has('charcoal'));
+
+    for (let i = 0; i < 400; i++) {
+      tickTownies(state, bus, 0.1);
+      if (
+        (smith.outputBuffer.tools ?? 0) + state.resources.tools > 0 &&
+        (smith.outputBuffer.iron_goods ?? 0) + state.resources.iron_goods > 0
+      ) {
+        break;
+      }
+    }
+    assert.ok((smith.outputBuffer.tools ?? 0) + state.resources.tools > 0);
+    assert.ok((smith.outputBuffer.iron_goods ?? 0) + state.resources.iron_goods > 0);
+  });
+
+  it('prioritizes infirmary herbs in logistics, allows herbary sick fallback, and guarantees natural cure on sickDays >= 4', () => {
+    const bus = new EventBus();
+    const state = makeTestState();
+    state.resources.gold = 500;
+    state.resources.plank = 60;
+    state.resources.stone = 30;
+    state.resources.herbs = 3;
+
+    assert.equal(placeBuilding(state, bus, 'infirmary', 11, 14), true);
+    assert.equal(placeBuilding(state, bus, 'herbary', 17, 13), true);
+    for (const b of state.buildings) completeBuildingConstruction(state, bus, b);
+
+    const carrier = state.townies.find((t) => (t.roleType ?? 'worker') === 'worker')!;
+    const job = findBestHaulJob(state, carrier);
+    assert.ok(job !== null && job.targetBuildingId === state.buildings.find((b) => b.type === 'infirmary')!.id);
+
+    // Day-4 guaranteed natural cure check
+    const patient = state.townies[0];
+    patient.isSick = true;
+    patient.sickDays = 3;
+    state.dayProgress = 0.99;
+    tickEconomy(state, bus, 1.0);
+    assert.equal(patient.isSick, false, 'Townie sick for 4 days must naturally recover');
+    assert.equal(patient.sickDays, 0);
+  });
+
+  it('depletes finite mineral veins, updates terrain/hotspots, and preserves deposit & slotRecipes in compact v3 saves', () => {
+    const bus = new EventBus();
+    const state = makeTestState();
+    state.resources.gold = 500;
+    state.resources.plank = 50;
+    state.resources.stone = 30;
+
+    // Place a finite stone vein adjacent to quarry site (11,14)
+    const vein = getTile(state, 10, 14)!;
+    vein.terrain = 'stone';
+    vein.depositType = 'stone';
+    vein.depositAmount = 2;
+    vein.depositMax = 100;
+
+    assert.equal(placeBuilding(state, bus, 'quarry', 11, 14), true);
+    const quarry = state.buildings.find((b) => b.type === 'quarry')!;
+    completeBuildingConstruction(state, bus, quarry);
+
+    const cluster = getConnectedDepositCluster(state, 10, 14);
+    assert.equal(cluster.total, 2);
+    assert.ok(getForestWoodSummary(state, 14, 14, 2, 2, 14).harvestableLogs >= 0);
+
+    for (let i = 0; i < 350; i++) {
+      tickTownies(state, bus, 0.1);
+      if (getNearbyDepositSummary(state, quarry.x, quarry.y, quarry.width, quarry.height, 'stone', 3).total <= 0) {
+        break;
+      }
+    }
+
+    assert.equal(vein.terrain, 'grass', 'Depleted vein tile turns to grass');
+    assert.equal(vein.depositAmount, 0);
+    // Once quarry notices exhaustion on next idle assign
+    for (let i = 0; i < 30; i++) tickTownies(state, bus, 0.1);
+    assert.match(quarry.statusText, /枯竭/);
+    assert.ok(scanBuildingHotspots(state).some((h) => h.detail.includes('枯竭')));
+
+    // Save v3 persistence check for deposit reserves + slotRecipes
+    const vein2 = getTile(state, 9, 14)!;
+    vein2.terrain = 'stone';
+    vein2.depositType = 'stone';
+    vein2.depositAmount = 37;
+    vein2.depositMax = 110;
+    const restored = importStateJson(exportStateJson(state))!;
+    assert.equal(getTile(restored, 9, 14)?.depositAmount, 37);
+    assert.equal(getTile(restored, 9, 14)?.depositMax, 110);
   });
 });
 

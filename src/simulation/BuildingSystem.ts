@@ -33,6 +33,107 @@ export function getActiveRecipe(
   return def.recipe;
 }
 
+export function getRecipeForSlot(
+  b: BuildingInstance,
+  slotIdx: number
+): (BuildingRecipe | NamedBuildingRecipe) | undefined {
+  const def = BUILDINGS[b.type];
+  if (def.recipes && def.recipes.length > 0) {
+    const slotId = b.slotRecipes?.[slotIdx];
+    if (slotId) {
+      const found = def.recipes.find((r) => r.id === slotId);
+      if (found) return found;
+    }
+    return getActiveRecipe(b);
+  }
+  return def.recipe;
+}
+
+export function getActiveSlotRecipes(
+  b: BuildingInstance
+): Array<BuildingRecipe | NamedBuildingRecipe> {
+  const def = BUILDINGS[b.type];
+  if (!def.recipes || def.recipes.length === 0) {
+    return def.recipe ? [def.recipe] : [];
+  }
+  const slotCount = Math.max(1, b.targetWorkers ?? def.workersNeeded ?? 1);
+  const seen = new Set<string>();
+  const out: Array<BuildingRecipe | NamedBuildingRecipe> = [];
+  for (let i = 0; i < slotCount; i++) {
+    const rec = getRecipeForSlot(b, i);
+    if (!rec) continue;
+    const key = 'id' in rec ? rec.id : '__single__';
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(rec);
+    }
+  }
+  return out;
+}
+
+export function syncSlotRecipesLength(b: BuildingInstance): void {
+  const def = BUILDINGS[b.type];
+  if (!def.recipes || def.recipes.length <= 1) return;
+  const target = Math.max(1, b.targetWorkers ?? def.workersNeeded ?? 1);
+  const fallbackId = b.selectedRecipeId ?? def.recipes[0].id;
+  if (!Array.isArray(b.slotRecipes)) {
+    b.slotRecipes = Array.from({ length: target }, () => fallbackId);
+    return;
+  }
+  while (b.slotRecipes.length < target) {
+    b.slotRecipes.push(fallbackId);
+  }
+}
+
+export interface AggregatedBuildingInputs {
+  primary: Array<{ resource: ResourceType; amount: number }>;
+  altPairs: Array<{ primary: ResourceType; alt: ResourceType; amount: number }>;
+  allTracked: ResourceType[];
+}
+
+export function getBuildingRequiredInputs(b: BuildingInstance): AggregatedBuildingInputs {
+  const active = getActiveSlotRecipes(b);
+  const primaryMap = new Map<ResourceType, number>();
+  const altPairs: Array<{ primary: ResourceType; alt: ResourceType; amount: number }> = [];
+  const allSet = new Set<ResourceType>();
+
+  for (const rec of active) {
+    const ings = rec.inputs && rec.inputs.length > 0 ? rec.inputs : rec.input ? [rec.input] : [];
+    for (const ing of ings) {
+      primaryMap.set(ing.resource, Math.max(primaryMap.get(ing.resource) ?? 0, ing.amount));
+      allSet.add(ing.resource);
+    }
+    if (rec.altInput) {
+      const primRes = ings[0]?.resource;
+      if (primRes) {
+        altPairs.push({
+          primary: primRes,
+          alt: rec.altInput.resource,
+          amount: rec.altInput.amount,
+        });
+      }
+      allSet.add(rec.altInput.resource);
+    }
+  }
+
+  return {
+    primary: Array.from(primaryMap.entries()).map(([resource, amount]) => ({ resource, amount })),
+    altPairs,
+    allTracked: Array.from(allSet),
+  };
+}
+
+function purgeUnusedInputsOnRecipeChange(state: GameState, b: BuildingInstance): void {
+  const stillNeeded = new Set(getBuildingRequiredInputs(b).allTracked);
+  for (const [k, amt] of Object.entries(b.inputBuffer)) {
+    const r = k as ResourceType;
+    if (!stillNeeded.has(r) && amt && amt > 0 && !RESOURCES[r].nonWarehouse) {
+      state.resources[r] += amt;
+      delete b.inputBuffer[r];
+    }
+  }
+}
+
 export function setBuildingRecipe(
   state: GameState,
   bus: EventBus,
@@ -43,21 +144,59 @@ export function setBuildingRecipe(
   if (!b) return false;
   const def = BUILDINGS[b.type];
   if (!def.recipes || !def.recipes.some((r) => r.id === recipeId)) return false;
-  if (b.selectedRecipeId === recipeId) return true;
 
-  // Return any unspent inputBuffer items to global storage so switching recipes never clogs buffer
-  for (const [k, amt] of Object.entries(b.inputBuffer)) {
-    const r = k as ResourceType;
-    if (amt && amt > 0 && !RESOURCES[r].nonWarehouse) {
-      state.resources[r] += amt;
-    }
-  }
-  b.inputBuffer = {};
+  const target = Math.max(1, b.targetWorkers ?? def.workersNeeded ?? 1);
+  const alreadyAllMatch =
+    b.selectedRecipeId === recipeId &&
+    (!b.slotRecipes ||
+      (b.slotRecipes.length >= target &&
+        b.slotRecipes.slice(0, target).every((id) => id === recipeId)));
+  if (alreadyAllMatch) return true;
+
+  // Sync primary & all active slots to this recipe for backward-compatible whole-building switching
   b.selectedRecipeId = recipeId;
+  if (def.recipes.length > 1) {
+    b.slotRecipes = Array.from({ length: Math.max(target, b.slotRecipes?.length ?? 0) }, () => recipeId);
+  }
+  purgeUnusedInputsOnRecipeChange(state, b);
   b.productionProgress = 0;
   b.isWorking = false;
   const nextRecipe = def.recipes.find((r) => r.id === recipeId)!;
   b.statusText = `已切換：${nextRecipe.label}`;
+  bus.emit('sound:play', 'click');
+  bus.emit('hud:update');
+  return true;
+}
+
+export function setBuildingSlotRecipe(
+  state: GameState,
+  bus: EventBus,
+  buildingId: string,
+  slotIdx: number,
+  recipeId: string
+): boolean {
+  const b = state.buildings.find((x) => x.id === buildingId);
+  if (!b || slotIdx < 0) return false;
+  const def = BUILDINGS[b.type];
+  if (!def.recipes || !def.recipes.some((r) => r.id === recipeId)) return false;
+
+  syncSlotRecipesLength(b);
+  if (!b.slotRecipes) b.slotRecipes = [];
+  while (b.slotRecipes.length <= slotIdx) {
+    b.slotRecipes.push(b.selectedRecipeId ?? def.recipes[0].id);
+  }
+  if (b.slotRecipes[slotIdx] === recipeId) return true;
+
+  b.slotRecipes[slotIdx] = recipeId;
+  if (slotIdx === 0) {
+    b.selectedRecipeId = recipeId;
+  }
+  purgeUnusedInputsOnRecipeChange(state, b);
+  if (slotIdx === 0) {
+    b.productionProgress = 0;
+  }
+  const nextRecipe = def.recipes.find((r) => r.id === recipeId)!;
+  b.statusText = `崗位 ${slotIdx + 1}：${nextRecipe.label}`;
   bus.emit('sound:play', 'click');
   bus.emit('hud:update');
   return true;
@@ -750,6 +889,7 @@ export function setBuildingTargetWorkers(
   const maxW = getBuildingMaxWorkers(b);
   const clamped = Math.max(0, Math.min(maxW, target));
   b.targetWorkers = clamped;
+  syncSlotRecipesLength(b);
   if (clamped === 0) {
     b.isWorking = false;
     b.productionProgress = 0;
@@ -822,6 +962,7 @@ export function completeBuildingUpgrade(
   if (def.workersNeeded > 0 && b.targetWorkers > 0) {
     b.targetWorkers = Math.min(getBuildingMaxWorkers(b), b.targetWorkers + 1);
   }
+  syncSlotRecipesLength(b);
   b.statusText = b.targetWorkers === 0 && def.workersNeeded > 0 ? '已停工（未指派人力）' : '待機中';
 
   if (def.housingCapacity > 0) {
@@ -1245,6 +1386,10 @@ export function scanBuildingHotspots(state: GameState): BuildingHotspot[] {
       list.push({ ...base, kind: 'unreachable', priority: 5, detail: '🚫 無法抵達（請檢查道路）' });
       continue;
     }
+    if (b.isConstructed && b.statusText.includes('枯竭')) {
+      list.push({ ...base, kind: 'missing_input', priority: 5, detail: b.statusText });
+      continue;
+    }
     if (b.isConstructed && (b.statusText.includes('等待原料') || b.statusText.includes('缺'))) {
       list.push({ ...base, kind: 'missing_input', priority: 6, detail: b.statusText });
       continue;
@@ -1285,6 +1430,7 @@ export function syncSeasonalFestivalRotation(
 
   for (const b of state.buildings) {
     if (!b.isConstructed || b.isDamaged || b.isOnFire) continue;
+    const prevId = b.selectedRecipeId;
     if (b.type === 'arena') {
       const joustOk =
         hasStock('sword', 1, b) && hasStock('armor', 1, b) && hasStock('ale', 1, b);
@@ -1333,6 +1479,9 @@ export function syncSeasonalFestivalRotation(
               ? 'tavern_ale'
               : b.selectedRecipeId ?? 'tavern_ale';
       }
+    }
+    if (b.selectedRecipeId && b.selectedRecipeId !== prevId && b.slotRecipes) {
+      b.slotRecipes = b.slotRecipes.map(() => b.selectedRecipeId!);
     }
   }
 }

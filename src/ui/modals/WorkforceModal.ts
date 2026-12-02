@@ -1,6 +1,6 @@
 import { GameState } from '../../core/types';
 import { BUILDINGS } from '../../simulation/ResourceDef';
-import { getBuildingMaxWorkers } from '../../simulation/BuildingSystem';
+import { getBuildingMaxWorkers, getRecipeForSlot } from '../../simulation/BuildingSystem';
 import { getTownieStateLabel } from '../../simulation/TownieAI';
 
 export interface WorkforceModalDeps {
@@ -8,6 +8,7 @@ export interface WorkforceModalDeps {
   onClose: () => void;
   onPlayClick: () => void;
   onSetTargetWorkers: (buildingId: string, target: number) => void;
+  onSetSlotRecipe: (buildingId: string, slotIdx: number, recipeId: string) => void;
 }
 
 export function renderWorkforceModal(
@@ -36,17 +37,48 @@ export function renderWorkforceModal(
             const def = BUILDINGS[b.type];
             const maxW = getBuildingMaxWorkers(b);
             const targetW = b.targetWorkers ?? def.workersNeeded;
+            let slotsHtml = '';
+            if (def.recipes && def.recipes.length > 1 && targetW > 0) {
+              const slotRows = Array.from({ length: targetW }, (_, idx) => {
+                const curRec = getRecipeForSlot(b, idx);
+                const curId = curRec && 'id' in curRec ? curRec.id : def.recipes![0].id;
+                const workerId = b.assignedWorkerIds[idx];
+                const workerObj = workerId
+                  ? state.townies.find((t) => t.id === workerId)
+                  : undefined;
+                const workerLabel = workerObj ? workerObj.name : '待補';
+                const opts = def.recipes!
+                  .map(
+                    (rec) =>
+                      `<option value="${rec.id}" ${rec.id === curId ? 'selected' : ''}>${rec.label}</option>`
+                  )
+                  .join('');
+                return `
+                  <div class="wf-slot-row">
+                    <span>工位 ${idx + 1} (${workerLabel})</span>
+                    <select class="wf-slot-select" data-slot-b="${b.id}" data-slot-i="${idx}">
+                      ${opts}
+                    </select>
+                  </div>
+                `;
+              }).join('');
+              slotsHtml = `<div class="wf-slot-list">${slotRows}</div>`;
+            }
+
             return `
-              <div class="wf-row">
-                <div>
-                  <strong>${def.icon} ${def.name} <small style="color:var(--parchment-dim)">Lv.${b.level ?? 1}</small></strong>
-                  <div style="font-size:10px;color:var(--parchment-dim)">${b.statusText}</div>
+              <div class="wf-row-wrap">
+                <div class="wf-row">
+                  <div>
+                    <strong>${def.icon} ${def.name} <small style="color:var(--parchment-dim)">Lv.${b.level ?? 1}</small></strong>
+                    <div style="font-size:10px;color:var(--parchment-dim)">${b.statusText}</div>
+                  </div>
+                  <span class="worker-ctrl">
+                    <button class="worker-btn" data-wf-minus="${b.id}">−</button>
+                    <strong>${b.assignedWorkerIds.length}/${targetW}<small style="opacity:0.65">(上限${maxW})</small></strong>
+                    <button class="worker-btn" data-wf-plus="${b.id}">＋</button>
+                  </span>
                 </div>
-                <span class="worker-ctrl">
-                  <button class="worker-btn" data-wf-minus="${b.id}">−</button>
-                  <strong>${b.assignedWorkerIds.length}/${targetW}<small style="opacity:0.65">(上限${maxW})</small></strong>
-                  <button class="worker-btn" data-wf-plus="${b.id}">＋</button>
-                </span>
+                ${slotsHtml}
               </div>
             `;
           })
@@ -130,6 +162,15 @@ export function renderWorkforceModal(
       if (!b) return;
       deps.onPlayClick();
       deps.onSetTargetWorkers(id, (b.targetWorkers ?? BUILDINGS[b.type].workersNeeded) + 1);
+      renderWorkforceModal(content, deps);
+    });
+  });
+
+  content.querySelectorAll<HTMLSelectElement>('[data-slot-b]').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const bId = sel.dataset.slotB!;
+      const slotIdx = Number(sel.dataset.slotI ?? 0);
+      deps.onSetSlotRecipe(bId, slotIdx, sel.value);
       renderWorkforceModal(content, deps);
     });
   });

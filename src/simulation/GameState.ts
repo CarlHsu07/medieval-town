@@ -75,6 +75,10 @@ export function createBuildingInstance(
     level: 1,
     targetWorkers: def.workersNeeded,
     selectedRecipeId: def.recipes?.[0]?.id,
+    slotRecipes:
+      def.recipes && def.recipes.length > 1
+        ? Array.from({ length: Math.max(1, def.workersNeeded) }, () => def.recipes![0].id)
+        : undefined,
     isConstructed,
     constructionProgress: isConstructed ? 1 : 0,
     constructionCost: !isConstructed ? { ...def.cost } : undefined,
