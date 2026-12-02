@@ -44,6 +44,12 @@ export function createBuildingInstance(
     targetWorkers: def.workersNeeded,
     isConstructed,
     constructionProgress: isConstructed ? 1 : 0,
+    constructionCost: !isConstructed ? { ...def.cost } : undefined,
+    constructionDelivered: !isConstructed ? {} : undefined,
+    isUpgrading: false,
+    upgradeProgress: 0,
+    upgradeDurationSec: 0,
+    condition: 100,
     isOnFire: false,
     fireProgress: 0,
     isDamaged: false,
@@ -56,8 +62,8 @@ export function createBuildingInstance(
     isWorking: false,
     assignedWorkerIds: [],
     statusText: !isConstructed
-      ? '等待工人施工'
-      : type === 'warehouse'
+      ? '等待搬運建材'
+      : type === 'warehouse' || type === 'town_hall'
         ? '儲存物資中'
         : type === 'townhouse'
           ? '居民安居'
@@ -88,6 +94,7 @@ export function spawnTownie(state: GameState, home: BuildingInstance): TownieIns
     carrying: null,
     job: null,
     hunger: 15 + (idNum * 13) % 45,
+    energy: 55 + ((idNum * 19) % 45),
     idleCooldown: (idNum % 5) * 0.2,
     facing: 1,
     walkPhase: 0,

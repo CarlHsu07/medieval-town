@@ -7,6 +7,7 @@ import {
   TaxLevelId,
 } from '../core/types';
 import { EventBus } from '../core/EventBus';
+import { getAgeStageInfo } from './BuildingSystem';
 import { BUILDINGS, RESOURCES } from './ResourceDef';
 import { getSeasonModifiers, syncSeasonState } from './SeasonSystem';
 
@@ -38,9 +39,11 @@ export function computeCivicHappinessBonus(state: GameState): number {
   let tavernBonus = 0;
   let churchBonus = 0;
   let townHallBonus = 0;
+  let agingPenalty = 0;
 
   for (const b of state.buildings) {
     if (!b.isConstructed || b.isOnFire || b.isDamaged) continue;
+    agingPenalty += getAgeStageInfo(b.condition ?? 100).moodPenalty;
     const def = BUILDINGS[b.type];
     if (!def.happinessBonus) continue;
     const lvlMult = 1 + Math.max(0, (b.level ?? 1) - 1) * 0.5;
@@ -63,7 +66,8 @@ export function computeCivicHappinessBonus(state: GameState): number {
     tavernBonus +
     churchBonus +
     townHallBonus +
-    winterWarmth
+    winterWarmth -
+    Math.min(22, agingPenalty)
   );
 }
 
@@ -120,12 +124,13 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
 
     for (const b of state.buildings) {
       if (!b.isConstructed || b.isDamaged || b.isOnFire) continue;
+      const ageTaxMult = getAgeStageInfo(b.condition ?? 100).taxMult;
       if (b.type === 'townhouse') {
         const residents = state.townies.filter((t) => t.homeBuildingId === b.id).length;
         if (residents <= 0) continue;
         const houseTax = Math.max(
           1,
-          Math.round(residents * BASE_TAX_PER_RESIDENT * taxCfg.multiplier * townHallMult)
+          Math.round(residents * BASE_TAX_PER_RESIDENT * taxCfg.multiplier * townHallMult * ageTaxMult)
         );
         totalTax += houseTax;
         bus.emit('floating:spawn', {
@@ -136,8 +141,10 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
         });
       } else if (b.type === 'market' || b.type === 'tavern') {
         const def = BUILDINGS[b.type];
-        let bonus =
-          (def.dailyCommerceGold ?? 0) + (b.type === 'market' ? Math.floor(pop * 0.6) : 0);
+        let bonus = Math.round(
+          ((def.dailyCommerceGold ?? 0) + (b.type === 'market' ? Math.floor(pop * 0.6) : 0)) *
+            ageTaxMult
+        );
         // Market trades surplus Clothes for extra gold each day
         if (b.type === 'market' && state.resources.clothes > 0) {
           const sold = Math.min(state.resources.clothes, Math.max(1, Math.floor(pop / 4)));

@@ -23,12 +23,14 @@ const ALL_RESOURCE_KEYS = Object.keys(RESOURCES) as ResourceType[];
 export function getWarehouseCapacity(state: GameState): number {
   let cap = 0;
   for (const b of state.buildings) {
-    if (b.type === 'warehouse' && b.isConstructed !== false) {
-      const base = BUILDINGS.warehouse.storageCapacity ?? 180;
-      cap += base + Math.max(0, (b.level ?? 1) - 1) * 100;
+    if (!b.isConstructed || b.isDamaged) continue;
+    const base = BUILDINGS[b.type].storageCapacity ?? 0;
+    if (base > 0) {
+      const step = b.type === 'warehouse' ? 160 : 80;
+      cap += base + Math.max(0, (b.level ?? 1) - 1) * step;
     }
   }
-  return Math.max(180, cap);
+  return Math.max(320, cap);
 }
 
 export function getTotalStoredResources(state: GameState): number {
@@ -41,7 +43,7 @@ export function getTotalStoredResources(state: GameState): number {
 }
 
 export function getPerResourceCap(state: GameState): number {
-  return Math.max(45, Math.floor(getWarehouseCapacity(state) * 0.35));
+  return Math.max(80, Math.floor(getWarehouseCapacity(state) * 0.35));
 }
 
 export function canStoreResource(state: GameState, res: ResourceType): boolean {
@@ -113,6 +115,37 @@ export function isRoadBuildingType(type: BuildingType): boolean {
   return type === 'road' || type === 'cobble_road';
 }
 
+export function getRequiredSiteMaterials(
+  b: BuildingInstance
+): Array<{ resource: ResourceType; required: number; delivered: number }> {
+  const cost = b.constructionCost;
+  if (!cost) return [];
+  const res: Array<{ resource: ResourceType; required: number; delivered: number }> = [];
+  for (const [k, v] of Object.entries(cost)) {
+    if (!v || k === 'gold') continue;
+    const rKey = k as ResourceType;
+    res.push({
+      resource: rKey,
+      required: v,
+      delivered: b.constructionDelivered?.[rKey] ?? 0,
+    });
+  }
+  return res;
+}
+
+export function hasAllSiteMaterials(b: BuildingInstance): boolean {
+  const reqs = getRequiredSiteMaterials(b);
+  return reqs.every((r) => r.delivered >= r.required);
+}
+
+export function getMissingSiteMaterialHint(b: BuildingInstance): string {
+  const reqs = getRequiredSiteMaterials(b);
+  const missing = reqs
+    .filter((r) => r.delivered < r.required)
+    .map((r) => `${RESOURCES[r.resource].name} ${r.delivered}/${r.required}`);
+  return missing.join(' · ');
+}
+
 export function checkPlacement(
   state: GameState,
   type: BuildingType,
@@ -121,11 +154,10 @@ export function checkPlacement(
 ): PlacementCheck {
   const def = BUILDINGS[type];
 
-  if (!canAfford(state, def.cost)) {
-    return { ok: false, reason: '資源不足' };
-  }
-
   if (isRoadBuildingType(type)) {
+    if (!canAfford(state, def.cost)) {
+      return { ok: false, reason: '資源不足' };
+    }
     const targetTier = type === 'cobble_road' ? 2 : 1;
     if (!isInBounds(gx, gy, state.mapSize)) return { ok: false, reason: '超出地圖範圍' };
     const tile = getTile(state, gx, gy);
@@ -134,6 +166,11 @@ export function checkPlacement(
     if (tile.buildingId !== null) return { ok: false, reason: '已有建築物' };
     if (getTileRoadTier(tile) >= targetTier) return { ok: false, reason: '已有同級或更高級道路' };
     return { ok: true };
+  }
+
+  // Non-road blueprints only verify gold upfront; physical materials are hauled to site after placement
+  if (def.cost.gold && state.resources.gold < def.cost.gold) {
+    return { ok: false, reason: '金幣不足' };
   }
 
   for (let dy = 0; dy < def.height; dy++) {
@@ -172,6 +209,9 @@ export function completeBuildingConstruction(
   const def = BUILDINGS[building.type];
   building.isConstructed = true;
   building.constructionProgress = 1;
+  building.constructionCost = undefined;
+  building.constructionDelivered = undefined;
+  building.condition = 100;
   building.isWorking = false;
 
   if (
@@ -182,6 +222,8 @@ export function completeBuildingConstruction(
     building.type === 'town_hall'
   ) {
     building.statusText = def.isPassiveProducer ? '汲水運作中' : '正常運作中';
+  } else if (building.type === 'repair_workshop') {
+    building.statusText = '巡檢修繕中';
   } else if (def.workersNeeded > 0 && building.targetWorkers === 0) {
     building.statusText = '已停工（未指派人力）';
   } else {
@@ -241,9 +283,9 @@ export function placeBuilding(
   }
 
   const def = BUILDINGS[type];
-  spendCost(state, def.cost);
 
   if (isRoadBuildingType(type)) {
+    spendCost(state, def.cost);
     const tile = getTile(state, gx, gy)!;
     tile.terrain = 'grass';
     tile.treeHealth = 0;
@@ -255,8 +297,16 @@ export function placeBuilding(
     return true;
   }
 
+  if (def.cost.gold) {
+    state.resources.gold -= def.cost.gold;
+  }
+
   const building = createBuildingInstance(state, type, gx, gy, false);
-  building.statusText = '等待居民前往施工 (0%)';
+  const missingHint = getMissingSiteMaterialHint(building);
+  building.statusText = missingHint
+    ? `待運建材：${missingHint}`
+    : '等待居民前往施工 (0%)';
+
   for (let dy = 0; dy < def.height; dy++) {
     for (let dx = 0; dx < def.width; dx++) {
       const tile = getTile(state, gx + dx, gy + dy)!;
@@ -273,11 +323,11 @@ export function placeBuilding(
   bus.emit('floating:spawn', {
     gx: cx,
     gy: cy,
-    text: `🏗️ 開始建造 ${def.name}`,
+    text: `📐 規劃 ${def.name}`,
     color: '#bae6fd',
   });
   bus.emit('log:message', {
-    message: `開始建造「${def.name}」，等待居民前往施工`,
+    message: `已放置「${def.name}」藍圖，搬運齊全建材至工地後立即開工`,
     category: 'info',
     gx: cx,
     gy: cy,
@@ -393,11 +443,11 @@ export function demolishAt(
 
   for (const res of Object.keys(building.inputBuffer) as ResourceType[]) {
     const amt = building.inputBuffer[res] ?? 0;
-    if (amt > 0) state.resources[res] += amt;
+    if (amt > 0 && !RESOURCES[res].nonWarehouse) state.resources[res] += amt;
   }
   for (const res of Object.keys(building.outputBuffer) as ResourceType[]) {
     const amt = building.outputBuffer[res] ?? 0;
-    if (amt > 0) state.resources[res] += amt;
+    if (amt > 0 && !RESOURCES[res].nonWarehouse) state.resources[res] += amt;
   }
 
   for (let i = state.townies.length - 1; i >= 0; i--) {
@@ -425,22 +475,110 @@ export function demolishAt(
   }
 
   state.buildings.splice(idx, 1);
-  refundHalfCost(state, def.cost);
 
-  bus.emit('floating:spawn', {
-    gx: building.x + building.width * 0.5,
-    gy: building.y + building.height * 0.5,
-    text: `拆除 ${def.name}`,
-    color: '#fca5a5',
-  });
-  bus.emit('log:message', {
-    message: `已拆除「${def.name}」並退還 50% 建材`,
-    category: 'info',
-    gx: building.x + building.width * 0.5,
-    gy: building.y + building.height * 0.5,
-  });
+  if (!building.isConstructed) {
+    // 100% refund for canceled unconstructed blueprint (gold + any delivered materials)
+    if (building.constructionCost?.gold) {
+      state.resources.gold += building.constructionCost.gold;
+    }
+    if (building.constructionDelivered) {
+      for (const [k, amt] of Object.entries(building.constructionDelivered)) {
+        if (!amt) continue;
+        const rKey = k as ResourceType;
+        if (!RESOURCES[rKey].nonWarehouse) state.resources[rKey] += amt;
+      }
+    }
+    bus.emit('floating:spawn', {
+      gx: building.x + building.width * 0.5,
+      gy: building.y + building.height * 0.5,
+      text: `取消 ${def.name}`,
+      color: '#fde68a',
+    });
+    bus.emit('log:message', {
+      message: `已取消「${def.name}」藍圖並全額退還金幣與已運建材`,
+      category: 'info',
+      gx: building.x + building.width * 0.5,
+      gy: building.y + building.height * 0.5,
+    });
+  } else {
+    if (building.isUpgrading) {
+      if (building.constructionCost?.gold) {
+        state.resources.gold += building.constructionCost.gold;
+      }
+      if (building.constructionDelivered) {
+        for (const [k, amt] of Object.entries(building.constructionDelivered)) {
+          if (!amt) continue;
+          const rKey = k as ResourceType;
+          if (!RESOURCES[rKey].nonWarehouse) state.resources[rKey] += amt;
+        }
+      }
+    }
+    refundHalfCost(state, def.cost);
+    bus.emit('floating:spawn', {
+      gx: building.x + building.width * 0.5,
+      gy: building.y + building.height * 0.5,
+      text: `拆除 ${def.name}`,
+      color: '#fca5a5',
+    });
+    bus.emit('log:message', {
+      message: `已拆除「${def.name}」並退還 50% 建材`,
+      category: 'info',
+      gx: building.x + building.width * 0.5,
+      gy: building.y + building.height * 0.5,
+    });
+  }
+
   bus.emit('sound:play', 'demolish');
   bus.emit('terrain:dirty');
+  bus.emit('hud:update');
+  return true;
+}
+
+export function cancelBuildingUpgrade(
+  state: GameState,
+  bus: EventBus,
+  buildingId: string,
+  cancelTownieJob: (state: GameState, townieId: string) => void
+): boolean {
+  const b = state.buildings.find((x) => x.id === buildingId);
+  if (!b || !b.isConstructed || !b.isUpgrading) return false;
+
+  for (const t of state.townies) {
+    if (
+      t.job &&
+      (t.job.targetBuildingId === b.id || t.job.sourceBuildingId === b.id) &&
+      (t.job.kind === 'build' || t.job.kind === 'haul')
+    ) {
+      cancelTownieJob(state, t.id);
+    }
+  }
+
+  if (b.constructionCost?.gold) {
+    state.resources.gold += b.constructionCost.gold;
+  }
+  if (b.constructionDelivered) {
+    for (const [k, amt] of Object.entries(b.constructionDelivered)) {
+      if (!amt) continue;
+      const rKey = k as ResourceType;
+      if (!RESOURCES[rKey].nonWarehouse) state.resources[rKey] += amt;
+    }
+  }
+
+  b.isUpgrading = false;
+  b.upgradeProgress = 0;
+  b.upgradeDurationSec = 0;
+  b.constructionCost = undefined;
+  b.constructionDelivered = undefined;
+  b.statusText = b.targetWorkers === 0 ? '已停工（未指派人力）' : '待機中';
+
+  const def = BUILDINGS[b.type];
+  bus.emit('log:message', {
+    message: `已取消「${def.name}」升級工程並全額退還升級款與已運建材`,
+    category: 'info',
+    gx: b.x + b.width * 0.5,
+    gy: b.y + b.height * 0.5,
+  });
+  bus.emit('sound:play', 'click');
   bus.emit('hud:update');
   return true;
 }
@@ -530,43 +668,52 @@ export function setBuildingTargetWorkers(
 export function getUpgradeCost(b: BuildingInstance): ResourceCost {
   const def = BUILDINGS[b.type];
   const lvl = b.level ?? 1;
-  const mult = lvl === 1 ? 0.8 : 1.4;
+  const mult = lvl === 1 ? 1.25 : 2.1;
   const cost: ResourceCost = {};
   for (const [k, v] of Object.entries(def.cost)) {
-    if (!v) continue;
-    (cost as any)[k] = Math.max(1, Math.ceil(v * mult));
+    if (!v || k === 'gold') continue;
+    (cost as any)[k] = Math.max(2, Math.ceil(v * mult));
   }
-  if (!cost.gold) cost.gold = 20 * lvl;
+  if (!cost.plank && (def.cost.plank || def.cost.log)) {
+    cost.plank = lvl === 1 ? 4 : 8;
+  }
+  if (!cost.stone) {
+    cost.stone = lvl === 1 ? 2 : 5;
+  }
+  if (lvl >= 2) {
+    cost.tools = Math.max(cost.tools ?? 0, 2);
+  }
+  cost.gold = Math.max(lvl === 1 ? 35 : 70, Math.ceil((def.cost.gold ?? 20) * (lvl === 1 ? 1.5 : 2.5)));
   return cost;
 }
 
-export function upgradeBuilding(
+export function getUpgradeDurationSec(b: BuildingInstance): number {
+  const def = BUILDINGS[b.type];
+  const lvl = b.level ?? 1;
+  const base = Math.max(4, def.buildTimeSec);
+  return lvl === 1 ? Math.round(base * 2.0) : Math.round(base * 3.4);
+}
+
+export function completeBuildingUpgrade(
   state: GameState,
   bus: EventBus,
-  buildingId: string
-): boolean {
-  const b = state.buildings.find((x) => x.id === buildingId);
-  if (!b || !b.isConstructed) return false;
+  b: BuildingInstance
+): void {
   const curLvl = b.level ?? 1;
-  if (curLvl >= MAX_BUILDING_LEVEL) {
-    bus.emit('log:message', { message: '此建築已達最高等級 Lv.3', category: 'info' });
-    return false;
-  }
+  b.level = Math.min(MAX_BUILDING_LEVEL, curLvl + 1);
+  b.isUpgrading = false;
+  b.upgradeProgress = 0;
+  b.upgradeDurationSec = 0;
+  b.constructionCost = undefined;
+  b.constructionDelivered = undefined;
+  b.condition = 100;
+  b.isWorking = false;
 
-  const cost = getUpgradeCost(b);
-  if (!canAfford(state, cost)) {
-    bus.emit('log:message', { message: '升級資源不足', category: 'alert' });
-    bus.emit('sound:play', 'alert');
-    return false;
-  }
-
-  spendCost(state, cost);
-  b.level = curLvl + 1;
   const def = BUILDINGS[b.type];
-
   if (def.workersNeeded > 0 && b.targetWorkers > 0) {
     b.targetWorkers = Math.min(getBuildingMaxWorkers(b), b.targetWorkers + 1);
   }
+  b.statusText = b.targetWorkers === 0 && def.workersNeeded > 0 ? '已停工（未指派人力）' : '待機中';
 
   if (def.housingCapacity > 0) {
     const newResidents = 2;
@@ -589,12 +736,54 @@ export function upgradeBuilding(
   }
 
   bus.emit('log:message', {
-    message: `「${def.name}」已升級至 Lv.${b.level}`,
+    message: `「${def.name}」已升級至 Lv.${b.level}！`,
     category: 'production',
     gx: b.x + b.width * 0.5,
     gy: b.y + b.height * 0.5,
   });
   bus.emit('sound:play', 'build');
+  bus.emit('hud:update');
+}
+
+export function upgradeBuilding(
+  state: GameState,
+  bus: EventBus,
+  buildingId: string
+): boolean {
+  const b = state.buildings.find((x) => x.id === buildingId);
+  if (!b || !b.isConstructed || b.isDamaged || b.isOnFire || b.isUpgrading) return false;
+  const curLvl = b.level ?? 1;
+  if (curLvl >= MAX_BUILDING_LEVEL) {
+    bus.emit('log:message', { message: '此建築已達最高等級 Lv.3', category: 'info' });
+    return false;
+  }
+
+  const cost = getUpgradeCost(b);
+  if (cost.gold && state.resources.gold < cost.gold) {
+    bus.emit('log:message', { message: `升級需要 💰${cost.gold} 金幣`, category: 'alert' });
+    bus.emit('sound:play', 'alert');
+    return false;
+  }
+
+  if (cost.gold) {
+    state.resources.gold -= cost.gold;
+  }
+  b.isUpgrading = true;
+  b.upgradeProgress = 0;
+  b.upgradeDurationSec = getUpgradeDurationSec(b);
+  b.constructionCost = cost;
+  b.constructionDelivered = {};
+  const missingHint = getMissingSiteMaterialHint(b);
+  b.statusText = missingHint ? `⬆️ 升級備料：${missingHint}` : '⬆️ 升級施工準備中';
+
+  const def = BUILDINGS[b.type];
+  bus.emit('log:message', {
+    message: `「${def.name}」已預約升級至 Lv.${curLvl + 1}，待搬運材料到場後施工（約 ${b.upgradeDurationSec} 秒）`,
+    category: 'info',
+    gx: b.x + b.width * 0.5,
+    gy: b.y + b.height * 0.5,
+  });
+  bus.emit('sound:play', 'click');
   bus.emit('hud:update');
   return true;
 }
@@ -687,6 +876,26 @@ export function igniteBuilding(
   return true;
 }
 
+export interface BuildingAgeInfo {
+  label: string;
+  taxMult: number;
+  fireMult: number;
+  moodPenalty: number;
+}
+
+export function getAgeStageInfo(condition = 100): BuildingAgeInfo {
+  if (condition >= 75) {
+    return { label: '✨ 狀態良好', taxMult: 1.0, fireMult: 1.0, moodPenalty: 0 };
+  }
+  if (condition >= 45) {
+    return { label: '🕰️ 略顯陳舊', taxMult: 0.9, fireMult: 1.35, moodPenalty: 0 };
+  }
+  if (condition >= 20) {
+    return { label: '⚠️ 年久失修', taxMult: 0.7, fireMult: 2.0, moodPenalty: 2 };
+  }
+  return { label: '🏚️ 破敗危樓', taxMult: 0.5, fireMult: 3.0, moodPenalty: 5 };
+}
+
 export function completeBuildingRepair(
   bus: EventBus,
   b: BuildingInstance
@@ -695,16 +904,17 @@ export function completeBuildingRepair(
   b.repairProgress = 0;
   b.isOnFire = false;
   b.fireProgress = 0;
+  b.condition = 100;
   b.statusText = b.targetWorkers === 0 ? '已停工（未指派人力）' : '待機中';
   const def = BUILDINGS[b.type];
   bus.emit('floating:spawn', {
     gx: b.x + b.width * 0.5,
     gy: b.y + b.height * 0.5,
-    text: '🛠️ 修復完成',
+    text: '🛠️ 修復翻新',
     color: '#86efac',
   });
   bus.emit('log:message', {
-    message: `「${def.name}」已完成修復並恢復運作！`,
+    message: `「${def.name}」已完成修繕，耐久度恢復 100%！`,
     category: 'production',
     gx: b.x + b.width * 0.5,
     gy: b.y + b.height * 0.5,
@@ -715,22 +925,33 @@ export function completeBuildingRepair(
 
 export const QUICK_REPAIR_COST: ResourceCost = { plank: 2, gold: 8 };
 
+export function getManualRepairCost(b: BuildingInstance): ResourceCost {
+  if (b.isDamaged) return { plank: 2, gold: 8 };
+  const cond = b.condition ?? 100;
+  if (cond < 45) return { plank: 2, gold: 6 };
+  return { plank: 1, gold: 4 };
+}
+
 export function repairDamagedBuilding(
   state: GameState,
   bus: EventBus,
   buildingId: string
 ): boolean {
   const b = state.buildings.find((x) => x.id === buildingId);
-  if (!b || !b.isConstructed || !b.isDamaged) return false;
-  if (!canAfford(state, QUICK_REPAIR_COST)) {
+  if (!b || !b.isConstructed || b.isOnFire) return false;
+  const needsRepair = b.isDamaged || (b.condition ?? 100) < 98;
+  if (!needsRepair) return false;
+
+  const cost = getManualRepairCost(b);
+  if (!canAfford(state, cost)) {
     bus.emit('log:message', {
-      message: '急修需要 2 木板與 8 金幣（亦可等待居民免費修復）',
+      message: `修繕需要 ${cost.plank ?? 1} 木板與 ${cost.gold ?? 4} 金幣（亦可興建修繕工坊自動巡修）`,
       category: 'alert',
     });
     bus.emit('sound:play', 'alert');
     return false;
   }
-  spendCost(state, QUICK_REPAIR_COST);
+  spendCost(state, cost);
   completeBuildingRepair(bus, b);
   return true;
 }
@@ -742,7 +963,25 @@ export function tickFires(
 ): void {
   let hasActiveFire = false;
 
+  // 1. Structural aging & active fire progression
   for (const b of state.buildings) {
+    if (b.isConstructed && !b.isDamaged && !b.isOnFire && !isRoadBuildingType(b.type)) {
+      const def = BUILDINGS[b.type];
+      const baseWear =
+        b.type === 'town_hall' ||
+        b.type === 'church' ||
+        b.type === 'warehouse' ||
+        b.type === 'quarry' ||
+        b.type === 'well' ||
+        b.type === 'fire_tower' ||
+        b.type === 'repair_workshop'
+          ? 0.07
+          : (def.fireRisk ?? 0) >= 1.1
+            ? 0.16
+            : 0.12;
+      b.condition = Math.max(0, (b.condition ?? 100) - dt * baseWear);
+    }
+
     if (!b.isOnFire) continue;
     hasActiveFire = true;
     b.fireProgress = Math.min(100, (b.fireProgress ?? 0) + dt * 2.2);
@@ -750,6 +989,7 @@ export function tickFires(
       b.isOnFire = false;
       b.fireProgress = 0;
       b.isDamaged = true;
+      b.condition = Math.min(b.condition ?? 100, 35);
       b.repairProgress = 0;
       b.isWorking = false;
       b.productionProgress = 0;
@@ -762,7 +1002,7 @@ export function tickFires(
         color: '#f97316',
       });
       bus.emit('log:message', {
-        message: `⚠️ 「${def.name}」火勢未及撲滅，已受損停工！須待修復後方可恢復運作。`,
+        message: `⚠️ 「${def.name}」火勢未及撲滅，已受損停工！須待修繕後方可恢復運作。`,
         category: 'alert',
         gx: b.x + b.width * 0.5,
         gy: b.y + b.height * 0.5,
@@ -778,13 +1018,14 @@ export function tickFires(
   for (const b of state.buildings) {
     if (!b.isConstructed || b.isDamaged || b.isOnFire) continue;
     const def = BUILDINGS[b.type];
-    const baseRisk = def.fireRisk ?? 0;
+    const ageMult = getAgeStageInfo(b.condition ?? 100).fireMult;
+    const baseRisk = def.fireRisk ?? (ageMult > 1.3 ? 0.25 : 0);
     if (baseRisk <= 0) continue;
-    if (!b.isWorking && b.type !== 'townhouse') continue;
+    if (!b.isWorking && b.type !== 'townhouse' && ageMult < 2.0) continue;
     const protection = isProtectedByFireTower(state, b) ? 0.25 : 1;
-    const prob = baseRisk * 0.0005 * seasonMods.fireRiskMult * protection * dt;
+    const prob = baseRisk * 0.0005 * seasonMods.fireRiskMult * ageMult * protection * dt;
     if (Math.random() < prob) {
-      igniteBuilding(state, bus, b, '用火不慎起火');
+      igniteBuilding(state, bus, b, ageMult >= 2.0 ? '建物年久失修走火' : '用火不慎起火');
       break;
     }
   }

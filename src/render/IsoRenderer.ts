@@ -17,6 +17,7 @@ import { BUILDINGS } from '../simulation/ResourceDef';
 import {
   checkPlacement,
   getFireProtectionRadius,
+  hasAllSiteMaterials,
   isRoadBuildingType,
 } from '../simulation/BuildingSystem';
 import { Camera2D } from './Camera2D';
@@ -219,9 +220,15 @@ export class IsoRenderer {
           if (selected) {
             this.drawFootprintBorder(ctx2, b.x, b.y, b.width, b.height, '#fde047');
           }
+          const cond = b.condition ?? 100;
           if (b.isDamaged) {
             ctx2.save();
             ctx2.filter = 'brightness(0.62) sepia(0.45)';
+            ctx2.drawImage(sprite.canvas, dx, dy);
+            ctx2.restore();
+          } else if (b.isConstructed && cond < 45) {
+            ctx2.save();
+            ctx2.filter = cond < 20 ? 'brightness(0.72) sepia(0.45)' : 'brightness(0.84) sepia(0.26)';
             ctx2.drawImage(sprite.canvas, dx, dy);
             ctx2.restore();
           } else {
@@ -229,18 +236,19 @@ export class IsoRenderer {
           }
 
           if (!b.isConstructed) {
-            const barW = 38;
+            const barW = 42;
             const bx = Math.round(anchor.x - barW * 0.5);
             const by = Math.round(anchor.y - 28);
+            const ready = hasAllSiteMaterials(b);
             ctx2.fillStyle = '#1f140c';
             ctx2.fillRect(bx, by, barW, 6);
-            ctx2.fillStyle = '#38bdf8';
+            ctx2.fillStyle = ready ? '#38bdf8' : '#fbbf24';
             ctx2.fillRect(bx + 1, by + 1, Math.round((barW - 2) * b.constructionProgress), 4);
-            ctx2.fillStyle = '#e0f2fe';
+            ctx2.fillStyle = ready ? '#e0f2fe' : '#fef08a';
             ctx2.font = 'bold 9px system-ui, sans-serif';
             ctx2.textAlign = 'center';
             ctx2.fillText(
-              `🏗️ ${Math.floor(b.constructionProgress * 100)}%`,
+              ready ? `🏗️ ${Math.floor(b.constructionProgress * 100)}%` : '📦 待料',
               Math.round(anchor.x),
               Math.round(by - 3)
             );
@@ -299,6 +307,31 @@ export class IsoRenderer {
             return;
           }
 
+          if (b.isUpgrading) {
+            const barW = 44;
+            const bx = Math.round(anchor.x - barW * 0.5);
+            const by = Math.round(anchor.y - 38);
+            const ready = hasAllSiteMaterials(b);
+            ctx2.fillStyle = '#1f140c';
+            ctx2.fillRect(bx, by, barW, 6);
+            ctx2.fillStyle = ready ? '#a855f7' : '#fbbf24';
+            ctx2.fillRect(
+              bx + 1,
+              by + 1,
+              Math.round((barW - 2) * (b.upgradeProgress ?? 0)),
+              4
+            );
+            ctx2.fillStyle = '#e9d5ff';
+            ctx2.font = 'bold 9px system-ui, sans-serif';
+            ctx2.textAlign = 'center';
+            ctx2.fillText(
+              ready ? `⬆️ ${Math.floor((b.upgradeProgress ?? 0) * 100)}%` : '⬆️ 待料',
+              Math.round(anchor.x),
+              Math.round(by - 3)
+            );
+            return;
+          }
+
           if ((b.level ?? 1) > 1) {
             ctx2.fillStyle = 'rgba(36, 22, 10, 0.85)';
             ctx2.fillRect(Math.round(anchor.x + 12), Math.round(anchor.y - 34), 22, 11);
@@ -306,6 +339,14 @@ export class IsoRenderer {
             ctx2.font = 'bold 9px system-ui, sans-serif';
             ctx2.textAlign = 'center';
             ctx2.fillText(`Lv${b.level}`, Math.round(anchor.x + 23), Math.round(anchor.y - 25.5));
+          }
+          if (cond < 45) {
+            ctx2.fillStyle = cond < 20 ? 'rgba(153, 27, 27, 0.9)' : 'rgba(146, 64, 14, 0.9)';
+            ctx2.fillRect(Math.round(anchor.x - 24), Math.round(anchor.y - 38), 22, 11);
+            ctx2.fillStyle = '#fef3c7';
+            ctx2.font = 'bold 8px system-ui, sans-serif';
+            ctx2.textAlign = 'center';
+            ctx2.fillText(cond < 20 ? '🏚️危' : '⚠️舊', Math.round(anchor.x - 13), Math.round(anchor.y - 29.5));
           }
           if ((b.targetWorkers ?? 1) === 0 && BUILDINGS[b.type].workersNeeded > 0) {
             ctx2.fillStyle = 'rgba(120, 30, 30, 0.88)';
@@ -344,7 +385,8 @@ export class IsoRenderer {
         t.state === 'WALK_TO_EAT' ||
         t.state === 'WALK_TO_BUILD' ||
         t.state === 'WALK_TO_EXTINGUISH' ||
-        t.state === 'WALK_TO_REPAIR';
+        t.state === 'WALK_TO_REPAIR' ||
+        t.state === 'WALK_TO_REST';
       const stepFrame = isWalking ? Math.floor(t.walkPhase * 0.65) % 2 : 0;
       const sprite = this.sprites.getTownie(t.tunicColor, stepFrame);
       const px = Math.round(pos.x);
@@ -608,8 +650,47 @@ export class IsoRenderer {
     }
     if (preview.roadCursor && (!preview.roadStart || !preview.roadEnd)) {
       const label = !preview.roadStart ? '起?' : '終?';
-      this.drawTileOutline(ctx, preview.roadCursor.x, preview.roadCursor.y, 'rgba(250, 204, 21, 0.25)', '#fde047');
+      // Isometric axis guide crosshairs so player can align roads cleanly along grid axes
+      const cx0 = gridCenterToWorld(Math.max(0, preview.roadCursor.x - 1.8), preview.roadCursor.y);
+      const cx1 = gridCenterToWorld(Math.min(state.mapSize - 1, preview.roadCursor.x + 1.8), preview.roadCursor.y);
+      const cy0 = gridCenterToWorld(preview.roadCursor.x, Math.max(0, preview.roadCursor.y - 1.8));
+      const cy1 = gridCenterToWorld(preview.roadCursor.x, Math.min(state.mapSize - 1, preview.roadCursor.y + 1.8));
+      ctx.save();
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(cx0.x, cx0.y);
+      ctx.lineTo(cx1.x, cx1.y);
+      ctx.moveTo(cy0.x, cy0.y);
+      ctx.lineTo(cy1.x, cy1.y);
+      ctx.stroke();
+      ctx.restore();
+
+      this.drawTileOutline(ctx, preview.roadCursor.x, preview.roadCursor.y, 'rgba(250, 204, 21, 0.3)', '#fde047');
       this.drawRoadPin(ctx, preview.roadCursor, label, '#fef08a');
+
+      // Offset lower aiming drag handle so fingers never obscure the target tile
+      const cc = gridCenterToWorld(preview.roadCursor.x, preview.roadCursor.y);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.85)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(Math.round(cc.x), Math.round(cc.y) + 2);
+      ctx.lineTo(Math.round(cc.x), Math.round(cc.y) + 19);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(36, 22, 10, 0.92)';
+      ctx.strokeStyle = '#facc15';
+      ctx.beginPath();
+      ctx.roundRect(Math.round(cc.x) - 18, Math.round(cc.y) + 17, 36, 13, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 8px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('✥ 瞄準', Math.round(cc.x), Math.round(cc.y) + 23.5);
+      ctx.restore();
     }
   }
 

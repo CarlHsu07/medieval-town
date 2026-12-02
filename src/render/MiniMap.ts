@@ -1,5 +1,4 @@
-import { GameState, SeasonType } from '../core/types';
-import { worldToGridFloat } from '../world/IsoMath';
+import { GameState, SeasonType, TILE_H, TILE_W } from '../core/types';
 import { Camera2D } from './Camera2D';
 
 export class MiniMap {
@@ -9,7 +8,7 @@ export class MiniMap {
   private lastSeason: SeasonType | null = null;
   private frameCounter = 0;
 
-  constructor(private readonly size = 112) {
+  constructor(private readonly size = 104) {
     this.terrainCanvas = document.createElement('canvas');
     this.terrainCanvas.width = size;
     this.terrainCanvas.height = size;
@@ -22,16 +21,34 @@ export class MiniMap {
     this.lastSeason = null;
   }
 
+  private gridToMini(gx: number, gy: number, mapSize: number): { x: number; y: number } {
+    return {
+      x: ((gx - gy) / (2 * mapSize) + 0.5) * this.size,
+      y: ((gx + gy) / (2 * mapSize)) * this.size,
+    };
+  }
+
   private rebuildTerrain(state: GameState): void {
     const ctx = this.terrainCtx;
     const n = state.mapSize;
-    const scale = this.size / n;
     const winter = state.season === 'winter';
     const autumn = state.season === 'autumn';
 
-    ctx.fillStyle = winter ? '#cbd5e1' : autumn ? '#787138' : '#4d7c3f';
+    // Deep slate water/ocean backdrop around isometric island diamond
+    ctx.fillStyle = '#0f172a';
     ctx.fillRect(0, 0, this.size, this.size);
 
+    // Fill isometric island base diamond
+    ctx.fillStyle = winter ? '#cbd5e1' : autumn ? '#787138' : '#4d7c3f';
+    ctx.beginPath();
+    ctx.moveTo(this.size * 0.5, 0);
+    ctx.lineTo(this.size, this.size * 0.5);
+    ctx.lineTo(this.size * 0.5, this.size);
+    ctx.lineTo(0, this.size * 0.5);
+    ctx.closePath();
+    ctx.fill();
+
+    const dot = Math.max(1.6, this.size / n + 0.7);
     for (let y = 0; y < n; y++) {
       for (let x = 0; x < n; x++) {
         const t = state.tiles[y * n + x];
@@ -49,14 +66,21 @@ export class MiniMap {
         } else {
           continue;
         }
-        ctx.fillRect(
-          Math.floor(x * scale),
-          Math.floor(y * scale),
-          Math.ceil(scale),
-          Math.ceil(scale)
-        );
+        const p = this.gridToMini(x + 0.5, y + 0.5, n);
+        ctx.fillRect(Math.floor(p.x - dot * 0.5), Math.floor(p.y - dot * 0.5), Math.ceil(dot), Math.ceil(dot));
       }
     }
+
+    // Crisp subtle diamond border
+    ctx.strokeStyle = 'rgba(214, 178, 122, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(this.size * 0.5, 0.5);
+    ctx.lineTo(this.size - 0.5, this.size * 0.5);
+    ctx.lineTo(this.size * 0.5, this.size - 0.5);
+    ctx.lineTo(0.5, this.size * 0.5);
+    ctx.closePath();
+    ctx.stroke();
 
     this.lastMapSize = n;
     this.lastSeason = state.season;
@@ -85,58 +109,54 @@ export class MiniMap {
     const n = state.mapSize;
     const scale = this.size / n;
 
-    // Buildings
+    // Roads and buildings plotted in matching isometric screen orientation
+    for (const t of state.tiles) {
+      if ((t.roadTier ?? (t.hasRoad ? 1 : 0)) > 0) {
+        const p = this.gridToMini(t.x + 0.5, t.y + 0.5, n);
+        ctx.fillStyle = (t.roadTier ?? 0) === 2 ? '#e2e8f0' : '#d6b384';
+        ctx.fillRect(Math.round(p.x) - 1, Math.round(p.y) - 1, 2, 2);
+      }
+    }
+
     for (const b of state.buildings) {
-      const px = b.x * scale;
-      const py = b.y * scale;
-      const pw = Math.max(1.5, b.width * scale);
-      const ph = Math.max(1.5, b.height * scale);
+      const p = this.gridToMini(b.x + b.width * 0.5, b.y + b.height * 0.5, n);
+      const sz = Math.max(2.5, Math.max(b.width, b.height) * scale * 1.15);
 
       if (b.isOnFire) {
         const pulse = Math.floor(Date.now() / 200) % 2 === 0;
         ctx.fillStyle = pulse ? '#ef4444' : '#fde047';
-        ctx.fillRect(px - 1, py - 1, pw + 2, ph + 2);
+        ctx.fillRect(p.x - sz * 0.8, p.y - sz * 0.8, sz * 1.6, sz * 1.6);
       } else if (b.isDamaged) {
         ctx.fillStyle = '#f97316';
-        ctx.fillRect(px, py, pw, ph);
-      } else if (b.type === 'road' || b.type === 'cobble_road') {
-        ctx.fillStyle = '#d6d3d1';
-        ctx.fillRect(px, py, pw, ph);
-      } else if (b.type === 'fire_tower') {
+        ctx.fillRect(p.x - sz * 0.5, p.y - sz * 0.5, sz, sz);
+      } else if (b.type === 'fire_tower' || b.type === 'repair_workshop') {
         ctx.fillStyle = '#38bdf8';
-        ctx.fillRect(px - 0.5, py - 0.5, pw + 1, ph + 1);
+        ctx.fillRect(p.x - sz * 0.6, p.y - sz * 0.6, sz * 1.2, sz * 1.2);
       } else if (b.type === 'town_hall' || b.type === 'warehouse' || b.type === 'market') {
         ctx.fillStyle = '#facc15';
-        ctx.fillRect(px, py, pw, ph);
+        ctx.fillRect(p.x - sz * 0.6, p.y - sz * 0.6, sz * 1.2, sz * 1.2);
       } else {
-        ctx.fillStyle = b.isConstructed ? '#f59e0b' : '#a8a29e';
-        ctx.fillRect(px, py, pw, ph);
+        ctx.fillStyle = b.isConstructed ? '#f59e0b' : '#94a3b8';
+        ctx.fillRect(p.x - sz * 0.5, p.y - sz * 0.5, sz, sz);
       }
     }
 
-    // Camera viewport polygon
-    const corners = [
-      camera.screenToWorld(0, 0),
-      camera.screenToWorld(camera.viewportW, 0),
-      camera.screenToWorld(camera.viewportW, camera.viewportH),
-      camera.screenToWorld(0, camera.viewportH),
-    ].map((w) => {
-      const g = worldToGridFloat(w.x, w.y);
-      return {
-        x: Math.max(0, Math.min(this.size, g.x * scale)),
-        y: Math.max(0, Math.min(this.size, g.y * scale)),
-      };
-    });
+    // Upright axis-aligned camera viewport rectangle (matches screen perspective, never skews!)
+    const tl = camera.screenToWorld(0, 0);
+    const br = camera.screenToWorld(camera.viewportW, camera.viewportH);
+    const rx = (tl.x / (n * TILE_W) + 0.5) * this.size;
+    const ry = (tl.y / (n * TILE_H)) * this.size;
+    const rw = ((br.x - tl.x) / (n * TILE_W)) * this.size;
+    const rh = ((br.y - tl.y) / (n * TILE_H)) * this.size;
 
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    const clampedX = Math.max(1, Math.min(this.size - 8, rx));
+    const clampedY = Math.max(1, Math.min(this.size - 8, ry));
+    const clampedW = Math.max(6, Math.min(this.size - clampedX - 1, rw - Math.max(0, 1 - rx)));
+    const clampedH = Math.max(6, Math.min(this.size - clampedY - 1, rh - Math.max(0, 1 - ry)));
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
     ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(corners[0].x, corners[0].y);
-    ctx.lineTo(corners[1].x, corners[1].y);
-    ctx.lineTo(corners[2].x, corners[2].y);
-    ctx.lineTo(corners[3].x, corners[3].y);
-    ctx.closePath();
-    ctx.stroke();
+    ctx.strokeRect(clampedX, clampedY, clampedW, clampedH);
   }
 
   clientToGrid(
@@ -148,9 +168,11 @@ export class MiniMap {
     const rect = canvas.getBoundingClientRect();
     const rx = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
     const ry = Math.max(0, Math.min(1, (clientY - rect.top) / Math.max(1, rect.height)));
+    const rawGx = (ry + (rx - 0.5)) * mapSize;
+    const rawGy = (ry - (rx - 0.5)) * mapSize;
     return {
-      gx: rx * mapSize,
-      gy: ry * mapSize,
+      gx: Math.max(0, Math.min(mapSize - 1, rawGx)),
+      gy: Math.max(0, Math.min(mapSize - 1, rawGy)),
     };
   }
 }

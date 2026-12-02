@@ -157,14 +157,23 @@ function sanitizeLoadedState(state: GameState): GameState {
       b.isConstructed = true;
       b.constructionProgress = 1;
     }
+    b.condition ??= 100;
+    b.isUpgrading ??= false;
+    b.upgradeProgress ??= 0;
+    b.upgradeDurationSec ??= 0;
+    if ((!b.isConstructed || b.isUpgrading) && !b.constructionDelivered) {
+      b.constructionDelivered = {};
+    }
     b.isOnFire ??= false;
     b.fireProgress ??= 0;
     b.isDamaged ??= false;
     b.repairProgress ??= 0;
   }
-  for (const t of state.townies) {
+  for (let i = 0; i < state.townies.length; i++) {
+    const t = state.townies[i];
     t.prevX = t.x;
     t.prevY = t.y;
+    t.energy ??= 55 + ((i * 19) % 45);
   }
   for (const w of state.wildlife) {
     w.prevX = w.x;

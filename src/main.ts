@@ -8,6 +8,7 @@ import { SoundSynth } from './audio/SoundSynth';
 import { createInitialGameState } from './simulation/GameState';
 import { BUILDINGS } from './simulation/ResourceDef';
 import {
+  cancelBuildingUpgrade,
   checkPlacement,
   demolishAt,
   discardResource,
@@ -23,7 +24,7 @@ import {
 } from './simulation/BuildingSystem';
 import { cancelTownieJob, tickTownies } from './simulation/TownieAI';
 import { tickEconomy } from './simulation/EconomySystem';
-import { worldToGridFloat } from './world/IsoMath';
+import { gridCenterToWorld, worldToGridFloat } from './world/IsoMath';
 import { getTile, isInBounds } from './world/WorldMap';
 import { planRoadPath } from './world/Pathfinder';
 import { Camera2D } from './render/Camera2D';
@@ -53,6 +54,7 @@ function bootstrap(): void {
   let lastAutoSaveDay = 1;
   let powerSaver = false;
   let isPlaying = false;
+  let roadGrabOffsetY = 0;
 
   const preview: BuildPreviewState = {
     buildingAnchor: null,
@@ -191,7 +193,7 @@ function bootstrap(): void {
     }
   };
 
-  const minimap = new MiniMap(112);
+  const minimap = new MiniMap(104);
   const minimapWrap = document.getElementById('minimap-wrap');
   const minimapCanvas = document.getElementById('minimap-canvas') as HTMLCanvasElement | null;
 
@@ -264,12 +266,21 @@ function bootstrap(): void {
 
       if (isRoadBuildingType(toolMode.buildingType)) {
         if (!preview.roadCursor) return false;
-        return (
-          f.x >= preview.roadCursor.x - 0.5 &&
-          f.x <= preview.roadCursor.x + 1.5 &&
-          f.y >= preview.roadCursor.y - 0.5 &&
-          f.y <= preview.roadCursor.y + 1.5
-        );
+        const cc = gridCenterToWorld(preview.roadCursor.x, preview.roadCursor.y);
+        if (Math.hypot(worldX - cc.x, worldY - (cc.y + 23)) <= 24) {
+          roadGrabOffsetY = 23;
+          return true;
+        }
+        if (
+          f.x >= preview.roadCursor.x - 0.65 &&
+          f.x <= preview.roadCursor.x + 1.65 &&
+          f.y >= preview.roadCursor.y - 0.65 &&
+          f.y <= preview.roadCursor.y + 1.65
+        ) {
+          roadGrabOffsetY = 0;
+          return true;
+        }
+        return false;
       }
 
       if (!preview.buildingAnchor) return false;
@@ -284,7 +295,7 @@ function bootstrap(): void {
     onDragPreview: (worldX, worldY) => {
       if (toolMode.kind !== 'build') return;
       if (isRoadBuildingType(toolMode.buildingType)) {
-        const next = computeAnchorFromWorld(worldX, worldY, 1, 1);
+        const next = computeAnchorFromWorld(worldX, worldY - roadGrabOffsetY, 1, 1);
         preview.roadCursor = next;
         if (preview.roadStart) {
           preview.roadEnd = { ...next };
@@ -455,6 +466,9 @@ function bootstrap(): void {
     },
     onRepairBuilding: (buildingId) => {
       repairDamagedBuilding(state, bus, buildingId);
+    },
+    onCancelUpgrade: (buildingId) => {
+      cancelBuildingUpgrade(state, bus, buildingId, cancelTownieJob);
     },
     getSelection: () => ({ buildingId: selectedBuildingId, townieId: selectedTownieId }),
     clearSelection: () => {

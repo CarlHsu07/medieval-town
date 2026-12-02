@@ -5,7 +5,10 @@ import {
   canStoreResource,
   completeBuildingConstruction,
   completeBuildingRepair,
+  completeBuildingUpgrade,
   getBuildingById,
+  getMissingSiteMaterialHint,
+  isRoadBuildingType,
 } from './BuildingSystem';
 import { getSeasonModifiers } from './SeasonSystem';
 import {
@@ -154,27 +157,86 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
     }
   }
 
-  // 1.3. Damaged building repair dispatch
-  const damaged = state.buildings.find((b) => b.isDamaged && !b.isOnFire);
-  if (damaged) {
-    const activeRepairers = state.townies.filter(
-      (t) =>
-        (t.state === 'WALK_TO_REPAIR' || t.state === 'REPAIRING') &&
-        t.job?.targetBuildingId === damaged.id
-    ).length;
-    if (activeRepairers < 1 && (!myWork || myWork.id === damaged.id || myWork.isDamaged)) {
-      const access = getBuildingAccessTiles(state, damaged);
+  // 1.25. Staggered rest at home when fatigued
+  if ((townie.energy ?? 100) <= 15) {
+    const restHub =
+      getBuildingById(state, townie.homeBuildingId) ??
+      getNearestFoodHub(state, townie.x, townie.y);
+    if (restHub) {
+      const access = getBuildingAccessTiles(state, restHub);
       const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
       if (path !== null) {
-        townie.job = { kind: 'build', targetBuildingId: damaged.id };
+        townie.job = { kind: 'rest', targetBuildingId: restHub.id };
+        townie.path = path;
+        townie.state = 'WALK_TO_REST';
+        return;
+      }
+    }
+    townie.energy = 60;
+  }
+
+  // 1.3. Repair & preventive maintenance dispatch (repair_workshop artisans prioritize aging & damaged buildings)
+  const isRepairArtisan =
+    myWork?.type === 'repair_workshop' &&
+    myWork.isConstructed &&
+    !myWork.isDamaged &&
+    !myWork.isOnFire &&
+    (myWork.targetWorkers ?? 1) > 0;
+
+  if (isRepairArtisan) {
+    const repairTargets = state.buildings
+      .filter(
+        (b) =>
+          b.isConstructed &&
+          !b.isOnFire &&
+          !isRoadBuildingType(b.type) &&
+          (b.isDamaged || (b.condition ?? 100) < 75)
+      )
+      .sort((a, b) => {
+        if (Boolean(a.isDamaged) !== Boolean(b.isDamaged)) return a.isDamaged ? -1 : 1;
+        return (a.condition ?? 100) - (b.condition ?? 100);
+      });
+
+    for (const target of repairTargets) {
+      const busy = state.townies.some(
+        (t) =>
+          (t.state === 'WALK_TO_REPAIR' || t.state === 'REPAIRING') &&
+          t.job?.targetBuildingId === target.id
+      );
+      if (busy) continue;
+      const access = getBuildingAccessTiles(state, target);
+      const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
+      if (path !== null) {
+        townie.job = { kind: 'repair', targetBuildingId: target.id };
         townie.path = path;
         townie.state = 'WALK_TO_REPAIR';
+        myWork!.statusText = `🧰 前往修繕「${BUILDINGS[target.type].name}」`;
         return;
+      }
+    }
+    myWork!.statusText = '🧰 巡檢中（建物狀態良好）';
+  } else {
+    const damaged = state.buildings.find((b) => b.isDamaged && !b.isOnFire);
+    if (damaged) {
+      const activeRepairers = state.townies.filter(
+        (t) =>
+          (t.state === 'WALK_TO_REPAIR' || t.state === 'REPAIRING') &&
+          t.job?.targetBuildingId === damaged.id
+      ).length;
+      if (activeRepairers < 1 && (!myWork || myWork.id === damaged.id || myWork.isDamaged)) {
+        const access = getBuildingAccessTiles(state, damaged);
+        const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
+        if (path !== null) {
+          townie.job = { kind: 'repair', targetBuildingId: damaged.id };
+          townie.path = path;
+          townie.state = 'WALK_TO_REPAIR';
+          return;
+        }
       }
     }
   }
 
-  // 1.5. Building construction priority
+  // 1.5. Building construction & upgrade priority
   const site = findBuildingToConstruct(state, townie.x, townie.y);
   if (site) {
     const alreadyHasBuilder = state.townies.some(
@@ -190,7 +252,9 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
         townie.job = { kind: 'build', targetBuildingId: site.id };
         townie.path = path;
         townie.state = 'WALK_TO_BUILD';
-        site.statusText = `居民前往施工 (${Math.floor(site.constructionProgress * 100)}%)`;
+        site.statusText = site.isUpgrading
+          ? `⬆️ 升級施工中 (${Math.floor((site.upgradeProgress ?? 0) * 100)}%)`
+          : `居民前往施工 (${Math.floor(site.constructionProgress * 100)}%)`;
         return;
       } else {
         site.unreachableCooldown = 5;
@@ -214,6 +278,8 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
             ? '🚒 消防員出勤滅火中'
             : `🚒 警戒守望中（蓄水 ${waterBuckets} 桶）`;
         }
+      } else if (wb.type === 'repair_workshop') {
+        wb.statusText = '🧰 巡檢中（建物狀態良好）';
       } else if (def.isGatherer && def.recipe?.output) {
         const outRes = def.recipe.output.resource;
         const outCount = getBufferAmount(wb.outputBuffer, outRes);
@@ -379,6 +445,14 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
     townie.prevX = townie.x;
     townie.prevY = townie.y;
     townie.hunger = Math.min(100, townie.hunger + dt * hungerRate);
+    if (
+      townie.state !== 'IDLE' &&
+      townie.state !== 'RESTING' &&
+      townie.state !== 'WALK_TO_REST' &&
+      townie.state !== 'EATING'
+    ) {
+      townie.energy = Math.max(0, (townie.energy ?? 100) - dt * 2.2);
+    }
 
     switch (townie.state) {
       case 'IDLE': {
@@ -386,6 +460,23 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           townie.idleCooldown -= dt;
         } else {
           assignNextTask(state, townie);
+        }
+        break;
+      }
+
+      case 'WALK_TO_REST': {
+        if (advanceAlongPath(state, townie, dt)) {
+          townie.state = 'RESTING';
+        }
+        break;
+      }
+
+      case 'RESTING': {
+        townie.energy = Math.min(100, (townie.energy ?? 100) + dt * 18);
+        if (townie.energy >= 95) {
+          townie.job = null;
+          townie.state = 'IDLE';
+          townie.idleCooldown = 0.2;
         }
         break;
       }
@@ -435,7 +526,7 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
       case 'WALK_TO_BUILD': {
         if (advanceAlongPath(state, townie, dt)) {
           const site = getBuildingById(state, townie.job?.targetBuildingId);
-          if (!site || site.isConstructed) {
+          if (!site || (site.isConstructed && !site.isUpgrading)) {
             townie.job = null;
             townie.state = 'IDLE';
             break;
@@ -448,12 +539,29 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
 
       case 'BUILDING': {
         const site = getBuildingById(state, townie.job?.targetBuildingId);
-        if (!site || site.isConstructed) {
+        if (!site || (site.isConstructed && !site.isUpgrading)) {
           townie.job = null;
           townie.state = 'IDLE';
           townie.idleCooldown = 0.2;
           break;
         }
+        if (site.isUpgrading) {
+          const upgDur = Math.max(4, site.upgradeDurationSec ?? 10);
+          site.isWorking = true;
+          site.upgradeProgress = Math.min(
+            1,
+            (site.upgradeProgress ?? 0) + (dt / upgDur) * moodMult * toolsMult
+          );
+          site.statusText = `⬆️ 升級施工中 (${Math.min(99, Math.floor((site.upgradeProgress ?? 0) * 100))}%)`;
+          if (site.upgradeProgress >= 1) {
+            completeBuildingUpgrade(state, bus, site);
+            townie.job = null;
+            townie.state = 'IDLE';
+            townie.idleCooldown = 0.25;
+          }
+          break;
+        }
+
         const def = BUILDINGS[site.type];
         const buildDur = Math.max(2, def.buildTimeSec ?? 6);
         site.isWorking = true;
@@ -729,7 +837,7 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
 
         addBufferAmount(src.reservedOut, res, -amt);
         let taken = 0;
-        if (src.type === 'warehouse') {
+        if ((BUILDINGS[src.type].storageCapacity ?? 0) > 0) {
           taken = Math.min(amt, state.resources[res]);
           state.resources[res] -= taken;
         } else {
@@ -807,7 +915,25 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
             text: `+${carrying.amount} 🥩 +${job.extraAmount ?? 1} 獸皮`,
             color: '#fca5a5',
           });
-        } else if (dst.type === 'warehouse') {
+        } else if (!dst.isConstructed || dst.isUpgrading) {
+          addBufferAmount(dst.reservedIn, carrying.resource, -carrying.amount);
+          dst.constructionDelivered ??= {};
+          dst.constructionDelivered[carrying.resource] =
+            (dst.constructionDelivered[carrying.resource] ?? 0) + carrying.amount;
+          const missing = getMissingSiteMaterialHint(dst);
+          dst.statusText = missing
+            ? `${dst.isUpgrading ? '⬆️ 升級備料' : '待運建材'}：${missing}`
+            : dst.isUpgrading
+              ? '⬆️ 升級建材齊全，等待施工'
+              : '🏗️ 建材齊全，等待施工';
+          bus.emit('floating:spawn', {
+            gx: dst.x + dst.width * 0.5,
+            gy: dst.y + dst.height * 0.5,
+            text: `+${carrying.amount} ${RESOURCES[carrying.resource].icon} 建材`,
+            color: '#bae6fd',
+          });
+          bus.emit('hud:update');
+        } else if ((BUILDINGS[dst.type].storageCapacity ?? 0) > 0) {
           addBufferAmount(dst.reservedIn, carrying.resource, -carrying.amount);
           if (!RESOURCES[carrying.resource].nonWarehouse) {
             state.resources[carrying.resource] += carrying.amount;
@@ -883,7 +1009,7 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
 
       case 'WALK_TO_REPAIR': {
         const b = getBuildingById(state, townie.job?.targetBuildingId);
-        if (!b || !b.isDamaged) {
+        if (!b || b.isOnFire || (!b.isDamaged && (b.condition ?? 100) >= 99)) {
           townie.job = null;
           townie.state = 'IDLE';
           townie.idleCooldown = 0.2;
@@ -898,19 +1024,38 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
 
       case 'REPAIRING': {
         const b = getBuildingById(state, townie.job?.targetBuildingId);
-        if (!b || !b.isDamaged) {
+        if (!b || b.isOnFire || (!b.isDamaged && (b.condition ?? 100) >= 100)) {
           townie.job = null;
           townie.state = 'IDLE';
           townie.idleCooldown = 0.2;
           break;
         }
-        b.repairProgress = Math.min(100, (b.repairProgress ?? 0) + dt * 20);
-        b.statusText = `🛠️ 搶修重建中 (${Math.floor(b.repairProgress)}%)`;
-        if (b.repairProgress >= 100) {
-          completeBuildingRepair(bus, b);
-          townie.job = null;
-          townie.state = 'IDLE';
-          townie.idleCooldown = 0.2;
+        if (b.isDamaged) {
+          b.repairProgress = Math.min(100, (b.repairProgress ?? 0) + dt * 20);
+          b.statusText = `🛠️ 搶修重建中 (${Math.floor(b.repairProgress)}%)`;
+          if (b.repairProgress >= 100) {
+            completeBuildingRepair(bus, b);
+            townie.job = null;
+            townie.state = 'IDLE';
+            townie.idleCooldown = 0.2;
+          }
+        } else {
+          b.condition = Math.min(100, (b.condition ?? 100) + dt * 22);
+          b.statusText = `🧰 工匠保養修繕中 (${Math.floor(b.condition)}%)`;
+          if (b.condition >= 100) {
+            b.condition = 100;
+            b.statusText = b.targetWorkers === 0 ? '已停工（未指派人力）' : '待機中';
+            bus.emit('floating:spawn', {
+              gx: b.x + b.width * 0.5,
+              gy: b.y + b.height * 0.5,
+              text: '🧰 保養翻新',
+              color: '#86efac',
+            });
+            bus.emit('hud:update');
+            townie.job = null;
+            townie.state = 'IDLE';
+            townie.idleCooldown = 0.2;
+          }
         }
         break;
       }
@@ -922,6 +1067,10 @@ export function getTownieStateLabel(townie: TownieInstance): string {
   switch (townie.state) {
     case 'IDLE':
       return '待機中';
+    case 'WALK_TO_REST':
+      return '返家休息中';
+    case 'RESTING':
+      return '居家休息中 💤';
     case 'WALK_TO_PICKUP':
       return '前往領取物資';
     case 'PICKUP_ACTION':
@@ -957,9 +1106,9 @@ export function getTownieStateLabel(townie: TownieInstance): string {
     case 'EXTINGUISHING':
       return '撲滅火災中';
     case 'WALK_TO_REPAIR':
-      return '前往搶修建築';
+      return '前往修繕建築';
     case 'REPAIRING':
-      return '修復建築中';
+      return '修繕維護中';
   }
 }
 

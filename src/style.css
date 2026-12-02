@@ -251,6 +251,17 @@ body {
   border: 1px solid rgba(180, 138, 86, 0.4);
   border-radius: 999px;
   font-size: 12px;
+  color: inherit;
+}
+
+.res-pill-btn {
+  cursor: pointer;
+  border-color: rgba(214, 178, 122, 0.65);
+  background: rgba(66, 44, 24, 0.72);
+}
+
+.res-pill-btn:hover {
+  background: rgba(96, 65, 34, 0.85);
 }
 
 .res-more-btn {
@@ -434,25 +445,32 @@ body {
   line-height: 1;
 }
 
-/* Camera Controls */
-#cam-controls {
+/* Right-Aligned Camera Controls + Minimap Dock */
+#right-hud-dock {
   position: fixed;
   right: 10px;
-  top: 86px;
+  top: 84px;
   z-index: 18;
   display: flex;
   flex-direction: column;
+  align-items: flex-end;
   gap: 6px;
 }
 
+#cam-controls {
+  display: flex;
+  flex-direction: row;
+  gap: 4px;
+}
+
 .cam-btn {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: 32px;
+  height: 30px;
+  border-radius: 8px;
   border: 1.5px solid var(--oak-border);
-  background: rgba(44, 29, 18, 0.9);
+  background: rgba(44, 29, 18, 0.92);
   color: var(--parchment);
-  font-size: 16px;
+  font-size: 14px;
   font-weight: bold;
   cursor: pointer;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
@@ -462,10 +480,12 @@ body {
 #inspector-panel {
   position: fixed;
   left: 10px;
-  top: 86px;
+  top: 84px;
   z-index: 21;
   width: 245px;
-  max-width: calc(100vw - 64px);
+  max-width: calc(100vw - 134px);
+  max-height: calc(100vh - 220px);
+  overflow-y: auto;
   background: rgba(44, 29, 18, 0.95);
   border: 2px solid var(--oak-border);
   border-radius: 12px;
@@ -978,7 +998,7 @@ body {
     font-size: 11px;
     padding: 0 8px;
   }
-  #cam-controls,
+  #right-hud-dock,
   #inspector-panel {
     top: 112px;
   }
@@ -1078,12 +1098,8 @@ body {
   background: rgba(185, 28, 28, 0.8);
 }
 
-/* Collapsible Minimap */
+/* Collapsible Minimap inside #right-hud-dock */
 #minimap-wrap {
-  position: fixed;
-  right: 10px;
-  top: 214px;
-  z-index: 18;
   display: flex;
   flex-direction: column;
   background: rgba(34, 22, 13, 0.92);
@@ -1118,13 +1134,13 @@ body {
 
 #minimap-canvas {
   display: block;
-  width: 112px;
-  height: 112px;
+  width: 104px;
+  height: 104px;
   cursor: crosshair;
   touch-action: none;
 }
 
-/* Resource Modal Tabs, Daily Delta & Custom Cap */
+/* Resource Modal Tabs, Daily Delta, Steppers & Info Button */
 .res-cat-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -1168,17 +1184,139 @@ body {
   color: #9ca3af;
 }
 
-.res-cap-select {
-  background: rgba(34, 22, 13, 0.92);
+.res-info-btn {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(214, 178, 122, 0.55);
+  background: rgba(84, 58, 33, 0.85);
+  color: var(--gold);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+  margin-left: 4px;
+}
+
+.res-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: rgba(20, 12, 6, 0.65);
+  border: 1px solid rgba(180, 138, 86, 0.4);
+  border-radius: 6px;
+  padding: 2px 3px;
+}
+
+.res-step-btn {
+  background: rgba(84, 58, 33, 0.9);
+  border: 1px solid rgba(180, 138, 86, 0.45);
   color: var(--parchment);
-  border: 1px solid rgba(180, 138, 86, 0.55);
-  border-radius: 5px;
+  border-radius: 4px;
+  padding: 2px 5px;
   font-size: 10px;
-  padding: 1px 4px;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1.1;
+}
+
+.res-step-val {
+  min-width: 34px;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--gold);
   cursor: pointer;
 }
 
-/* Fire / Repair Inspector Banner */
+.res-drop-open-btn {
+  background: rgba(127, 29, 29, 0.65);
+  border: 1px solid rgba(248, 113, 113, 0.5);
+  color: #fecaca;
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.res-drop-open-btn:hover {
+  background: rgba(185, 28, 28, 0.85);
+}
+
+.discard-dlg-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 12px 0;
+}
+
+.discard-dlg-val {
+  min-width: 56px;
+  text-align: center;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--gold);
+}
+
+/* Workforce & Citizens Modal */
+.wf-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.wf-stat-card {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(180, 138, 86, 0.3);
+  border-radius: 8px;
+  padding: 6px 4px;
+  text-align: center;
+}
+
+.wf-stat-card strong {
+  display: block;
+  font-size: 15px;
+  color: var(--gold);
+}
+
+.wf-stat-card span {
+  font-size: 10px;
+  color: var(--parchment-dim);
+}
+
+.wf-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 210px;
+  overflow-y: auto;
+  margin-bottom: 10px;
+}
+
+.wf-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(180, 138, 86, 0.22);
+  border-radius: 7px;
+  padding: 5px 8px;
+  font-size: 11px;
+}
+
+.wf-bars {
+  display: flex;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--parchment-dim);
+}
+
+/* Fire / Repair / Aging Inspector Banner */
 .insp-fire-box {
   background: rgba(127, 29, 29, 0.45);
   border: 1px solid rgba(248, 113, 113, 0.55);
@@ -1198,4 +1336,5 @@ body {
   color: #fed7aa;
   font-size: 11px;
 }
+
 

@@ -69,14 +69,14 @@
     <header id="top-bar">
       <div class="res-strip">
         <div class="res-pill" title="金幣"><span>💰</span><strong id="res-gold">0</strong></div>
-        <div class="res-pill" title="居民人數"><span>🧑</span><strong id="res-pop">0</strong></div>
+        <button id="btn-workforce" class="res-pill res-pill-btn" title="查看居民與人力配置（點擊開啟名單與休息狀態）"><span>🧑</span><strong id="res-pop">0</strong></button>
         <div class="res-pill" title="居民滿意度"><span>😊</span><strong id="res-happy">75%</strong></div>
         <div class="res-sep"></div>
         <div class="res-pill" title="原木"><span>🪵</span><strong id="res-log">0</strong></div>
         <div class="res-pill" title="木板"><span id="icon-plank"></span><strong id="res-plank">0</strong></div>
         <div class="res-pill" title="石材"><span>🪨</span><strong id="res-stone">0</strong></div>
         <div class="res-pill" title="糧食總量（麵包+鮮魚+生肉+燻醃肉）"><span>🥖</span><strong id="res-food">0</strong></div>
-        <button id="btn-resources" class="res-more-btn" title="查看所有 20 種物資、丟棄多餘物品與過期資訊">📦 物資</button>
+        <button id="btn-resources" class="res-more-btn" title="查看所有 20 種物資、丟棄與停產設定">📦 物資</button>
       </div>
 
       <div class="ctrl-strip">
@@ -104,20 +104,21 @@
       <span class="msg-bar-hint">日誌 ▾</span>
     </button>
 
-    <!-- Camera Quick Controls -->
-    <div id="cam-controls">
-      <button id="btn-zoom-in" class="cam-btn" title="放大">＋</button>
-      <button id="btn-zoom-out" class="cam-btn" title="縮小">－</button>
-      <button id="btn-center" class="cam-btn" title="回到小鎮中心">🎯</button>
-    </div>
+    <!-- Right-Aligned Camera & Collapsible Minimap Dock (never overlaps Inspector) -->
+    <div id="right-hud-dock">
+      <div id="cam-controls">
+        <button id="btn-zoom-in" class="cam-btn" title="放大">＋</button>
+        <button id="btn-zoom-out" class="cam-btn" title="縮小">－</button>
+        <button id="btn-center" class="cam-btn" title="回到小鎮中心">🎯</button>
+      </div>
 
-    <!-- Collapsible Minimap -->
-    <div id="minimap-wrap">
-      <button id="btn-minimap-toggle" type="button" class="minimap-head" title="收合/展開小地圖">
-        <span>🗺️ 小地圖</span>
-        <span id="minimap-toggle-arrow">▾</span>
-      </button>
-      <canvas id="minimap-canvas" width="112" height="112"></canvas>
+      <div id="minimap-wrap">
+        <button id="btn-minimap-toggle" type="button" class="minimap-head" title="收合/展開小地圖">
+          <span>🗺️ 小地圖</span>
+          <span id="minimap-toggle-arrow">▾</span>
+        </button>
+        <canvas id="minimap-canvas" width="104" height="104"></canvas>
+      </div>
     </div>
 
     <!-- Entity Inspector Card -->

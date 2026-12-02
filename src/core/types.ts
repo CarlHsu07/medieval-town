@@ -50,6 +50,7 @@ export type BuildingType =
   | 'townhouse'
   | 'well'
   | 'fire_tower'
+  | 'repair_workshop'
   | 'herbary'
   | 'tavern'
   | 'church'
@@ -172,10 +173,16 @@ export interface BuildingInstance {
   targetWorkers: number;
   isConstructed: boolean;
   constructionProgress: number; // 0..1
+  constructionCost?: ResourceCost;
+  constructionDelivered?: Partial<Record<ResourceType, number>>;
+  isUpgrading?: boolean;
+  upgradeProgress?: number; // 0..1
+  upgradeDurationSec?: number;
+  condition?: number; // 0..100 aging/structural durability
   isOnFire?: boolean;
   fireProgress?: number; // 0..100 (reaches 100 -> damaged & paused)
   isDamaged?: boolean;
-  repairProgress?: number; // 0..1
+  repairProgress?: number; // 0..100
   inputBuffer: Partial<Record<ResourceType, number>>;
   outputBuffer: Partial<Record<ResourceType, number>>;
   reservedIn: Partial<Record<ResourceType, number>>;
@@ -195,6 +202,8 @@ export type TownieState =
   | 'EXTINGUISHING'
   | 'WALK_TO_REPAIR'
   | 'REPAIRING'
+  | 'WALK_TO_REST'
+  | 'RESTING'
   | 'WALK_TO_PICKUP'
   | 'PICKUP_ACTION'
   | 'WALK_TO_DELIVER'
@@ -208,7 +217,16 @@ export type TownieState =
   | 'WALK_TO_EAT'
   | 'EATING';
 
-export type TownieJobKind = 'build' | 'extinguish' | 'repair' | 'haul' | 'work' | 'chop' | 'hunt' | 'eat';
+export type TownieJobKind =
+  | 'build'
+  | 'extinguish'
+  | 'repair'
+  | 'rest'
+  | 'haul'
+  | 'work'
+  | 'chop'
+  | 'hunt'
+  | 'eat';
 
 export interface TownieJob {
   kind: TownieJobKind;
@@ -238,6 +256,7 @@ export interface TownieInstance {
   carrying: { resource: ResourceType; amount: number } | null;
   job: TownieJob | null;
   hunger: number;
+  energy?: number; // 0..100 stamina; low energy triggers staggered home rest
   idleCooldown: number;
   facing: number;
   walkPhase: number;

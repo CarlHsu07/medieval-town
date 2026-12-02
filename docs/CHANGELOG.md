@@ -1,5 +1,17 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v1.9.0 (藍圖備料工地、升級工時、建築老化與修繕工坊、人力休息與行動端介面精修)
+- **Blueprint & Site Logistics (`BuildingSystem.ts` / `LogisticsManager.ts`)**: `placeBuilding` 改為僅預扣金幣並生成藍圖（`constructionCost` + `constructionDelivered`），`LogisticsManager` Priority 0.5 由搬運工搬齊現場建材後才開放 `BUILDING` 施工；未開工藍圖於 `demolishAt` 取消可 **100% 全額退還金幣與已搬運建材**。
+- **Timed Upgrades**: `upgradeBuilding` 改為非同步施工模式（`isUpgrading` / `upgradeProgress`），高階升級成本（`getUpgradeCost`）導入額外石材與 Lv.3 工具需求，工時依等級延長（`getUpgradeDurationSec`）並支援 `cancelBuildingUpgrade` 全額退料。
+- **Structural Aging & Repair Workshop**: `tickFires` 加入建物隨日數漸進老化（`condition` `100 → 0`），`getAgeStageInfo` 依健康度降低民宅/市集/酒館稅收（最低 `0.5×`）、扣除民心（最高 `-5`）並拉高起火風險（最高 `3.0×`）；新增 30 號建築 **`repair_workshop`（🧰 修繕工坊）**（含 `SpriteBank.bakeRepairWorkshop` 離屏貼圖）自動巡檢翻新老舊與受損建築，且所有建築皆支援 `repairDamagedBuilding` 手動即時修復。
+- **Workforce Roster & Staggered Rest (`TownieAI.ts` / `HudController.ts`)**: `TownieInstance` 新增錯峰體力值 `energy`，體力低下時執行 `WALK_TO_REST` / `RESTING` 返家休養回滿後復工；頂部人口膠囊 `#btn-workforce` 開啟全鎮人力總覽視窗，檢視自由搬運工與各廠房編制並就地調整人數。
+- **Storage Expansion (`ResourceDef.ts` / `BuildingSystem.ts`)**: `warehouse` 基礎容量由 `180` 調高至 **`320`**（升級 `+160`），`town_hall` 新增 **`140`**（升級 `+80`）儲倉容量並整合進 `getNearestWarehouse` 全球搬運節點。
+- **Isometric Minimap, Road Aiming Handle & Inventory Stepper UI**:
+  - `MiniMap.ts` 改用 45° 等角螢幕對齊投影與無變形直角白框 `strokeRect`；`index.html` / `style.css` 新增 `#right-hud-dock` 徹底解決 390×844 手機版小地圖與縮放鈕重疊問題。
+  - `PointerManager.ts` 與 `IsoRenderer.ts` 於鋪路模式加入等角十字對齊線與下方偏移 `23px` 的「`✥ 瞄準`」手把，徹底消除手指遮擋；`TerrainCache.ts` 重繪升級泥土路與切角石板路。
+  - `HudController.ts` 物資面板將說明文字收納至 `？` 彈窗，獨立停產上限與單一「`🗑️ 丟棄`」開窗皆改用 `-10 / -1 / +1 / +10` 步進按鈕。
+- **Docs Consolidation**: 將原分散於 `DEV_SPEC.md` 與 `ROADMAP.md` 之內容整併為單一完整開發技術手冊 [`docs/ARCHITECTURE.md`](./ARCHITECTURE.md)。
+
 ## v1.8.0 (底層效能優化、四季流轉、消防望樓火災事件、互動小地圖與物資分析)
 - **Pathfinding & Render Perf**: `Pathfinder.ts` (`findPathToAny`、`planRoadPath`) 全面改採 `O(log N)` Binary Min-Heap，並隨 `mapSize` 動態放大迭代預算（`80×80` 支援最高 `2880` 步）；`IsoRenderer.ts` 新增視口世界邊界裁切（Viewport Culling）於深度排序前剔除螢幕外樹木、岩脈、居民與野生動物。
 - **Minimap & HUD Inventory**: 新增 `src/render/MiniMap.ts` 可收合小地圖（地形快取、建築/起火閃爍標記、等角視角框與點擊/拖曳鏡頭跳轉）；`📦 物資` 視窗新增 `ResourceCategory` 分類分頁（全部/建材/糧飲/工藝）、`dailyNetDelta` 昨日淨漲跌顯示，以及每項物資獨立停產上限 `state.resourceCaps`。

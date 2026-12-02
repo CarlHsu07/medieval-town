@@ -1749,6 +1749,41 @@ function bakeFireTower(): BakedSprite {
   return { canvas, anchorX: ax, anchorY: ay };
 }
 
+function bakeRepairWorkshop(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(86, 114);
+  const ax = 43;
+  const ay = 66;
+  drawGroundPad(ctx, ax, ay, 1, 1, 'rgba(116,96,72,0.58)', 'rgba(84,72,56,0.45)');
+  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 0.62, 0.56, 0, 12, 'stone');
+  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.16, 0.58, 0.52, 12, 12, 'timber');
+  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 0.66, 0.60, 24, 13, 'shingle_orange', 'timber');
+
+  // Door + outdoor timber workbench & leaning ladder
+  const door = isoPt(ax, ay, 0.38, 0.68, 0);
+  drawPixelDoor(ctx, door[0] - 3, door[1] - 9, 6, 9);
+
+  // Lumber stack & ladder on right side
+  const stack = isoPt(ax, ay, 0.78, 0.54, 0);
+  ctx.fillStyle = '#5c3a1e';
+  ctx.fillRect(stack[0] - 5, stack[1] - 4, 10, 4);
+  ctx.fillStyle = '#d4a36a';
+  ctx.fillRect(stack[0] - 4, stack[1] - 5, 8, 2);
+  ctx.fillStyle = '#e5c185';
+  ctx.fillRect(stack[0] - 3, stack[1] - 6, 6, 1);
+
+  // Wooden ladder leaning against wall
+  const lad = isoPt(ax, ay, 0.72, 0.24, 0);
+  ctx.fillStyle = '#78350f';
+  ctx.fillRect(lad[0], lad[1] - 16, 1, 16);
+  ctx.fillRect(lad[0] + 4, lad[1] - 16, 1, 16);
+  ctx.fillStyle = '#b45309';
+  for (let ry = 2; ry <= 14; ry += 3) {
+    ctx.fillRect(lad[0] + 1, lad[1] - ry, 3, 1);
+  }
+
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
 function bakeFireFlame(frame: number): BakedSprite {
   const { canvas, ctx } = makeCanvas(28, 32);
   const ax = 14;
@@ -1804,6 +1839,7 @@ export class SpriteBank {
     this.buildings.set('smokehouse_work', bakeSmokehouse(true));
     this.buildings.set('well', bakeWell());
     this.buildings.set('fire_tower', bakeFireTower());
+    this.buildings.set('repair_workshop', bakeRepairWorkshop());
     this.buildings.set('herbary', bakeHerbary());
     this.buildings.set('quarry', bakeQuarry());
     this.buildings.set('sheep_farm', bakeSheepFarm());

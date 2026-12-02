@@ -260,55 +260,115 @@ export class TerrainCache {
     ];
 
     const isCobble = roadTier === 2;
-    const outerCol = isCobble ? '#57534e' : '#755c3c';
-    const hubCol = isCobble ? '#9ca3af' : '#ad8e60';
-    const innerCol = isCobble ? '#cbd5e1' : '#bfa071';
-    const fleckLight = isCobble ? '#f1f5f9' : '#d9be91';
-    const fleckDark = isCobble ? '#64748b' : '#856945';
+    const borderCol = isCobble ? '#334155' : '#5e462b';
+    const baseCol = isCobble ? '#526071' : '#8f6e47';
+    const crownCol = isCobble ? '#7b8aa0' : '#b59062';
 
     ctx.save();
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
 
-    ctx.strokeStyle = outerCol;
-    ctx.lineWidth = isCobble ? 15 : 14;
-    let connected = false;
+    // Determine active arms
+    const activeArms: Array<{ mx: number; my: number; dx: number; dy: number }> = [];
     for (const n of neighbors) {
       const nt = getTile(state, x + n.dx, y + n.dy);
       if (nt && (getTileRoadTier(nt) > 0 || nt.buildingId !== null)) {
         const nc = gridCenterToWorld(x + n.dx * 0.5, y + n.dy * 0.5);
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.lineTo(Math.round(nc.x), Math.round(nc.y));
-        ctx.stroke();
-        connected = true;
+        activeArms.push({ mx: Math.round(nc.x), my: Math.round(nc.y), dx: n.dx, dy: n.dy });
       }
     }
 
-    ctx.fillStyle = hubCol;
+    // 1. Dark curb / earth border
+    ctx.strokeStyle = borderCol;
+    ctx.lineWidth = isCobble ? 19 : 17;
+    for (const arm of activeArms) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(arm.mx, arm.my);
+      ctx.stroke();
+    }
+    ctx.fillStyle = borderCol;
     ctx.beginPath();
-    ctx.ellipse(cx, cy, 10, 5, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy, isCobble ? 13 : 12, isCobble ? 7 : 6.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = innerCol;
-    ctx.lineWidth = 9;
-    if (connected) {
-      for (const n of neighbors) {
-        const nt = getTile(state, x + n.dx, y + n.dy);
-        if (nt && (getTileRoadTier(nt) > 0 || nt.buildingId !== null)) {
-          const nc = gridCenterToWorld(x + n.dx * 0.5, y + n.dy * 0.5);
-          ctx.beginPath();
-          ctx.moveTo(cx, cy);
-          ctx.lineTo(Math.round(nc.x), Math.round(nc.y));
-          ctx.stroke();
-        }
-      }
+    // 2. Main road bed (mortar for cobble, compacted dirt for earth)
+    ctx.strokeStyle = baseCol;
+    ctx.lineWidth = isCobble ? 15 : 13;
+    for (const arm of activeArms) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(arm.mx, arm.my);
+      ctx.stroke();
     }
+    ctx.fillStyle = baseCol;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, isCobble ? 11 : 10, isCobble ? 5.5 : 5, 0, 0, Math.PI * 2);
+    ctx.fill();
 
-    for (let i = 0; i < (isCobble ? 8 : 6); i++) {
-      const px = cx + Math.round((tileHash(x, y, i + 40) - 0.5) * 14);
-      const py = cy + Math.round((tileHash(x, y, i + 60) - 0.5) * 7);
-      ctx.fillStyle = i % 2 === 0 ? fleckLight : fleckDark;
-      ctx.fillRect(px, py, 2, 1);
+    // 3. Crown surface
+    ctx.strokeStyle = crownCol;
+    ctx.lineWidth = isCobble ? 11 : 8;
+    for (const arm of activeArms) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(arm.mx, arm.my);
+      ctx.stroke();
+    }
+    ctx.fillStyle = crownCol;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, isCobble ? 8 : 7, isCobble ? 4 : 3.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (isCobble) {
+      // 4a. Distinct chiseled flagstones with sunlit top-left bevels & dark mortar gaps
+      const stones: Array<[number, number, number, number]> = [
+        [-6, -3, 4, 2],
+        [0, -4, 4, 2],
+        [5, -2, 3, 2],
+        [-8, 0, 4, 2],
+        [-2, -1, 5, 2],
+        [4, 0, 4, 2],
+        [-5, 2, 4, 2],
+        [1, 2, 4, 2],
+      ];
+      const drawStone = (sx: number, sy: number, w: number, h: number) => {
+        ctx.fillStyle = '#3f4b5b';
+        ctx.fillRect(sx, sy, w, h + 1);
+        ctx.fillStyle = '#9aa8ba';
+        ctx.fillRect(sx, sy, w - 1, h);
+        ctx.fillStyle = '#dce4ee';
+        ctx.fillRect(sx, sy, Math.max(1, w - 2), 1);
+      };
+      for (const [ox, oy, w, h] of stones) {
+        drawStone(cx + ox, cy + oy, w, h);
+      }
+      for (const arm of activeArms) {
+        const hx = Math.round((cx + arm.mx) * 0.5);
+        const hy = Math.round((cy + arm.my) * 0.5);
+        drawStone(hx - 3, hy - 1, 4, 2);
+        drawStone(hx + 2, hy, 3, 2);
+      }
+    } else {
+      // 4b. Cartwheel tracks & packed pebbles on dirt road
+      ctx.strokeStyle = 'rgba(92, 66, 36, 0.55)';
+      ctx.lineWidth = 1.5;
+      for (const arm of activeArms) {
+        const ox = arm.dx !== 0 ? 0 : 2;
+        const oy = arm.dy !== 0 ? 0 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(cx - ox, cy - oy);
+        ctx.lineTo(arm.mx - ox, arm.my - oy);
+        ctx.moveTo(cx + ox, cy + oy);
+        ctx.lineTo(arm.mx + ox, arm.my + oy);
+        ctx.stroke();
+      }
+      for (let i = 0; i < 8; i++) {
+        const px = cx + Math.round((tileHash(x, y, i + 40) - 0.5) * 16);
+        const py = cy + Math.round((tileHash(x, y, i + 60) - 0.5) * 8);
+        ctx.fillStyle = i % 3 === 0 ? '#dfc59c' : i % 2 === 0 ? '#745633' : '#a88456';
+        ctx.fillRect(px, py, i % 3 === 0 ? 2 : 1, 1);
+      }
     }
 
     ctx.restore();

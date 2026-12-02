@@ -7,11 +7,17 @@ import { planRoadPath, findPathToAny } from '../src/world/Pathfinder';
 import { sortIsometricItems } from '../src/world/IsoSort';
 import { createInitialGameState } from '../src/simulation/GameState';
 import {
+  cancelBuildingUpgrade,
   canStoreResource,
   completeBuildingConstruction,
+  completeBuildingUpgrade,
   demolishAt,
   discardResource,
+  getAgeStageInfo,
   getBuildingMaxWorkers,
+  getManualRepairCost,
+  getUpgradeCost,
+  getUpgradeDurationSec,
   getWarehouseCapacity,
   igniteBuilding,
   isProtectedByFireTower,
@@ -56,17 +62,32 @@ describe('Pathfinder A* with road weights', () => {
 });
 
 describe('BuildingSystem placement & demolition', () => {
-  it('places a woodcutter, deducts resources, and refunds 50% on demolish', () => {
+  it('places a blueprint deducting gold only, refunds 100% on blueprint cancel, and refunds 50% after construction', () => {
     const bus = new EventBus();
     const state = makeTestState();
     const beforeGold = state.resources.gold;
     const beforeLog = state.resources.log;
 
+    // 1. Blueprint placement deducts gold upfront, keeps logs in warehouse until hauled
     const placed = placeBuilding(state, bus, 'woodcutter', 11, 14);
     assert.equal(placed, true);
     assert.equal(state.resources.gold, beforeGold - 10);
-    assert.equal(state.resources.log, beforeLog - 2);
+    assert.equal(state.resources.log, beforeLog);
 
+    // 2. Canceling unconstructed blueprint refunds 100% gold & any delivered materials
+    const b = state.buildings.find((x) => x.x === 11 && x.y === 14)!;
+    b.constructionDelivered = { log: 1 };
+    state.resources.log -= 1;
+    const canceled = demolishAt(state, bus, 11, 14, cancelTownieJob);
+    assert.equal(canceled, true);
+    assert.equal(state.resources.gold, beforeGold);
+    assert.equal(state.resources.log, beforeLog);
+
+    // 3. Constructing then demolishing refunds 50%
+    assert.equal(placeBuilding(state, bus, 'woodcutter', 11, 14), true);
+    const b2 = state.buildings.find((x) => x.x === 11 && x.y === 14)!;
+    completeBuildingConstruction(state, bus, b2);
+    state.resources.log -= 2; // simulate hauled material spent at site
     const demolished = demolishAt(state, bus, 11, 14, cancelTownieJob);
     assert.equal(demolished, true);
     assert.equal(state.resources.gold, beforeGold - 5);
@@ -304,12 +325,15 @@ describe('v1.4 & v1.7 Map Sizes, Difficulties & Terrain Presets', () => {
   });
 });
 
-describe('v1.5 Worker Pause & Building Upgrade', () => {
-  it('pauses production when targetWorkers is set to 0 and upgrades constructed buildings to Lv.2', () => {
+describe('v1.5 Worker Pause & v1.9 Timed Building Upgrade', () => {
+  it('pauses production when targetWorkers is set to 0 and upgrades constructed buildings after hauling & work', () => {
     const bus = new EventBus();
     const state = makeTestState();
-    state.resources.gold = 300;
+    state.resources.gold = 400;
     state.resources.plank = 50;
+    state.resources.stone = 30;
+    state.resources.log = 30;
+    state.resources.tools = 10;
 
     assert.equal(placeBuilding(state, bus, 'bakery', 11, 14), true);
     const bakery = state.buildings.find((b) => b.type === 'bakery')!;
@@ -324,8 +348,28 @@ describe('v1.5 Worker Pause & Building Upgrade', () => {
     assert.equal(bakery.assignedWorkerIds.length, 0);
     assert.ok(bakery.statusText.includes('停工'));
 
+    const goldBeforeUpgrade = state.resources.gold;
+    const upgCost = getUpgradeCost(bakery);
+    assert.ok(getUpgradeDurationSec(bakery) >= 8);
+
+    // Start upgrade -> test cancel refund first
     assert.equal(upgradeBuilding(state, bus, bakery.id), true);
+    assert.equal(bakery.isUpgrading, true);
+    assert.equal(bakery.level, 1);
+    assert.equal(state.resources.gold, goldBeforeUpgrade - (upgCost.gold ?? 0));
+    assert.equal(cancelBuildingUpgrade(state, bus, bakery.id, cancelTownieJob), true);
+    assert.equal(bakery.isUpgrading, false);
+    assert.equal(state.resources.gold, goldBeforeUpgrade);
+
+    // Restart upgrade & let townies deliver + complete upgrade
+    assert.equal(upgradeBuilding(state, bus, bakery.id), true);
+    for (let i = 0; i < 450; i++) {
+      tickEnvironmentRegrowth(state, 0.1);
+      tickTownies(state, bus, 0.1);
+      if (bakery.level === 2) break;
+    }
     assert.equal(bakery.level, 2);
+    assert.equal(bakery.isUpgrading, false);
     assert.equal(getBuildingMaxWorkers(bakery), 2);
   });
 });
@@ -392,20 +436,26 @@ describe('v1.6 & v1.7 Construction, Regrowth, Hunter->Smokehouse/Tannery->Cobble
     assert.ok(sawBoots, 'Tannery -> Cobbler chain should produce boots');
   });
 
-  it('enforces warehouse cap, supports resource discard, and keeps cured_meat unspoiled', () => {
+  it('enforces warehouse cap (320 + town_hall 140), supports resource discard, and keeps cured_meat unspoiled', () => {
     const bus = new EventBus();
     const state = makeTestState();
-    const cap = getWarehouseCapacity(state);
-    assert.equal(cap, 180);
+    assert.equal(getWarehouseCapacity(state), 320);
 
-    state.resources.log = 100;
-    state.resources.plank = 100;
-    assert.equal(canStoreResource(state, 'log'), false, 'Full warehouse blocks storage');
+    // Town Hall adds +140 storage capacity when constructed
+    state.resources.gold = 500;
+    assert.equal(placeBuilding(state, bus, 'town_hall', 11, 11), true);
+    const hall = state.buildings.find((b) => b.type === 'town_hall')!;
+    completeBuildingConstruction(state, bus, hall);
+    assert.equal(getWarehouseCapacity(state), 460);
+
+    state.resources.log = 260;
+    state.resources.plank = 210;
+    assert.equal(canStoreResource(state, 'log'), false, 'Full warehouse+hall blocks storage');
     assert.equal(canStoreResource(state, 'water'), true, 'Water is exempt from warehouse storage');
 
     const dropped = discardResource(state, bus, 'log', 50);
     assert.equal(dropped, 50);
-    assert.equal(state.resources.log, 50);
+    assert.equal(state.resources.log, 210);
 
     state.resources.bread = 32;
     state.resources.cured_meat = 32;
@@ -534,4 +584,103 @@ describe('v1.8.0 optimizations, seasons, fire watchtower & custom caps', () => {
     assert.equal(state.dailyNetDelta.plank, 5);
   });
 });
+
+describe('v1.9.0 blueprints, staggered rest, building aging & repair_workshop', () => {
+  it('allows placing blueprint without planks upfront, stalls construction until materials arrive, then completes', () => {
+    const bus = new EventBus();
+    const state = makeTestState();
+    state.resources.gold = 100;
+    state.resources.log = 20;
+    state.resources.plank = 0; // Insufficient planks initially!
+    state.resources.stone = 20;
+
+    // Can place bakery blueprint (needs plank:4) with gold only
+    assert.equal(placeBuilding(state, bus, 'bakery', 11, 14), true);
+    const bakery = state.buildings.find((b) => b.type === 'bakery')!;
+    assert.equal(bakery.isConstructed, false);
+
+    // Simulate ticks without planks: builders cannot finish it yet
+    for (let i = 0; i < 80; i++) {
+      tickTownies(state, bus, 0.1);
+    }
+    assert.equal(bakery.isConstructed, false, 'Should remain waiting for missing planks');
+    assert.match(bakery.statusText, /待運建材/);
+
+    // Supply planks in warehouse -> haulers bring them -> workers build to completion
+    state.resources.plank = 12;
+    for (let i = 0; i < 250; i++) {
+      tickTownies(state, bus, 0.1);
+      if (bakery.isConstructed) break;
+    }
+    assert.equal(bakery.isConstructed, true, 'Bakery should complete once materials are delivered');
+  });
+
+  it('drains energy and triggers staggered home rest (WALK_TO_REST / RESTING) that restores energy', () => {
+    const bus = new EventBus();
+    const state = makeTestState();
+    // Staggered initial energy across starter townies
+    const energies = new Set(state.townies.map((t) => Math.round(t.energy)));
+    assert.ok(energies.size >= 3, 'Townies should start with staggered energy levels');
+
+    const tired = state.townies[0];
+    tired.energy = 10;
+    tired.job = null;
+    let sawResting = false;
+    for (let i = 0; i < 220; i++) {
+      tickTownies(state, bus, 0.1);
+      if (tired.state === 'WALK_TO_REST' || tired.state === 'RESTING') {
+        sawResting = true;
+      }
+      if (sawResting && tired.energy >= 95 && tired.state === 'IDLE') break;
+    }
+    assert.equal(sawResting, true, 'Low-energy townie should walk home and rest');
+    assert.ok(tired.energy >= 90, 'Resting should restore townie energy');
+  });
+
+  it('ages buildings, reduces happiness/tax & increases fire multiplier, and supports repair_workshop & manual repair', () => {
+    const bus = new EventBus();
+    const state = makeTestState();
+    state.resources.gold = 300;
+    state.resources.log = 40;
+    state.resources.plank = 40;
+    state.resources.stone = 40;
+    state.resources.tools = 10;
+    state.resources.bread = 50;
+
+    // Fresh house baseline vs weathered/dilapidated house
+    const freshAge = getAgeStageInfo(90);
+    const oldAge = getAgeStageInfo(15);
+    assert.equal(freshAge.taxMult, 1.0);
+    assert.equal(oldAge.taxMult, 0.5);
+    assert.equal(oldAge.fireMult, 3.0);
+    assert.ok(oldAge.moodPenalty >= 4);
+
+    // Build townhouse and wear it down
+    assert.equal(placeBuilding(state, bus, 'townhouse', 17, 11), true);
+    const house = state.buildings.find((b) => b.x === 17 && b.y === 11)!;
+    completeBuildingConstruction(state, bus, house);
+    house.condition = 15;
+    tickFires(state, bus, 1.0);
+    assert.ok((house.condition ?? 100) < 15, 'tickFires should progressively age buildings');
+
+    // Manual repair restores to 100%
+    const cost = getManualRepairCost(house);
+    assert.ok((cost.plank ?? 0) >= 1 && (cost.gold ?? 0) >= 4);
+    assert.equal(repairDamagedBuilding(state, bus, house.id), true);
+    assert.equal(house.condition, 100);
+
+    // Build repair_workshop -> dispatches artisan to maintain worn building automatically
+    house.condition = 40;
+    assert.equal(placeBuilding(state, bus, 'repair_workshop', 11, 14), true);
+    const workshop = state.buildings.find((b) => b.type === 'repair_workshop')!;
+    completeBuildingConstruction(state, bus, workshop);
+    for (let i = 0; i < 350; i++) {
+      tickTownies(state, bus, 0.1);
+      if ((house.condition ?? 0) >= 100) break;
+    }
+    assert.ok(workshop.assignedWorkerIds.length > 0, 'Repair workshop should staff artisan');
+    assert.ok((house.condition ?? 0) >= 99.5, 'Repair workshop artisan should restore aged building');
+  });
+});
+
 
