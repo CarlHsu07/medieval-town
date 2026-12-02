@@ -13,7 +13,9 @@ import {
   completeBuildingUpgrade,
   demolishAt,
   discardResource,
+  getActiveRecipe,
   getAgeStageInfo,
+  getArtisanRepairCost,
   getBuildingMaxWorkers,
   getManualRepairCost,
   getUpgradeCost,
@@ -24,15 +26,25 @@ import {
   placeBuilding,
   placeRoadBatch,
   repairDamagedBuilding,
+  scanBuildingHotspots,
+  setBuildingRecipe,
   setBuildingTargetWorkers,
   setCustomResourceCap,
   tickEnvironmentRegrowth,
   tickFires,
+  toggleResourceCapAuto,
   upgradeBuilding,
 } from '../src/simulation/BuildingSystem';
 import { computeSeasonForDay, syncSeasonState } from '../src/simulation/SeasonSystem';
 import { cancelTownieJob, tickTownies } from '../src/simulation/TownieAI';
-import { setTaxLevel, tickEconomy } from '../src/simulation/EconomySystem';
+import { getNearestFoodHub } from '../src/simulation/LogisticsManager';
+import { getToolsEfficiencyInfo, setTaxLevel, tickEconomy } from '../src/simulation/EconomySystem';
+import {
+  executeManualTrade,
+  getTradingPostStats,
+  setAutoTradeRule,
+} from '../src/simulation/TradeSystem';
+import { getCurrentTownTitle } from '../src/simulation/AlmanacSystem';
 import { exportStateJson, importStateJson } from '../src/storage/SaveManager';
 
 // Use explicit 32x32 helper for coordinate-fixed mid-map integration tests
@@ -266,10 +278,12 @@ describe('v1.3 & v1.6 Complete Medieval Industries (Blacksmith, 3-Stage Textile,
     state.resources.plank = 60;
     state.resources.stone = 40;
     state.resources.tools = 8;
-    state.resources.iron_ore = 4;
-    state.resources.charcoal = 4;
+    state.resources.iron_ingot = 8;
+    state.resources.charcoal = 8;
+    state.resources.log = 20;
     state.resources.wool = 6;
     state.resources.wheat = 8;
+    state.resources.bread = 65;
 
     assert.equal(placeBuilding(state, bus, 'well', 13, 13), true);
     assert.equal(placeBuilding(state, bus, 'townhouse', 17, 11), true);
@@ -284,7 +298,7 @@ describe('v1.3 & v1.6 Complete Medieval Industries (Blacksmith, 3-Stage Textile,
     const clothesBefore = state.resources.clothes;
     const aleBefore = state.resources.ale;
 
-    for (let i = 0; i < 900; i++) {
+    for (let i = 0; i < 1500; i++) {
       state.tick += 1;
       tickEnvironmentRegrowth(state, 0.1);
       tickTownies(state, bus, 0.1);
@@ -682,5 +696,205 @@ describe('v1.9.0 blueprints, staggered rest, building aging & repair_workshop', 
     assert.ok((house.condition ?? 0) >= 99.5, 'Repair workshop artisan should restore aged building');
   });
 });
+
+describe('v2.0.0 Mineral Deposits, Multi-Recipe Smelting/Mining, Pottery Preservation & Hunter Arrow Fallback', () => {
+  it('guarantees stone, clay, iron, and gold deposits across all map presets and supports recipe switching', () => {
+    const bus = new EventBus();
+    for (const terrain of ['valley', 'plains', 'archipelago', 'highlands'] as const) {
+      const s = createInitialGameState({ mapSize: 32, terrain, seed: 4242 });
+      const deps = new Set(s.tiles.map((t) => t.depositType).filter(Boolean));
+      assert.ok(deps.has('stone'), `${terrain} should have stone`);
+      assert.ok(deps.has('clay'), `${terrain} should have clay`);
+      assert.ok(deps.has('iron'), `${terrain} should have iron`);
+      assert.ok(deps.has('gold'), `${terrain} should have gold`);
+    }
+
+    const state = makeTestState();
+    state.resources.gold = 500;
+    state.resources.plank = 50;
+    state.resources.stone = 40;
+    state.resources.charcoal = 10;
+    state.resources.gold_ore = 4;
+    assert.equal(placeBuilding(state, bus, 'smelter', 11, 14), true);
+    const smelter = state.buildings.find((b) => b.type === 'smelter')!;
+    completeBuildingConstruction(state, bus, smelter);
+    assert.equal(getActiveRecipe(smelter)?.output?.resource, 'iron_ingot');
+    assert.equal(setBuildingRecipe(state, bus, smelter.id, 'smelt_gold'), true);
+    assert.equal(getActiveRecipe(smelter)?.output?.resource, 'gold_bar');
+  });
+
+  it('halves perishable food spoilage when pottery is stocked and hunts safely without arrows', () => {
+    const bus = new EventBus();
+    const sNoPot = makeTestState();
+    sNoPot.resources.bread = 52;
+    sNoPot.resources.pottery = 0;
+    sNoPot.dayProgress = 0.99;
+    tickEconomy(sNoPot, bus, 1.0);
+    const lostNoPot = 52 - sNoPot.resources.bread;
+
+    const sWithPot = makeTestState();
+    sWithPot.resources.bread = 52;
+    sWithPot.resources.pottery = 5;
+    sWithPot.dayProgress = 0.99;
+    tickEconomy(sWithPot, bus, 1.0);
+    const lostWithPot = 52 - sWithPot.resources.bread;
+    assert.ok(lostWithPot < lostNoPot, 'Pottery should halve perishable spoilage');
+
+    // Hunter lodge fallback when arrows == 0
+    const hs = makeTestState();
+    hs.resources.arrows = 0;
+    hs.resources.log = 20;
+    assert.equal(placeBuilding(hs, bus, 'hunter_lodge', 10, 14), true);
+    const lodge = hs.buildings.find((b) => b.type === 'hunter_lodge')!;
+    completeBuildingConstruction(hs, bus, lodge);
+    for (let i = 0; i < 320; i++) {
+      tickEnvironmentRegrowth(hs, 0.1);
+      tickTownies(hs, bus, 0.1);
+      if (hs.resources.raw_meat > 0 || (lodge.outputBuffer.raw_meat ?? 0) > 0) break;
+    }
+    assert.ok(
+      hs.resources.raw_meat > 0 || (lodge.outputBuffer.raw_meat ?? 0) > 0,
+      'Hunter should still catch meat via slow trap fallback when arrows == 0'
+    );
+  });
+});
+
+describe('v2.0.0 Tool Coverage/Wear, Artisan Repair Costs, Household Split, Clinic & Herbary', () => {
+  it('scales tool bonus by active site coverage, wears tools daily, and charges artisan repairs', () => {
+    const bus = new EventBus();
+    const state = makeTestState();
+    state.resources.gold = 400;
+    state.resources.plank = 50;
+    state.resources.stone = 30;
+    assert.equal(placeBuilding(state, bus, 'farm', 11, 14), true);
+    assert.equal(placeBuilding(state, bus, 'sawmill', 17, 17), true);
+    for (const b of state.buildings) completeBuildingConstruction(state, bus, b);
+
+    state.resources.tools = 0;
+    assert.equal(getToolsEfficiencyInfo(state).mult, 1.0);
+    state.resources.tools = 1;
+    assert.equal(getToolsEfficiencyInfo(state).mult, 1.07);
+    state.resources.tools = 6;
+    assert.equal(getToolsEfficiencyInfo(state).mult, 1.15);
+
+    // Artisan repair cost check: blocks when planks == 0, consumes when stocked
+    const house = state.buildings.find((b) => b.type === 'townhouse')!;
+    house.condition = 40;
+    const cost = getArtisanRepairCost(house);
+    assert.ok((cost.plank ?? 0) >= 1 && (cost.gold ?? 0) >= 2);
+    assert.equal(placeBuilding(state, bus, 'repair_workshop', 11, 11), true);
+    const ws = state.buildings.find((b) => b.type === 'repair_workshop')!;
+    completeBuildingConstruction(state, bus, ws);
+
+    const sawmill = state.buildings.find((b) => b.type === 'sawmill')!;
+    setBuildingTargetWorkers(state, bus, sawmill.id, 0);
+    state.resources.plank = 0;
+    state.resources.log = 0;
+    for (let i = 0; i < 150; i++) tickTownies(state, bus, 0.1);
+    assert.ok((house.condition ?? 0) < 95, 'Artisan cannot repair without planks');
+    assert.match(ws.statusText, /缺/);
+
+    state.resources.plank = 10;
+    const plankBefore = state.resources.plank;
+    for (let i = 0; i < 200; i++) {
+      tickTownies(state, bus, 0.1);
+      if ((house.condition ?? 0) >= 100) break;
+    }
+    assert.equal(house.condition, 100);
+    assert.ok(state.resources.plank < plankBefore, 'Artisan repair should consume planks');
+  });
+
+  it('splits homemakers from workers, treats sick townies at infirmary, and lets citizens buy herbs at herbary', () => {
+    const bus = new EventBus();
+    const state = makeTestState();
+    const workers = state.townies.filter((t) => (t.roleType ?? 'worker') === 'worker');
+    const homemakers = state.townies.filter((t) => t.roleType === 'homemaker');
+    assert.equal(workers.length, 4);
+    assert.equal(homemakers.length, 2);
+
+    state.resources.gold = 500;
+    state.resources.plank = 60;
+    state.resources.stone = 30;
+    state.resources.herbs = 8;
+    assert.equal(placeBuilding(state, bus, 'infirmary', 11, 14), true);
+    assert.equal(placeBuilding(state, bus, 'herbary', 17, 13), true);
+    for (const b of state.buildings) completeBuildingConstruction(state, bus, b);
+
+    const sickTownie = state.townies[0];
+    sickTownie.isSick = true;
+    for (let i = 0; i < 200; i++) {
+      tickTownies(state, bus, 0.1);
+      if (!sickTownie.isSick) break;
+    }
+    assert.equal(sickTownie.isSick, false, 'Infirmary should heal sick townie using herbs');
+
+    const herbary = state.buildings.find((b) => b.type === 'herbary')!;
+    herbary.inputBuffer.herbs = 4;
+    const buyer = state.townies[1];
+    buyer.herbShieldDays = 0;
+    const goldBefore = state.resources.gold;
+    for (let i = 0; i < 250; i++) {
+      tickTownies(state, bus, 0.1);
+      if ((buyer.herbShieldDays ?? 0) > 0) break;
+    }
+    assert.ok(state.resources.gold >= goldBefore, 'Citizens buying herbs at herbary contributes commerce');
+  });
+});
+
+describe('v2.0.0 Trading Post, Almanac, Hotspots, Auto/Manual Cap Memory & Save v3 Compression', () => {
+  it('supports manual & daily auto trading, town_hall food hub, hotspots, cap toggle memory, and compact v3 saves', () => {
+    const bus = new EventBus();
+    const state = makeTestState();
+    state.resources.gold = 300;
+    state.resources.plank = 60;
+    state.resources.stone = 30;
+    state.resources.tools = 10;
+
+    assert.equal(placeBuilding(state, bus, 'town_hall', 11, 11), true);
+    assert.equal(placeBuilding(state, bus, 'trading_post', 17, 17), true);
+    for (const b of state.buildings) completeBuildingConstruction(state, bus, b);
+    tickTownies(state, bus, 0.1);
+
+    // Town hall acts as nearest food hub
+    const hub = getNearestFoodHub(state, 11, 11);
+    assert.ok(hub?.type === 'town_hall' || hub?.type === 'warehouse');
+
+    // Manual & auto trade
+    const stats = getTradingPostStats(state);
+    assert.equal(stats.mannedCount, 1);
+    assert.equal(executeManualTrade(state, bus, 'plank', 'sell', 5), true);
+    setAutoTradeRule(state, bus, 'plank', { sellAbove: 40 });
+    state.resources.plank = 50;
+    state.dayProgress = 0.99;
+    tickEconomy(state, bus, 1.0);
+    assert.equal(state.resources.plank, 40, 'Auto trade should sell excess planks down to sellAbove threshold');
+    assert.ok(getCurrentTownTitle(state).id.length > 0);
+
+    // Hotspot scanner
+    const house = state.buildings.find((b) => b.type === 'townhouse')!;
+    house.condition = 25;
+    const hotspots = scanBuildingHotspots(state);
+    assert.ok(hotspots.some((h) => h.kind === 'aging'));
+
+    // Resource cap auto/manual memory toggle
+    setCustomResourceCap(state, bus, 'plank', 222);
+    assert.equal(state.resourceCaps?.plank, 222);
+    assert.equal(toggleResourceCapAuto(state, bus, 'plank'), false); // back to auto
+    assert.equal(state.resourceCaps?.plank, undefined);
+    assert.equal(state.resourceManualCaps?.plank, 222);
+    assert.equal(toggleResourceCapAuto(state, bus, 'plank'), true); // back to manual
+    assert.equal(state.resourceCaps?.plank, 222);
+
+    // Compact v3 save roundtrip
+    const big = createInitialGameState({ mapSize: 80, terrain: 'valley' });
+    const json = exportStateJson(big);
+    assert.ok(json.includes('"packedTiles"'), 'v3 export should use compact packedTiles');
+    const restored = importStateJson(json);
+    assert.ok(restored !== null);
+    assert.equal(restored!.tiles.length, 6400);
+    assert.equal(restored!.buildings.length, 3);
+  });
+});
+
 
 

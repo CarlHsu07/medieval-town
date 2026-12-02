@@ -10,7 +10,7 @@ import {
   TownieInstance,
 } from '../core/types';
 import { getFootprintDiamond, gridCenterToWorld, gridToWorld } from '../world/IsoMath';
-import { getTile, getTileRoadTier, isInBounds } from '../world/WorldMap';
+import { getTile, getTileDepositType, getTileRoadTier, isInBounds } from '../world/WorldMap';
 import { RoadPlanResult } from '../world/Pathfinder';
 import { IsoSortable, sortIsometricItems } from '../world/IsoSort';
 import { BUILDINGS } from '../simulation/ResourceDef';
@@ -166,12 +166,12 @@ export class IsoRenderer {
             ctx2.drawImage(sprite.canvas, dx, dy);
           },
         });
-      } else if (tile.terrain === 'stone') {
+      } else if (tile.terrain === 'stone' || tile.terrain === 'clay') {
         const tx = tile.x;
         const ty = tile.y;
         const c = gridCenterToWorld(tx, ty);
         if (!inView(c.x, c.y)) continue;
-        const sprite = this.sprites.getStoneVein(tile.variant);
+        const sprite = this.sprites.getDepositVein(tile.variant, getTileDepositType(tile) ?? 'stone');
         const dx = Math.round(c.x - sprite.anchorX);
         const dy = Math.round(c.y - sprite.anchorY);
         items.push({
@@ -333,12 +333,22 @@ export class IsoRenderer {
           }
 
           if ((b.level ?? 1) > 1) {
-            ctx2.fillStyle = 'rgba(36, 22, 10, 0.85)';
-            ctx2.fillRect(Math.round(anchor.x + 12), Math.round(anchor.y - 34), 22, 11);
+            const lvl = b.level ?? 2;
+            const stars = lvl >= 3 ? '★★' : '★';
+            const badgeW = lvl >= 3 ? 34 : 28;
+            ctx2.fillStyle = lvl >= 3 ? 'rgba(92, 45, 12, 0.92)' : 'rgba(36, 22, 10, 0.88)';
+            ctx2.fillRect(Math.round(anchor.x + 10), Math.round(anchor.y - 35), badgeW, 12);
+            ctx2.strokeStyle = lvl >= 3 ? '#facc15' : '#ca8a04';
+            ctx2.lineWidth = 1;
+            ctx2.strokeRect(Math.round(anchor.x + 10.5), Math.round(anchor.y - 34.5), badgeW - 1, 11);
             ctx2.fillStyle = '#fde047';
-            ctx2.font = 'bold 9px system-ui, sans-serif';
+            ctx2.font = 'bold 8px system-ui, sans-serif';
             ctx2.textAlign = 'center';
-            ctx2.fillText(`Lv${b.level}`, Math.round(anchor.x + 23), Math.round(anchor.y - 25.5));
+            ctx2.fillText(
+              `${stars}Lv${lvl}`,
+              Math.round(anchor.x + 10 + badgeW * 0.5),
+              Math.round(anchor.y - 26)
+            );
           }
           if (cond < 45) {
             ctx2.fillStyle = cond < 20 ? 'rgba(153, 27, 27, 0.9)' : 'rgba(146, 64, 14, 0.9)';
@@ -386,7 +396,10 @@ export class IsoRenderer {
         t.state === 'WALK_TO_BUILD' ||
         t.state === 'WALK_TO_EXTINGUISH' ||
         t.state === 'WALK_TO_REPAIR' ||
-        t.state === 'WALK_TO_REST';
+        t.state === 'WALK_TO_REST' ||
+        t.state === 'WALK_TO_LEISURE' ||
+        t.state === 'WALK_TO_HEAL' ||
+        t.state === 'WALK_TO_HERBARY';
       const stepFrame = isWalking ? Math.floor(t.walkPhase * 0.65) % 2 : 0;
       const sprite = this.sprites.getTownie(t.tunicColor, stepFrame);
       const px = Math.round(pos.x);
@@ -414,6 +427,14 @@ export class IsoRenderer {
               px - bundle.anchorX,
               py - 18 - (stepFrame === 1 ? 1 : 0) - bundle.anchorY
             );
+          } else if (t.isSick) {
+            ctx2.font = '9px system-ui, sans-serif';
+            ctx2.textAlign = 'center';
+            ctx2.fillText('🤒', px, py - 21);
+          } else if (t.state === 'LEISURING') {
+            ctx2.font = '9px system-ui, sans-serif';
+            ctx2.textAlign = 'center';
+            ctx2.fillText('🍻', px, py - 21);
           }
         },
       });

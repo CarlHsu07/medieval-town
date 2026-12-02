@@ -1,0 +1,136 @@
+import { GameState } from '../../core/types';
+import { BUILDINGS } from '../../simulation/ResourceDef';
+import { getBuildingMaxWorkers } from '../../simulation/BuildingSystem';
+import { getTownieStateLabel } from '../../simulation/TownieAI';
+
+export interface WorkforceModalDeps {
+  getState: () => GameState;
+  onClose: () => void;
+  onPlayClick: () => void;
+  onSetTargetWorkers: (buildingId: string, target: number) => void;
+}
+
+export function renderWorkforceModal(
+  content: HTMLElement,
+  deps: WorkforceModalDeps
+): void {
+  const state = deps.getState();
+  const totalPop = state.townies.length;
+  const workers = state.townies.filter((t) => (t.roleType ?? 'worker') === 'worker');
+  const homemakers = totalPop - workers.length;
+  const assignedCount = workers.filter((t) => t.workBuildingId !== null).length;
+  const carrierCount = workers.length - assignedCount;
+  const restingCount = state.townies.filter(
+    (t) => t.state === 'RESTING' || t.state === 'WALK_TO_REST'
+  ).length;
+  const sickCount = state.townies.filter((t) => t.isSick).length;
+
+  const workplaces = state.buildings.filter(
+    (b) => b.isConstructed && BUILDINGS[b.type].workersNeeded > 0
+  );
+
+  const wpHtml =
+    workplaces.length > 0
+      ? workplaces
+          .map((b) => {
+            const def = BUILDINGS[b.type];
+            const maxW = getBuildingMaxWorkers(b);
+            const targetW = b.targetWorkers ?? def.workersNeeded;
+            return `
+              <div class="wf-row">
+                <div>
+                  <strong>${def.icon} ${def.name} <small style="color:var(--parchment-dim)">Lv.${b.level ?? 1}</small></strong>
+                  <div style="font-size:10px;color:var(--parchment-dim)">${b.statusText}</div>
+                </div>
+                <span class="worker-ctrl">
+                  <button class="worker-btn" data-wf-minus="${b.id}">−</button>
+                  <strong>${b.assignedWorkerIds.length}/${targetW}<small style="opacity:0.65">(上限${maxW})</small></strong>
+                  <button class="worker-btn" data-wf-plus="${b.id}">＋</button>
+                </span>
+              </div>
+            `;
+          })
+          .join('')
+      : '<div style="font-size:11px;color:var(--parchment-dim);padding:6px">尚未興建需指派人力的工坊。</div>';
+
+  const towniesHtml = state.townies
+    .map((t) => {
+      const isHome = (t.roleType ?? 'worker') === 'homemaker';
+      const wb = t.workBuildingId
+        ? state.buildings.find((b) => b.id === t.workBuildingId)
+        : undefined;
+      const roleLabel = isHome
+        ? '🏡 居家家眷'
+        : wb
+          ? `${BUILDINGS[wb.type].icon} ${BUILDINGS[wb.type].name}`
+          : '📦 自由搬運工';
+      const energyPct = Math.round(t.energy ?? 100);
+      const hungerPct = Math.round(t.hunger);
+      const leisurePct = Math.round(t.leisureNeed ?? 0);
+      return `
+        <div class="wf-row">
+          <div>
+            <strong>${t.name}</strong> <span style="font-size:10px;color:${isHome ? '#86efac' : 'var(--gold)'}">${roleLabel}</span>
+            ${t.isSick ? '<span class="perish-badge" style="background:rgba(185,28,28,0.45);border-color:#f87171;color:#fecaca">🤒生病</span>' : ''}
+            <div style="font-size:10px;color:var(--parchment-dim)">${getTownieStateLabel(t)}</div>
+          </div>
+          <div class="wf-bars">
+            <span title="體力" style="color:${energyPct <= 25 ? '#fbbf24' : '#86efac'}">⚡${energyPct}%</span>
+            <span title="飢餓度" style="color:${hungerPct >= 75 ? '#fca5a5' : '#cbd5e1'}">🍞${hungerPct}%</span>
+            ${!isHome ? `<span title="休假需求" style="color:${leisurePct >= 80 ? '#93c5fd' : '#94a3b8'}">🍻${leisurePct}%</span>` : ''}
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  content.innerHTML = `
+    <div class="modal-header">
+      <h3>🧑 居民與人力配置總覽</h3>
+      <button class="insp-close" id="modal-close-btn">✕</button>
+    </div>
+    <div class="modal-sticky-top">
+      <div class="wf-summary">
+        <div class="wf-stat-card"><strong>${totalPop}</strong><span>總人口</span></div>
+        <div class="wf-stat-card"><strong>${assignedCount}</strong><span>在職勞工</span></div>
+        <div class="wf-stat-card"><strong style="${carrierCount === 0 ? 'color:#fca5a5' : ''}">${carrierCount}</strong><span>自由搬運工</span></div>
+        <div class="wf-stat-card"><strong>${homemakers}</strong><span>在家人口 🏡</span></div>
+        <div class="wf-stat-card"><strong>${restingCount}</strong><span>休息中 💤</span></div>
+        <div class="wf-stat-card"><strong style="${sickCount > 0 ? 'color:#fca5a5' : ''}">${sickCount}</strong><span>生病中 🤒</span></div>
+      </div>
+      <div style="font-size:11px;color:var(--parchment-dim);margin-bottom:6px">
+        每戶約 1/3 為居家家眷（照料家務加速休息）；未指派工坊之勞工即為「自由搬運工」。
+      </div>
+    </div>
+    <div class="modal-scroll-body">
+      <div style="font-size:12px;font-weight:700;color:var(--gold);margin:4px 0">🏭 工坊人力分配</div>
+      <div class="wf-list">${wpHtml}</div>
+      <div style="font-size:12px;font-weight:700;color:var(--gold);margin:6px 0 4px">👥 居民名冊 (${totalPop})</div>
+      <div class="wf-list">${towniesHtml}</div>
+    </div>
+  `;
+
+  content.querySelector('#modal-close-btn')?.addEventListener('click', deps.onClose);
+
+  content.querySelectorAll<HTMLButtonElement>('[data-wf-minus]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.wfMinus!;
+      const b = deps.getState().buildings.find((x) => x.id === id);
+      if (!b) return;
+      deps.onPlayClick();
+      deps.onSetTargetWorkers(id, (b.targetWorkers ?? BUILDINGS[b.type].workersNeeded) - 1);
+      renderWorkforceModal(content, deps);
+    });
+  });
+
+  content.querySelectorAll<HTMLButtonElement>('[data-wf-plus]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.wfPlus!;
+      const b = deps.getState().buildings.find((x) => x.id === id);
+      if (!b) return;
+      deps.onPlayClick();
+      deps.onSetTargetWorkers(id, (b.targetWorkers ?? BUILDINGS[b.type].workersNeeded) + 1);
+      renderWorkforceModal(content, deps);
+    });
+  });
+}

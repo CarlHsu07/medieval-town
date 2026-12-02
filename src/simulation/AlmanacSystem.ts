@@ -1,0 +1,241 @@
+import { GameState, SeasonType } from '../core/types';
+import { EventBus } from '../core/EventBus';
+import { RESOURCE_LIST } from './ResourceDef';
+import { createDefaultAlmanacState, spawnTownie } from './GameState';
+
+export interface MilestoneDef {
+  id: string;
+  title: string;
+  desc: string;
+  rewardGold: number;
+  rewardTools?: number;
+  check: (state: GameState) => boolean;
+}
+
+export interface AchievementDef {
+  id: string;
+  icon: string;
+  title: string;
+  desc: string;
+  check: (state: GameState) => boolean;
+}
+
+export const TOWN_MILESTONES: MilestoneDef[] = [
+  {
+    id: 'hamlet',
+    title: '🏕️ 拓荒聚落',
+    desc: '奠定小鎮最初的家園',
+    rewardGold: 0,
+    check: () => true,
+  },
+  {
+    id: 'village',
+    title: '🏡 邊境村莊',
+    desc: '人口達 12 人且已竣工建築達 8 棟',
+    rewardGold: 60,
+    check: (s) =>
+      s.townies.length >= 12 &&
+      s.buildings.filter((b) => b.isConstructed).length >= 8,
+  },
+  {
+    id: 'market_town',
+    title: '⚒️ 工藝集鎮',
+    desc: '人口達 24 人、Lv.2 以上建築 3 棟、累計稅收/貿易達 400 金',
+    rewardGold: 150,
+    rewardTools: 4,
+    check: (s) =>
+      s.townies.length >= 24 &&
+      s.buildings.filter((b) => b.isConstructed && (b.level ?? 1) >= 2).length >= 3 &&
+      (s.economy.totalTaxCollected ?? 0) + (s.economy.totalTradeGold ?? 0) >= 400,
+  },
+  {
+    id: 'prosperous_burgh',
+    title: '🐎 繁榮商鎮',
+    desc: '人口達 40 人、建成馬車驛站與教堂且民心 ≥ 75%',
+    rewardGold: 300,
+    check: (s) =>
+      s.townies.length >= 40 &&
+      s.economy.happiness >= 75 &&
+      s.buildings.some((b) => b.type === 'trading_post' && b.isConstructed) &&
+      s.buildings.some((b) => b.type === 'church' && b.isConstructed),
+  },
+  {
+    id: 'royal_free_city',
+    title: '👑 皇家自由城',
+    desc: '人口達 60 人、Lv.3 建築達 3 棟且民心 ≥ 80%',
+    rewardGold: 600,
+    check: (s) =>
+      s.townies.length >= 60 &&
+      s.economy.happiness >= 80 &&
+      s.buildings.filter((b) => b.isConstructed && (b.level ?? 1) >= 3).length >= 3,
+  },
+];
+
+export const TOWN_ACHIEVEMENTS: AchievementDef[] = [
+  {
+    id: 'fire_hero',
+    icon: '🚒',
+    title: '烈火先鋒',
+    desc: '成功撲滅 3 次城鎮火災',
+    check: (s) => (s.almanac?.firesExtinguished ?? 0) >= 3,
+  },
+  {
+    id: 'winter_survivor',
+    icon: '❄️',
+    title: '寒冬守護者',
+    desc: '安全度過第 1 個完整冬季（進入第 2 年）',
+    check: (s) => (s.year ?? 1) >= 2,
+  },
+  {
+    id: 'trade_baron',
+    icon: '🐎',
+    title: '行商巨賈',
+    desc: '累計馬車驛站貿易額達 500 金幣',
+    check: (s) => (s.economy.totalTradeGold ?? 0) >= 500,
+  },
+  {
+    id: 'diverse_stock',
+    icon: '📦',
+    title: '百業興旺',
+    desc: '倉庫同時持有至少 16 種不同物資',
+    check: (s) =>
+      RESOURCE_LIST.filter((r) => r !== 'water' && (s.resources[r] ?? 0) > 0).length >= 16,
+  },
+  {
+    id: 'master_healer',
+    icon: '🩺',
+    title: '杏林春暖',
+    desc: '藥劑醫館累計治癒 5 位生病居民',
+    check: (s) => (s.almanac?.healingsCompleted ?? 0) >= 5,
+  },
+  {
+    id: 'grand_arsenal',
+    icon: '⚔️',
+    title: '軍備初成',
+    desc: '同時儲備刀劍、防禦用具與箭矢（各 ≥ 3）',
+    check: (s) =>
+      (s.resources.sword ?? 0) >= 3 &&
+      (s.resources.armor ?? 0) >= 3 &&
+      (s.resources.arrows ?? 0) >= 3,
+  },
+];
+
+export function getCurrentTownTitle(state: GameState): MilestoneDef {
+  const unlocked = state.almanac?.unlockedMilestones ?? ['hamlet'];
+  for (let i = TOWN_MILESTONES.length - 1; i >= 0; i--) {
+    if (unlocked.includes(TOWN_MILESTONES[i].id)) return TOWN_MILESTONES[i];
+  }
+  return TOWN_MILESTONES[0];
+}
+
+export function appendChronicle(state: GameState, text: string): void {
+  state.almanac ??= createDefaultAlmanacState(state.townies.length);
+  state.almanac.eventsLog.unshift({
+    day: state.day,
+    year: state.year ?? 1,
+    season: state.season ?? 'spring',
+    text,
+  });
+  if (state.almanac.eventsLog.length > 45) {
+    state.almanac.eventsLog.length = 45;
+  }
+}
+
+export function triggerSeasonalEvent(
+  state: GameState,
+  bus: EventBus,
+  season: SeasonType
+): void {
+  state.almanac ??= createDefaultAlmanacState(state.townies.length);
+  if (season === 'spring') {
+    // If there is spare housing capacity & good happiness, a settler arrives
+    const totalCap = state.buildings
+      .filter((b) => b.type === 'townhouse' && b.isConstructed)
+      .reduce((acc, b) => acc + 3 + Math.max(0, (b.level ?? 1) - 1) * 2, 0);
+    const spareHouse = state.buildings.find((b) => {
+      if (b.type !== 'townhouse' || !b.isConstructed) return false;
+      const cap = 3 + Math.max(0, (b.level ?? 1) - 1) * 2;
+      const cur = state.townies.filter((t) => t.homeBuildingId === b.id).length;
+      return cur < cap;
+    });
+    if (spareHouse && totalCap > state.townies.length && state.economy.happiness >= 65) {
+      state.townies.push(spawnTownie(state, spareHouse, 'worker'));
+      appendChronicle(state, '🌸 春日募工：一位慕名而來的工匠定居小鎮！');
+      bus.emit('log:message', {
+        message: '🌸 春日奇遇：一位外來工匠慕名定居，小鎮人口 +1！',
+        category: 'info',
+      });
+    }
+    state.almanac.activeEvent = {
+      id: 'spring_bloom',
+      title: '🌸 春耕豐饒',
+      desc: '農田與藥草園受春雨滋潤，本季前半產速額外提升',
+      daysLeft: 3,
+    };
+  } else if (season === 'summer') {
+    state.almanac.activeEvent = {
+      id: 'summer_fair',
+      title: '☀️ 夏日市集節',
+      desc: '未來 3 天市集與酒館商業收益提升 +35%',
+      daysLeft: 3,
+    };
+    appendChronicle(state, '☀️ 夏日市集節開幕，市集與酒館客潮絡繹不絕！');
+  } else if (season === 'autumn') {
+    state.almanac.activeEvent = {
+      id: 'harvest_caravan',
+      title: '🍂 豐收大商隊',
+      desc: '未來 3 天馬車驛站所有物資收購價額外 +20%',
+      daysLeft: 3,
+    };
+    appendChronicle(state, '🍂 豐收商隊抵達邊境，收購價額外提高 20%！');
+  } else {
+    state.almanac.activeEvent = {
+      id: 'winter_coldsnap',
+      title: '❄️ 嚴冬寒潮',
+      desc: '寒潮降臨：衣物保暖民心加成翻倍，請注意木炭儲備',
+      daysLeft: 3,
+    };
+    appendChronicle(state, '❄️ 凜冬寒潮南下，居民更加仰賴木炭與成衣禦寒。');
+  }
+}
+
+export function tickAlmanacDaily(state: GameState, bus: EventBus): void {
+  state.almanac ??= createDefaultAlmanacState(state.townies.length);
+  if (state.townies.length > state.almanac.peakPop) {
+    state.almanac.peakPop = state.townies.length;
+  }
+
+  if (state.almanac.activeEvent) {
+    state.almanac.activeEvent.daysLeft -= 1;
+    if (state.almanac.activeEvent.daysLeft <= 0) {
+      state.almanac.activeEvent = null;
+    }
+  }
+
+  for (const m of TOWN_MILESTONES) {
+    if (state.almanac.unlockedMilestones.includes(m.id)) continue;
+    if (m.check(state)) {
+      state.almanac.unlockedMilestones.push(m.id);
+      if (m.rewardGold > 0) state.resources.gold += m.rewardGold;
+      if (m.rewardTools) state.resources.tools += m.rewardTools;
+      appendChronicle(state, `🏆 城鎮晉升為「${m.title}」！獲得獎勵 💰${m.rewardGold}`);
+      bus.emit('sound:play', 'coin');
+      bus.emit('log:message', {
+        message: `🏆 里程碑達成：王國晉升「${m.title}」！獎勵 💰${m.rewardGold}`,
+        category: 'economy',
+      });
+    }
+  }
+
+  for (const ach of TOWN_ACHIEVEMENTS) {
+    if (state.almanac.unlockedAchievements.includes(ach.id)) continue;
+    if (ach.check(state)) {
+      state.almanac.unlockedAchievements.push(ach.id);
+      appendChronicle(state, `${ach.icon} 解鎖成就「${ach.title}」：${ach.desc}`);
+      bus.emit('log:message', {
+        message: `${ach.icon} 解鎖王國成就「${ach.title}」！`,
+        category: 'info',
+      });
+    }
+  }
+}

@@ -1,4 +1,5 @@
 import {
+  AlmanacState,
   BuildingInstance,
   BuildingType,
   DifficultyPreset,
@@ -7,8 +8,10 @@ import {
   MapSizePreset,
   TerrainPreset,
   TownieInstance,
+  TownieRoleType,
+  TradeState,
 } from '../core/types';
-import { BUILDINGS, TOWNIE_NAMES, TUNIC_COLORS } from './ResourceDef';
+import { BUILDINGS, RESOURCE_LIST, TOWNIE_NAMES, TUNIC_COLORS } from './ResourceDef';
 import {
   generateValleyTiles,
   getBuildingAccessTiles,
@@ -16,12 +19,39 @@ import {
   spawnInitialWildlife,
 } from '../world/WorldMap';
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 export function allocateId(state: GameState, prefix: string): string {
   const id = `${prefix}_${state.nextEntityId}`;
   state.nextEntityId += 1;
   return id;
+}
+
+export function createDefaultTradeState(day = 1): TradeState {
+  return {
+    lastRefreshDay: day,
+    offers: [
+      { resource: 'plank', sellMult: 1.35, buyMult: 1.35, tag: 'hot' },
+      { resource: 'tools', sellMult: 1.4, buyMult: 1.4, tag: 'hot' },
+      { resource: 'stone', sellMult: 0.9, buyMult: 0.85, tag: 'discount' },
+      { resource: 'iron_ore', sellMult: 0.9, buyMult: 0.85, tag: 'discount' },
+    ],
+    rules: {},
+    dailyUnitsUsed: 0,
+  };
+}
+
+export function createDefaultAlmanacState(pop = 6): AlmanacState {
+  return {
+    peakPop: pop,
+    firesExtinguished: 0,
+    repairsCompleted: 0,
+    healingsCompleted: 0,
+    unlockedMilestones: ['hamlet'],
+    unlockedAchievements: [],
+    eventsLog: [{ day: 1, year: 1, season: 'spring', text: '🏰 王國基石奠定，首批拓荒者抵達橡木谷地。' }],
+    activeEvent: null,
+  };
 }
 
 export function createBuildingInstance(
@@ -42,6 +72,7 @@ export function createBuildingInstance(
     height: def.height,
     level: 1,
     targetWorkers: def.workersNeeded,
+    selectedRecipeId: def.recipes?.[0]?.id,
     isConstructed,
     constructionProgress: isConstructed ? 1 : 0,
     constructionCost: !isConstructed ? { ...def.cost } : undefined,
@@ -67,20 +98,31 @@ export function createBuildingInstance(
         ? '儲存物資中'
         : type === 'townhouse'
           ? '居民安居'
-          : '待機中',
+          : type === 'labor_camp'
+            ? '工寮待命（就近歇息）'
+            : '待機中',
     unreachableCooldown: 0,
   };
 }
 
-export function spawnTownie(state: GameState, home: BuildingInstance): TownieInstance {
+export function spawnTownie(
+  state: GameState,
+  home: BuildingInstance,
+  forcedRole?: TownieRoleType
+): TownieInstance {
   const idNum = state.nextEntityId;
   const id = allocateId(state, 'townie');
   const access = getBuildingAccessTiles(state, home);
   const spawnTile = access[0] ?? { x: home.x, y: home.y + home.height };
+  const houseResidents = state.townies.filter((t) => t.homeBuildingId === home.id).length;
+  // Every 3rd resident in a household (index 2, 5, ...) stays home as homemaker
+  const roleType: TownieRoleType =
+    forcedRole ?? (houseResidents % 3 === 2 ? 'homemaker' : 'worker');
 
   return {
     id,
     name: TOWNIE_NAMES[idNum % TOWNIE_NAMES.length],
+    roleType,
     homeBuildingId: home.id,
     workBuildingId: null,
     tunicColor: TUNIC_COLORS[idNum % TUNIC_COLORS.length],
@@ -95,6 +137,9 @@ export function spawnTownie(state: GameState, home: BuildingInstance): TownieIns
     job: null,
     hunger: 15 + (idNum * 13) % 45,
     energy: 55 + ((idNum * 19) % 45),
+    leisureNeed: (idNum * 11) % 35,
+    isSick: false,
+    herbShieldDays: 0,
     idleCooldown: (idNum % 5) * 0.2,
     facing: 1,
     walkPhase: 0,
@@ -113,6 +158,7 @@ function placeInitialBuilding(
       const tile = getTile(state, x + dx, y + dy);
       if (tile) {
         tile.terrain = 'grass';
+        tile.depositType = undefined;
         tile.treeHealth = 0;
         tile.buildingId = b.id;
         tile.hasRoad = false;
@@ -125,11 +171,22 @@ function placeInitialBuilding(
 
 const DIFFICULTY_STARTER: Record<
   DifficultyPreset,
-  { gold: number; log: number; plank: number; stone: number; tools: number; bread: number; fish: number; wheat: number }
+  {
+    gold: number;
+    log: number;
+    plank: number;
+    stone: number;
+    tools: number;
+    bread: number;
+    fish: number;
+    wheat: number;
+    arrows: number;
+    herbs: number;
+  }
 > = {
-  easy: { gold: 360, log: 24, plank: 36, stone: 16, tools: 6, bread: 20, fish: 8, wheat: 12 },
-  normal: { gold: 200, log: 16, plank: 24, stone: 10, tools: 4, bread: 14, fish: 6, wheat: 10 },
-  hard: { gold: 95, log: 10, plank: 14, stone: 6, tools: 2, bread: 8, fish: 4, wheat: 6 },
+  easy: { gold: 360, log: 24, plank: 36, stone: 16, tools: 6, bread: 20, fish: 8, wheat: 12, arrows: 12, herbs: 4 },
+  normal: { gold: 200, log: 16, plank: 24, stone: 10, tools: 4, bread: 14, fish: 6, wheat: 10, arrows: 8, herbs: 2 },
+  hard: { gold: 95, log: 10, plank: 14, stone: 6, tools: 2, bread: 8, fish: 4, wheat: 6, arrows: 4, herbs: 1 },
 };
 
 export function createInitialGameState(options?: {
@@ -146,6 +203,11 @@ export function createInitialGameState(options?: {
   const cx = Math.floor(mapSize / 2) - 2;
   const cy = Math.floor(mapSize / 2) - 2;
 
+  const emptyResources = Object.fromEntries(RESOURCE_LIST.map((r) => [r, 0])) as Record<
+    string,
+    number
+  >;
+
   const state: GameState = {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     townName: '中世紀小鎮',
@@ -159,29 +221,20 @@ export function createInitialGameState(options?: {
     mapSize,
     tiles: generateValleyTiles(mapSize, seed, terrain),
     resources: {
+      ...emptyResources,
       gold: starter.gold,
-      water: 0,
       log: starter.log,
       plank: starter.plank,
       stone: starter.stone,
-      charcoal: 0,
-      iron_ore: 0,
       tools: starter.tools,
       wheat: starter.wheat,
-      flour: 0,
       bread: starter.bread,
       fish: starter.fish,
-      raw_meat: 0,
-      cured_meat: 0,
-      ale: 0,
-      wool: 0,
-      fabric: 0,
-      clothes: 0,
-      hide: 0,
-      leather: 0,
-      boots: 0,
-    },
+      arrows: starter.arrows,
+      herbs: starter.herbs,
+    } as GameState['resources'],
     resourceCaps: {},
+    resourceManualCaps: {},
     dailyNetDelta: {},
     prevDaySnapshot: {
       log: starter.log,
@@ -191,6 +244,8 @@ export function createInitialGameState(options?: {
       wheat: starter.wheat,
       bread: starter.bread,
       fish: starter.fish,
+      arrows: starter.arrows,
+      herbs: starter.herbs,
     },
     buildings: [],
     townies: [],
@@ -204,7 +259,12 @@ export function createInitialGameState(options?: {
       lastDayTaxIncome: 0,
       fedCountThisDay: 0,
       hungryCountThisDay: 0,
+      toolWearAccum: 0,
+      totalTaxCollected: 0,
+      totalTradeGold: 0,
     },
+    trade: createDefaultTradeState(1),
+    almanac: createDefaultAlmanacState(6),
   };
 
   placeInitialBuilding(state, 'warehouse', cx, cy);
@@ -219,6 +279,7 @@ export function createInitialGameState(options?: {
     const t = getTile(state, rx, ry);
     if (t && !t.buildingId && t.terrain !== 'water') {
       t.terrain = 'grass';
+      t.depositType = undefined;
       t.treeHealth = 0;
       t.hasRoad = true;
       t.roadTier = 1;

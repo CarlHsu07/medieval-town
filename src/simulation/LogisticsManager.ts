@@ -2,6 +2,7 @@ import { BuildingInstance, GameState, ResourceType, TownieInstance, TownieJob } 
 import { BUILDINGS, RESOURCES } from './ResourceDef';
 import {
   canStoreResource,
+  getActiveRecipe,
   getBuildingById,
   getMissingSiteMaterialHint,
   getRequiredSiteMaterials,
@@ -24,11 +25,21 @@ export function addBufferAmount(
 }
 
 export function rebalanceWorkers(state: GameState): void {
-  const validTownieIds = new Set(state.townies.map((t) => t.id));
+  const validWorkerIds = new Set(
+    state.townies
+      .filter((t) => (t.roleType ?? 'worker') === 'worker')
+      .map((t) => t.id)
+  );
   const townieMap = new Map(state.townies.map((t) => [t.id, t]));
 
+  for (const t of state.townies) {
+    if ((t.roleType ?? 'worker') === 'homemaker' && t.workBuildingId !== null) {
+      t.workBuildingId = null;
+    }
+  }
+
   for (const b of state.buildings) {
-    b.assignedWorkerIds = b.assignedWorkerIds.filter((id) => validTownieIds.has(id));
+    b.assignedWorkerIds = b.assignedWorkerIds.filter((id) => validWorkerIds.has(id));
     if (!b.isConstructed) {
       while (b.assignedWorkerIds.length > 0) {
         const removedId = b.assignedWorkerIds.pop()!;
@@ -48,16 +59,18 @@ export function rebalanceWorkers(state: GameState): void {
     }
   }
 
-  const freeTownies = state.townies.filter((t) => t.workBuildingId === null);
-  if (freeTownies.length === 0) return;
+  const freeWorkers = state.townies.filter(
+    (t) => (t.roleType ?? 'worker') === 'worker' && t.workBuildingId === null
+  );
+  if (freeWorkers.length === 0) return;
 
   for (const b of state.buildings) {
     if (!b.isConstructed || b.isOnFire || b.isDamaged) continue;
     const def = BUILDINGS[b.type];
     const target = b.targetWorkers ?? def.workersNeeded;
     if (target <= 0) continue;
-    while (b.assignedWorkerIds.length < target && freeTownies.length > 0) {
-      const candidate = freeTownies.shift()!;
+    while (b.assignedWorkerIds.length < target && freeWorkers.length > 0) {
+      const candidate = freeWorkers.shift()!;
       candidate.workBuildingId = b.id;
       b.assignedWorkerIds.push(candidate.id);
     }
@@ -110,7 +123,7 @@ export function getNearestWarehouse(
 }
 
 /**
- * Returns nearest Warehouse or Market for hungry townies to fetch food quickly.
+ * Returns nearest Warehouse, Market, or Town Hall for hungry townies to fetch food quickly.
  */
 export function getNearestFoodHub(
   state: GameState,
@@ -120,9 +133,9 @@ export function getNearestFoodHub(
   let best: BuildingInstance | null = null;
   let bestDist = Infinity;
   for (const b of state.buildings) {
-    if (!b.isConstructed) continue;
-    if (b.type !== 'warehouse' && b.type !== 'market') continue;
-    const d = Math.hypot(b.x + 1 - gx, b.y + 1 - gy);
+    if (!b.isConstructed || b.isDamaged) continue;
+    if (b.type !== 'warehouse' && b.type !== 'market' && b.type !== 'town_hall') continue;
+    const d = Math.hypot(b.x + b.width * 0.5 - gx, b.y + b.height * 0.5 - gy);
     if (d < bestDist) {
       bestDist = d;
       best = b;
@@ -203,7 +216,7 @@ function tryCreateSupplyJob(
   }
 
   // 1b. Pull from Warehouse / Town Hall global inventory
-  const whAvail = state.resources[reqRes] - getBufferAmount(warehouse.reservedOut, reqRes);
+  const whAvail = (state.resources[reqRes] ?? 0) - getBufferAmount(warehouse.reservedOut, reqRes);
   if (whAvail > 0) {
     const amount = Math.min(wantAmt, whAvail);
     addBufferAmount(warehouse.reservedOut, reqRes, amount);
@@ -241,27 +254,30 @@ export function findBestHaulJob(
     }
   }
 
-  // Priority 1: Supply workshops & service buildings (supports single, dual-alt, and multi-ingredient recipes)
+  // Priority 1: Supply workshops & service buildings based on active recipe
   for (const dst of state.buildings) {
     if (!dst.isConstructed || dst.isOnFire || dst.isDamaged || dst.isUpgrading || dst.unreachableCooldown > 0) {
       continue;
     }
     const def = BUILDINGS[dst.type];
-    if (!def.recipe) continue;
+    const recipe = getActiveRecipe(dst);
+    if (!recipe) continue;
     if (def.workersNeeded > 0 && (dst.targetWorkers ?? def.workersNeeded) === 0) continue;
     const levelInputMax = def.inputMax + Math.max(0, (dst.level ?? 1) - 1) * 2;
 
-    if (def.recipe.inputs && def.recipe.inputs.length > 0) {
+    if (recipe.inputs && recipe.inputs.length > 0) {
       let totalIn = 0;
-      for (const ing of def.recipe.inputs) {
-        totalIn +=
-          getBufferAmount(dst.inputBuffer, ing.resource) +
-          getBufferAmount(dst.reservedIn, ing.resource);
+      const allTracked = [...recipe.inputs.map((i) => i.resource)];
+      if (recipe.altInput && !allTracked.includes(recipe.altInput.resource)) {
+        allTracked.push(recipe.altInput.resource);
+      }
+      for (const res of allTracked) {
+        totalIn += getBufferAmount(dst.inputBuffer, res) + getBufferAmount(dst.reservedIn, res);
       }
       const spaceLeft = levelInputMax - totalIn;
       if (spaceLeft <= 0) continue;
 
-      const sortedIngs = [...def.recipe.inputs].sort((a, b) => {
+      const sortedIngs = [...recipe.inputs].sort((a, b) => {
         const ca =
           getBufferAmount(dst.inputBuffer, a.resource) +
           getBufferAmount(dst.reservedIn, a.resource);
@@ -271,7 +287,7 @@ export function findBestHaulJob(
         return ca - cb;
       });
 
-      const ingCap = Math.ceil(levelInputMax / def.recipe.inputs.length);
+      const ingCap = Math.ceil(levelInputMax / recipe.inputs.length);
       for (const ing of sortedIngs) {
         const cur =
           getBufferAmount(dst.inputBuffer, ing.resource) +
@@ -285,14 +301,31 @@ export function findBestHaulJob(
           Math.min(2, spaceLeft, ingCap - cur)
         );
         if (job) return job;
+
+        // If primary ingredient (index 0, e.g., flour in bakery) unavailable, try altInput (e.g., wheat)
+        if (recipe.altInput && ing.resource === recipe.inputs[0].resource) {
+          const altCur =
+            getBufferAmount(dst.inputBuffer, recipe.altInput.resource) +
+            getBufferAmount(dst.reservedIn, recipe.altInput.resource);
+          if (altCur < ingCap) {
+            const altJob = tryCreateSupplyJob(
+              state,
+              warehouse,
+              dst,
+              recipe.altInput.resource,
+              Math.min(2, spaceLeft, ingCap - altCur)
+            );
+            if (altJob) return altJob;
+          }
+        }
       }
       continue;
     }
 
-    if (!def.recipe.input) continue;
+    if (!recipe.input) continue;
 
-    const primaryRes = def.recipe.input.resource;
-    const altRes = def.recipe.altInput?.resource;
+    const primaryRes = recipe.input.resource;
+    const altRes = recipe.altInput?.resource;
     const totalIn =
       getBufferAmount(dst.inputBuffer, primaryRes) +
       getBufferAmount(dst.reservedIn, primaryRes) +
@@ -333,10 +366,16 @@ export function findBestHaulJob(
       continue;
     }
     const def = BUILDINGS[src.type];
-    if (!def.recipe?.output) continue;
-
-    const candidates: ResourceType[] = [def.recipe.output.resource];
-    if (def.recipe.extraOutput) candidates.push(def.recipe.extraOutput.resource);
+    const recipe = getActiveRecipe(src);
+    const candidates: ResourceType[] = [];
+    if (recipe?.output) candidates.push(recipe.output.resource);
+    if (recipe?.extraOutput) candidates.push(recipe.extraOutput.resource);
+    // Also evacuate any leftover outputBuffer items from prior recipes
+    for (const k of Object.keys(src.outputBuffer) as ResourceType[]) {
+      if ((src.outputBuffer[k] ?? 0) > 0 && !candidates.includes(k)) {
+        candidates.push(k);
+      }
+    }
 
     for (const res of candidates) {
       if (RESOURCES[res].nonWarehouse) continue;

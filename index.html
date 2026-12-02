@@ -17,7 +17,7 @@
     <div class="home-card">
       <div class="home-emblem">🏰</div>
       <h1 class="home-title">中世紀小鎮</h1>
-      <div class="home-subtitle">MEDIEVAL TOWN · 等角城鎮經營 <span id="home-version" class="ver-badge">v1.4.0</span></div>
+      <div class="home-subtitle">MEDIEVAL TOWN · 等角城鎮經營 <span id="home-version" class="ver-badge">v2.0.0</span></div>
 
       <!-- Version Update Banner (shown when new version is available) -->
       <div id="home-update-banner" class="update-banner hidden">
@@ -69,14 +69,16 @@
     <header id="top-bar">
       <div class="res-strip">
         <div class="res-pill" title="金幣"><span>💰</span><strong id="res-gold">0</strong></div>
-        <button id="btn-workforce" class="res-pill res-pill-btn" title="查看居民與人力配置（點擊開啟名單與休息狀態）"><span>🧑</span><strong id="res-pop">0</strong></button>
+        <button id="btn-workforce" class="res-pill res-pill-btn" title="總人口與自由搬運工（點擊開啟人力配置）">
+          <span>🧑</span><strong id="res-pop">0</strong><small id="res-carriers" class="carrier-badge">📦0</small>
+        </button>
         <div class="res-pill" title="居民滿意度"><span>😊</span><strong id="res-happy">75%</strong></div>
         <div class="res-sep"></div>
         <div class="res-pill" title="原木"><span>🪵</span><strong id="res-log">0</strong></div>
         <div class="res-pill" title="木板"><span id="icon-plank"></span><strong id="res-plank">0</strong></div>
         <div class="res-pill" title="石材"><span>🪨</span><strong id="res-stone">0</strong></div>
-        <div class="res-pill" title="糧食總量（麵包+鮮魚+生肉+燻醃肉）"><span>🥖</span><strong id="res-food">0</strong></div>
-        <button id="btn-resources" class="res-more-btn" title="查看所有 20 種物資、丟棄與停產設定">📦 物資</button>
+        <div class="res-pill" title="糧食總量（麵包+鮮魚+生肉+香腸+燻醃肉）"><span>🥖</span><strong id="res-food">0</strong></div>
+        <button id="btn-resources" class="res-more-btn" title="查看所有 34 種物資、丟棄與停產設定">📦 物資</button>
       </div>
 
       <div class="ctrl-strip">
@@ -90,6 +92,8 @@
           <button id="btn-speed-2" class="icon-btn" title="2x 速度">2x</button>
           <button id="btn-speed-3" class="icon-btn" title="3x 速度">3x</button>
         </div>
+        <button id="btn-trade" class="action-btn" title="馬車驛站貿易">🐎</button>
+        <button id="btn-almanac" class="action-btn" title="王國年鑑與里程碑">🏆</button>
         <button id="btn-tax" class="action-btn" title="稅率與民心">⚖️</button>
         <button id="btn-save" class="action-btn" title="存檔管理">💾</button>
         <button id="btn-settings" class="action-btn" title="系統設定與說明">⚙️</button>
@@ -97,12 +101,17 @@
       </div>
     </header>
 
-    <!-- Fixed Single-Line Dedicated Message Bar -->
-    <button id="msg-bar" type="button" class="msg-bar msg-info" title="點擊展開歷史城鎮日誌">
-      <span id="msg-bar-icon">📜</span>
-      <span id="msg-bar-text">歡迎來到中世紀小鎮！</span>
-      <span class="msg-bar-hint">日誌 ▾</span>
-    </button>
+    <!-- Fixed Single-Line Dedicated Message Bar + Hotspot Quick-Jump Pill -->
+    <div id="msg-row">
+      <button id="msg-bar" type="button" class="msg-bar msg-info" title="點擊展開歷史城鎮日誌">
+        <span id="msg-bar-icon">📜</span>
+        <span id="msg-bar-text">歡迎來到中世紀小鎮！</span>
+        <span class="msg-bar-hint">日誌 ▾</span>
+      </button>
+      <button id="btn-hotspots" type="button" class="hotspot-pill" title="巡檢失火、受損、老化或卡料建築">
+        ⚠️ <strong id="hotspot-count">0</strong>
+      </button>
+    </div>
 
     <!-- Right-Aligned Camera & Collapsible Minimap Dock (never overlaps Inspector) -->
     <div id="right-hud-dock">
@@ -134,6 +143,7 @@
           <button id="btn-nudge-dl" class="nudge-btn" title="往左下移一格">↙</button>
           <button id="btn-nudge-dr" class="nudge-btn" title="往右下移一格">↘</button>
         </div>
+        <button id="btn-continuous-build" class="btn-small hidden" title="連續放置同種建築">📌 連建:關</button>
         <button id="btn-confirm-mode" class="btn-small btn-primary hidden">✅ 確認</button>
         <button id="btn-reset-mode" class="btn-small hidden">🔄 重設</button>
         <button id="btn-cancel-mode" class="btn-small">取消</button>
@@ -143,12 +153,12 @@
     </nav>
   </div>
 
-  <!-- Modal Backdrop (Tax / Save / Settings / Log) -->
+  <!-- Modal Backdrop (Fixed-header modal shell) -->
   <div id="modal-backdrop" class="hidden">
     <div id="modal-content"></div>
   </div>
 
-  <!-- Custom Styled Confirm / Input Dialog (Replaces native confirm/prompt) -->
+  <!-- Custom Styled Confirm / Input Dialog -->
   <div id="dialog-backdrop" class="hidden">
     <div id="dialog-box"></div>
   </div>

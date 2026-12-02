@@ -16,12 +16,15 @@ import {
   placeBuilding,
   placeRoadBatch,
   repairDamagedBuilding,
+  setBuildingRecipe,
   setBuildingTargetWorkers,
   setCustomResourceCap,
   tickEnvironmentRegrowth,
   tickFires,
+  toggleResourceCapAuto,
   upgradeBuilding,
 } from './simulation/BuildingSystem';
+import { executeManualTrade, setAutoTradeRule } from './simulation/TradeSystem';
 import { cancelTownieJob, tickTownies } from './simulation/TownieAI';
 import { tickEconomy } from './simulation/EconomySystem';
 import { gridCenterToWorld, worldToGridFloat } from './world/IsoMath';
@@ -53,6 +56,7 @@ function bootstrap(): void {
   let selectedTownieId: string | null = null;
   let lastAutoSaveDay = 1;
   let powerSaver = false;
+  let continuousBuild = false;
   let isPlaying = false;
   let roadGrabOffsetY = 0;
 
@@ -155,8 +159,14 @@ function bootstrap(): void {
       const tier = toolMode.buildingType === 'cobble_road' ? 2 : 1;
       if (!preview.roadStart && preview.roadCursor) {
         const t = getTile(state, preview.roadCursor.x, preview.roadCursor.y);
-        if (!t || t.terrain === 'water' || t.terrain === 'stone' || t.buildingId !== null) {
-          bus.emit('log:message', { message: '起點不可設在水域、岩脈或建築上', category: 'alert' });
+        if (
+          !t ||
+          t.terrain === 'water' ||
+          t.terrain === 'stone' ||
+          t.terrain === 'clay' ||
+          t.buildingId !== null
+        ) {
+          bus.emit('log:message', { message: '起點不可設在水域、礦脈或建築上', category: 'alert' });
           sound.playAlert();
           return;
         }
@@ -180,6 +190,7 @@ function bootstrap(): void {
     }
 
     if (preview.buildingAnchor) {
+      const def = BUILDINGS[toolMode.buildingType];
       const ok = placeBuilding(
         state,
         bus,
@@ -188,7 +199,14 @@ function bootstrap(): void {
         preview.buildingAnchor.y
       );
       if (ok) {
-        clearPreview();
+        if (continuousBuild) {
+          preview.buildingAnchor = {
+            x: Math.min(state.mapSize - def.width, preview.buildingAnchor.x + def.width),
+            y: preview.buildingAnchor.y,
+          };
+        } else {
+          clearPreview();
+        }
       }
     }
   };
@@ -322,7 +340,13 @@ function bootstrap(): void {
         if (isRoadBuildingType(toolMode.buildingType)) {
           if (!isInBounds(tile.x, tile.y, state.mapSize)) return;
           const t = getTile(state, tile.x, tile.y);
-          if (!t || t.terrain === 'water' || t.terrain === 'stone' || t.buildingId !== null) {
+          if (
+            !t ||
+            t.terrain === 'water' ||
+            t.terrain === 'stone' ||
+            t.terrain === 'clay' ||
+            t.buildingId !== null
+          ) {
             bus.emit('log:message', { message: '無法在該處鋪設道路，請選擇空地', category: 'alert' });
             sound.playAlert();
             return;
@@ -442,6 +466,10 @@ function bootstrap(): void {
       renderer.setPowerSaver(enabled);
       resizeCanvas();
     },
+    isContinuousBuild: () => continuousBuild,
+    setContinuousBuild: (enabled) => {
+      continuousBuild = enabled;
+    },
     onCenterCamera: centerOnTown,
     onPanToGrid: (gx, gy) => {
       camera.centerOnGrid(gx, gy);
@@ -455,6 +483,9 @@ function bootstrap(): void {
     onUpgradeBuilding: (buildingId) => {
       upgradeBuilding(state, bus, buildingId);
     },
+    onSetBuildingRecipe: (buildingId, recipeId) => {
+      setBuildingRecipe(state, bus, buildingId, recipeId);
+    },
     onSetTargetWorkers: (buildingId, target) => {
       setBuildingTargetWorkers(state, bus, buildingId, target);
     },
@@ -464,6 +495,18 @@ function bootstrap(): void {
     onSetResourceCap: (res, cap) => {
       setCustomResourceCap(state, bus, res, cap);
     },
+    onToggleResourceCapAuto: (res) => {
+      toggleResourceCapAuto(state, bus, res);
+    },
+    onSetManualResourceCap: (res, cap) => {
+      setCustomResourceCap(state, bus, res, cap);
+    },
+    onManualTrade: (res, side, amount) => {
+      executeManualTrade(state, bus, res, side, amount);
+    },
+    onSetAutoTradeRule: (res, sellAbove, buyBelow) => {
+      setAutoTradeRule(state, bus, res, { sellAbove, buyBelow });
+    },
     onRepairBuilding: (buildingId) => {
       repairDamagedBuilding(state, bus, buildingId);
     },
@@ -471,6 +514,11 @@ function bootstrap(): void {
       cancelBuildingUpgrade(state, bus, buildingId, cancelTownieJob);
     },
     getSelection: () => ({ buildingId: selectedBuildingId, townieId: selectedTownieId }),
+    onSelectBuilding: (buildingId) => {
+      selectedBuildingId = buildingId;
+      selectedTownieId = null;
+      bus.emit('selection:changed', { buildingId: selectedBuildingId, townieId: null });
+    },
     clearSelection: () => {
       selectedBuildingId = null;
       selectedTownieId = null;

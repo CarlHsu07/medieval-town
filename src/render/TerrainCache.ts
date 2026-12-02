@@ -8,6 +8,7 @@ const SEASON_PALETTES: Record<
     grass: string[];
     forest: string;
     stone: string;
+    clay: string;
     water: string[];
     grassHighlight: string;
     grassShadow: string;
@@ -18,6 +19,7 @@ const SEASON_PALETTES: Record<
     grass: ['#699944', '#63913f', '#70a149', '#5e8c3c'],
     forest: '#527c36',
     stone: '#6b7075',
+    clay: '#8f5534',
     water: ['#35789c', '#307094', '#3a80a6', '#327496'],
     grassHighlight: '#7db352',
     grassShadow: '#4a7531',
@@ -27,6 +29,7 @@ const SEASON_PALETTES: Record<
     grass: ['#5e913b', '#578936', '#659940', '#528232'],
     forest: '#47702d',
     stone: '#6b7075',
+    clay: '#9a5b36',
     water: ['#2f7498', '#2a6c90', '#347ca1', '#2c7094'],
     grassHighlight: '#72a849',
     grassShadow: '#426b2a',
@@ -36,6 +39,7 @@ const SEASON_PALETTES: Record<
     grass: ['#8c823b', '#817735', '#968b40', '#786e30'],
     forest: '#6b5b2a',
     stone: '#706e6b',
+    clay: '#854c2c',
     water: ['#366d8c', '#316582', '#3a7494', '#336885'],
     grassHighlight: '#b09945',
     grassShadow: '#615625',
@@ -45,6 +49,7 @@ const SEASON_PALETTES: Record<
     grass: ['#dce6f2', '#d4e0ee', '#e3ecf6', '#cdd9e7'],
     forest: '#b4c5d8',
     stone: '#7b8591',
+    clay: '#9e8577',
     water: ['#507f9e', '#497694', '#5788a8', '#4b7a99'],
     grassHighlight: '#f1f5f9',
     grassShadow: '#9fb3c8',
@@ -134,6 +139,8 @@ export class TerrainCache {
           ctx.fillStyle = pal.forest;
         } else if (tile.terrain === 'stone') {
           ctx.fillStyle = pal.stone;
+        } else if (tile.terrain === 'clay') {
+          ctx.fillStyle = pal.clay;
         } else {
           ctx.fillStyle = pal.grass[tile.variant % pal.grass.length];
         }
@@ -154,7 +161,7 @@ export class TerrainCache {
         const roadTier = getTileRoadTier(tile);
         if (tile.terrain === 'water') {
           this.drawWaterPixels(ctx, Math.round(c.x), Math.round(c.y), x, y, season);
-        } else if (roadTier === 0 && tile.terrain !== 'stone') {
+        } else if (roadTier === 0 && tile.terrain !== 'stone' && tile.terrain !== 'clay') {
           this.drawGrassPixels(ctx, Math.round(c.x), Math.round(c.y), x, y, tile.terrain === 'forest', pal);
         }
 

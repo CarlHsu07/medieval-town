@@ -55,8 +55,17 @@ export class MiniMap {
         if (!t) continue;
         if (t.terrain === 'water') {
           ctx.fillStyle = winter ? '#1e40af' : '#2563eb';
+        } else if (t.terrain === 'clay' || t.depositType === 'clay') {
+          ctx.fillStyle = winter ? '#a87654' : '#b45309';
         } else if (t.terrain === 'stone') {
-          ctx.fillStyle = winter ? '#94a3b8' : '#6b7280';
+          ctx.fillStyle =
+            t.depositType === 'gold'
+              ? '#eab308'
+              : t.depositType === 'iron'
+                ? '#9a3412'
+                : winter
+                  ? '#94a3b8'
+                  : '#6b7280';
         } else if (t.terrain === 'forest') {
           if (t.treeHealth < 25) {
             ctx.fillStyle = winter ? '#9ca3af' : '#6b7038';
@@ -129,10 +138,15 @@ export class MiniMap {
       } else if (b.isDamaged) {
         ctx.fillStyle = '#f97316';
         ctx.fillRect(p.x - sz * 0.5, p.y - sz * 0.5, sz, sz);
-      } else if (b.type === 'fire_tower' || b.type === 'repair_workshop') {
+      } else if (b.type === 'fire_tower' || b.type === 'repair_workshop' || b.type === 'infirmary') {
         ctx.fillStyle = '#38bdf8';
         ctx.fillRect(p.x - sz * 0.6, p.y - sz * 0.6, sz * 1.2, sz * 1.2);
-      } else if (b.type === 'town_hall' || b.type === 'warehouse' || b.type === 'market') {
+      } else if (
+        b.type === 'town_hall' ||
+        b.type === 'warehouse' ||
+        b.type === 'market' ||
+        b.type === 'trading_post'
+      ) {
         ctx.fillStyle = '#facc15';
         ctx.fillRect(p.x - sz * 0.6, p.y - sz * 0.6, sz * 1.2, sz * 1.2);
       } else {

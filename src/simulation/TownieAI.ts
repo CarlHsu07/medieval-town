@@ -1,14 +1,18 @@
-import { GameState, GridPoint, TownieInstance } from '../core/types';
+import { BuildingInstance, GameState, GridPoint, TownieInstance } from '../core/types';
 import { EventBus } from '../core/EventBus';
 import { BUILDINGS, RESOURCES } from './ResourceDef';
 import {
+  canAfford,
   canStoreResource,
   completeBuildingConstruction,
   completeBuildingRepair,
   completeBuildingUpgrade,
+  getActiveRecipe,
+  getArtisanRepairCost,
   getBuildingById,
   getMissingSiteMaterialHint,
   isRoadBuildingType,
+  spendCost,
 } from './BuildingSystem';
 import { getSeasonModifiers } from './SeasonSystem';
 import {
@@ -20,7 +24,7 @@ import {
   rebalanceWorkers,
   releaseJobReservations,
 } from './LogisticsManager';
-import { getProductivityMultiplier } from './EconomySystem';
+import { getProductivityMultiplier, getToolsEfficiencyInfo } from './EconomySystem';
 import {
   findNearestForestTile,
   findNearestWildlife,
@@ -65,9 +69,10 @@ function advanceAlongPath(state: GameState, townie: TownieInstance, dt: number):
   const currentTile = getTile(state, Math.round(townie.x), Math.round(townie.y));
   const roadTier = getTileRoadTier(currentTile);
   const roadBonus = roadTier === 2 ? 1.9 : roadTier === 1 ? 1.5 : 1.0;
-  const bootsBonus = state.resources.boots > 0 ? 1.15 : 1.0;
+  const bootsBonus = (state.resources.boots ?? 0) > 0 ? 1.15 : 1.0;
   const moodMult = getProductivityMultiplier(state);
-  let remainingMove = BASE_WALK_SPEED * roadBonus * bootsBonus * moodMult * dt;
+  const sickMult = townie.isSick ? 0.55 : 1.0;
+  let remainingMove = BASE_WALK_SPEED * roadBonus * bootsBonus * moodMult * sickMult * dt;
 
   while (remainingMove > 0 && townie.path.length > 0) {
     const next = townie.path[0];
@@ -95,27 +100,77 @@ function advanceAlongPath(state: GameState, townie: TownieInstance, dt: number):
   return townie.path.length === 0;
 }
 
+function findNearestBuildingOfTypes(
+  state: GameState,
+  gx: number,
+  gy: number,
+  types: string[],
+  filter?: (b: BuildingInstance) => boolean
+): BuildingInstance | null {
+  let best: BuildingInstance | null = null;
+  let bestDist = Infinity;
+  for (const b of state.buildings) {
+    if (!b.isConstructed || b.isDamaged || b.isOnFire || b.unreachableCooldown > 0) continue;
+    if (!types.includes(b.type)) continue;
+    if (filter && !filter(b)) continue;
+    const d = Math.hypot(b.x + b.width * 0.5 - gx, b.y + b.height * 0.5 - gy);
+    if (d < bestDist) {
+      bestDist = d;
+      best = b;
+    }
+  }
+  return best;
+}
+
+function getTownieFatigueDrain(state: GameState, townie: TownieInstance): number {
+  if (
+    townie.state === 'WALK_TO_BUILD' ||
+    townie.state === 'BUILDING' ||
+    townie.state === 'WALK_TO_CHOP' ||
+    townie.state === 'CHOPPING' ||
+    townie.state === 'WALK_TO_EXTINGUISH' ||
+    townie.state === 'EXTINGUISHING'
+  ) {
+    return 3.0;
+  }
+  if (townie.workBuildingId) {
+    const wb = getBuildingById(state, townie.workBuildingId);
+    if (wb) {
+      const tier = BUILDINGS[wb.type].fatigueTier ?? 'medium';
+      if (tier === 'heavy') return 3.0;
+      if (tier === 'light') return 1.2;
+      return 2.0;
+    }
+  }
+  return 2.0;
+}
+
 function assignNextTask(state: GameState, townie: TownieInstance): void {
-  // 1. Hunger check: eat most perishable food first (raw_meat -> fish -> bread -> cured_meat)
+  const isWorker = (townie.roleType ?? 'worker') === 'worker';
+
+  // 1. Hunger check: eat most perishable food first (raw_meat -> fish -> bread -> sausage -> cured_meat)
   if (townie.hunger >= 80) {
     const hub = getNearestFoodHub(state, townie.x, townie.y);
     const hasFood =
-      state.resources.raw_meat > 0 ||
-      state.resources.fish > 0 ||
-      state.resources.bread > 0 ||
-      state.resources.cured_meat > 0;
+      (state.resources.raw_meat ?? 0) > 0 ||
+      (state.resources.fish ?? 0) > 0 ||
+      (state.resources.bread ?? 0) > 0 ||
+      (state.resources.sausage ?? 0) > 0 ||
+      (state.resources.cured_meat ?? 0) > 0;
     if (hub && hasFood) {
       const access = getBuildingAccessTiles(state, hub);
       const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
       if (path !== null) {
         const foodRes =
-          state.resources.raw_meat > 0
+          (state.resources.raw_meat ?? 0) > 0
             ? 'raw_meat'
-            : state.resources.fish > 0
+            : (state.resources.fish ?? 0) > 0
               ? 'fish'
-              : state.resources.bread > 0
+              : (state.resources.bread ?? 0) > 0
                 ? 'bread'
-                : 'cured_meat';
+                : (state.resources.sausage ?? 0) > 0
+                  ? 'sausage'
+                  : 'cured_meat';
         townie.job = { kind: 'eat', targetBuildingId: hub.id, resource: foodRes, amount: 1 };
         townie.path = path;
         townie.state = 'WALK_TO_EAT';
@@ -124,10 +179,78 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
     } else {
       state.economy.hungryCountThisDay += 1;
       townie.hunger = 55;
+      if (!townie.isSick && state.day >= 2 && (townie.herbShieldDays ?? 0) <= 0 && Math.random() < 0.05) {
+        townie.isSick = true;
+      }
     }
   }
 
-  // 1.2. Fire emergency dispatch (watchtower staff always prioritize with built-in cistern water)
+  // 1.1. Sickness check -> seek Infirmary with Herbs
+  if (townie.isSick) {
+    const infirmary = findNearestBuildingOfTypes(
+      state,
+      townie.x,
+      townie.y,
+      ['infirmary'],
+      (b) =>
+        b.assignedWorkerIds.length > 0 &&
+        ((b.inputBuffer.herbs ?? 0) > 0 || (state.resources.herbs ?? 0) > 0)
+    );
+    if (infirmary) {
+      const access = getBuildingAccessTiles(state, infirmary);
+      const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
+      if (path !== null) {
+        townie.job = { kind: 'heal', targetBuildingId: infirmary.id };
+        townie.path = path;
+        townie.state = 'WALK_TO_HEAL';
+        return;
+      }
+    }
+  }
+
+  // 1.15. Citizens visit Herbary on their own to buy preventative herbs
+  if (!townie.isSick && (townie.herbShieldDays ?? 0) <= 0 && Math.random() < (isWorker ? 0.15 : 0.35)) {
+    const herbary = findNearestBuildingOfTypes(
+      state,
+      townie.x,
+      townie.y,
+      ['herbary'],
+      (b) => (b.inputBuffer.herbs ?? 0) > 0
+    );
+    if (herbary) {
+      const access = getBuildingAccessTiles(state, herbary);
+      const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
+      if (path !== null) {
+        townie.job = { kind: 'herbary', targetBuildingId: herbary.id };
+        townie.path = path;
+        townie.state = 'WALK_TO_HERBARY';
+        return;
+      }
+    }
+  }
+
+  // Homemakers stay around home / neighborhood & take leisure or home upkeep
+  if (!isWorker) {
+    const home = getBuildingById(state, townie.homeBuildingId);
+    if (home) {
+      const distHome = Math.hypot(home.x + 1 - townie.x, home.y + 1 - townie.y);
+      if (distHome > 4) {
+        const access = getBuildingAccessTiles(state, home);
+        const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
+        if (path !== null) {
+          townie.job = { kind: 'rest', targetBuildingId: home.id };
+          townie.path = path;
+          townie.state = 'WALK_TO_REST';
+          return;
+        }
+      }
+    }
+    townie.energy = Math.min(100, (townie.energy ?? 100) + 10);
+    townie.idleCooldown = 2.0;
+    return;
+  }
+
+  // 1.2. Fire emergency dispatch
   const myWork = townie.workBuildingId ? getBuildingById(state, townie.workBuildingId) : undefined;
   const burning = state.buildings.find((b) => b.isOnFire);
   if (burning) {
@@ -157,11 +280,21 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
     }
   }
 
-  // 1.25. Staggered rest at home when fatigued
+  // 1.25. Staggered rest at nearest Labor Camp (bunkhouse) or Home when fatigued
   if ((townie.energy ?? 100) <= 15) {
-    const restHub =
-      getBuildingById(state, townie.homeBuildingId) ??
-      getNearestFoodHub(state, townie.x, townie.y);
+    const home = getBuildingById(state, townie.homeBuildingId);
+    const camp = findNearestBuildingOfTypes(state, townie.x, townie.y, ['labor_camp']);
+    let restHub: BuildingInstance | undefined = home ?? undefined;
+    if (camp) {
+      const campDist = Math.hypot(camp.x + 0.5 - townie.x, camp.y + 0.5 - townie.y);
+      const homeDist = home
+        ? Math.hypot(home.x + home.width * 0.5 - townie.x, home.y + home.height * 0.5 - townie.y)
+        : Infinity;
+      if (campDist < homeDist) restHub = camp;
+    }
+    if (!restHub) {
+      restHub = getNearestFoodHub(state, townie.x, townie.y) ?? undefined;
+    }
     if (restHub) {
       const access = getBuildingAccessTiles(state, restHub);
       const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
@@ -175,7 +308,26 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
     townie.energy = 60;
   }
 
-  // 1.3. Repair & preventive maintenance dispatch (repair_workshop artisans prioritize aging & damaged buildings)
+  // 1.28. Periodic Day-off / Leisure when leisureNeed accumulates
+  if ((townie.leisureNeed ?? 0) >= 85) {
+    const leisureSpot =
+      findNearestBuildingOfTypes(state, townie.x, townie.y, ['tavern', 'church', 'market']) ??
+      getBuildingById(state, townie.homeBuildingId) ??
+      null;
+    if (leisureSpot) {
+      const access = getBuildingAccessTiles(state, leisureSpot);
+      const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
+      if (path !== null) {
+        townie.job = { kind: 'leisure', targetBuildingId: leisureSpot.id };
+        townie.path = path;
+        townie.state = 'WALK_TO_LEISURE';
+        return;
+      }
+    }
+    townie.leisureNeed = 0;
+  }
+
+  // 1.3. Repair & preventive maintenance dispatch (consumes planks/stone/gold for artisans!)
   const isRepairArtisan =
     myWork?.type === 'repair_workshop' &&
     myWork.isConstructed &&
@@ -197,6 +349,7 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
         return (a.condition ?? 100) - (b.condition ?? 100);
       });
 
+    let blockedByCost = false;
     for (const target of repairTargets) {
       const busy = state.townies.some(
         (t) =>
@@ -204,6 +357,11 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
           t.job?.targetBuildingId === target.id
       );
       if (busy) continue;
+      const repCost = getArtisanRepairCost(target);
+      if (!canAfford(state, repCost)) {
+        blockedByCost = true;
+        continue;
+      }
       const access = getBuildingAccessTiles(state, target);
       const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
       if (path !== null) {
@@ -214,7 +372,9 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
         return;
       }
     }
-    myWork!.statusText = '🧰 巡檢中（建物狀態良好）';
+    myWork!.statusText = blockedByCost
+      ? '⚠️ 缺木板/石材/金幣暫停修繕'
+      : '🧰 巡檢中（建物狀態良好）';
   } else {
     const damaged = state.buildings.find((b) => b.isDamaged && !b.isOnFire);
     if (damaged) {
@@ -223,7 +383,12 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
           (t.state === 'WALK_TO_REPAIR' || t.state === 'REPAIRING') &&
           t.job?.targetBuildingId === damaged.id
       ).length;
-      if (activeRepairers < 1 && (!myWork || myWork.id === damaged.id || myWork.isDamaged)) {
+      const repCost = getArtisanRepairCost(damaged);
+      if (
+        activeRepairers < 1 &&
+        (!myWork || myWork.id === damaged.id || myWork.isDamaged) &&
+        canAfford(state, repCost)
+      ) {
         const access = getBuildingAccessTiles(state, damaged);
         const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
         if (path !== null) {
@@ -268,6 +433,7 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
     const wb = getBuildingById(state, townie.workBuildingId);
     if (wb && wb.isConstructed && !wb.isOnFire && !wb.isDamaged) {
       const def = BUILDINGS[wb.type];
+      const activeRecipe = getActiveRecipe(wb);
       const levelOutMax = def.outputMax + Math.max(0, (wb.level ?? 1) - 1) * 3;
       if ((wb.targetWorkers ?? def.workersNeeded) === 0) {
         wb.statusText = '已停工（未指派人力）';
@@ -278,10 +444,20 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
             ? '🚒 消防員出勤滅火中'
             : `🚒 警戒守望中（蓄水 ${waterBuckets} 桶）`;
         }
+      } else if (wb.type === 'trading_post') {
+        wb.statusText = '🐎 馬車驛站值班中（商隊開放貿易）';
+      } else if (wb.type === 'infirmary') {
+        const sickWait = state.townies.some((t) => t.isSick);
+        const herbsAvail = (wb.inputBuffer.herbs ?? 0) > 0 || (state.resources.herbs ?? 0) > 0;
+        wb.statusText = sickWait
+          ? herbsAvail
+            ? '🩺 診療病患中'
+            : '⚠️ 缺少藥草治療病患'
+          : '🩺 醫館待診中（住民健康）';
       } else if (wb.type === 'repair_workshop') {
-        wb.statusText = '🧰 巡檢中（建物狀態良好）';
-      } else if (def.isGatherer && def.recipe?.output) {
-        const outRes = def.recipe.output.resource;
+        // Status already updated in 1.3 above
+      } else if (def.isGatherer && activeRecipe?.output) {
+        const outRes = activeRecipe.output.resource;
         const outCount = getBufferAmount(wb.outputBuffer, outRes);
         if (!canStoreResource(state, outRes)) {
           wb.statusText = '倉庫已滿，暫停生產';
@@ -295,7 +471,7 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
                 targetBuildingId: wb.id,
                 targetTile: forestTile,
                 resource: 'log',
-                amount: def.recipe.output.amount,
+                amount: activeRecipe.output.amount,
               };
               townie.path = path;
               townie.state = 'WALK_TO_CHOP';
@@ -308,9 +484,11 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
         } else {
           wb.statusText = '原木輸出槽已滿';
         }
-      } else if (def.isHunter && def.recipe?.output) {
-        const mainOut = def.recipe.output;
-        const extraOut = def.recipe.extraOutput;
+      } else if (def.isHunter && activeRecipe?.output) {
+        const hasArrows = (state.resources.arrows ?? 0) > 0;
+        const mainOut = activeRecipe.output;
+        const extraOut = hasArrows ? activeRecipe.extraOutput : undefined;
+        const mainAmt = hasArrows ? mainOut.amount : 1;
         const mainCount = getBufferAmount(wb.outputBuffer, mainOut.resource);
         const extraCount = extraOut ? getBufferAmount(wb.outputBuffer, extraOut.resource) : 0;
         const canStoreAll =
@@ -335,21 +513,26 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
                 targetTile: huntPt,
                 targetAnimalId: animal?.id,
                 resource: mainOut.resource,
-                amount: mainOut.amount,
+                amount: mainAmt,
                 extraResource: extraOut?.resource,
                 extraAmount: extraOut?.amount,
+                usedArrow: hasArrows,
               };
               townie.path = path;
               townie.state = 'WALK_TO_HUNT';
-              wb.statusText = animal ? '追蹤林間獵物中' : '巡邏林地狩獵中';
+              wb.statusText = hasArrows
+                ? animal
+                  ? '🏹 追蹤林間獵物中'
+                  : '🏹 巡邏林地狩獵中'
+                : '⚠️ 缺箭矢（陷阱慢速狩獵）';
               return;
             }
           } else {
             wb.statusText = '附近無森林可狩獵';
           }
         }
-      } else if (def.recipe) {
-        const out = def.recipe.output;
+      } else if (activeRecipe) {
+        const out = activeRecipe.output;
         const canStoreOut = out ? canStoreResource(state, out.resource) : true;
         const hasSpace = out
           ? getBufferAmount(wb.outputBuffer, out.resource) + out.amount <= levelOutMax
@@ -357,35 +540,57 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
 
         let hasInputs = true;
         let missingHint = '';
-        if (def.recipe.inputs && def.recipe.inputs.length > 0) {
-          const missing = def.recipe.inputs.filter(
-            (ing) => getBufferAmount(wb.inputBuffer, ing.resource) < ing.amount
-          );
+        if (activeRecipe.inputs && activeRecipe.inputs.length > 0) {
+          const primaryIng = activeRecipe.inputs[0];
+          const primaryAvail = getBufferAmount(wb.inputBuffer, primaryIng.resource);
+          const altOk =
+            activeRecipe.altInput &&
+            getBufferAmount(wb.inputBuffer, activeRecipe.altInput.resource) >=
+              activeRecipe.altInput.amount;
+
+          const missing: string[] = [];
+          if (primaryAvail < primaryIng.amount && !altOk) {
+            const altText = activeRecipe.altInput
+              ? `/${RESOURCES[activeRecipe.altInput.resource].name}`
+              : '';
+            missing.push(`${RESOURCES[primaryIng.resource].name}${altText}`);
+          }
+          for (let k = 1; k < activeRecipe.inputs.length; k++) {
+            const ing = activeRecipe.inputs[k];
+            if (getBufferAmount(wb.inputBuffer, ing.resource) < ing.amount) {
+              missing.push(RESOURCES[ing.resource].name);
+            }
+          }
           if (missing.length > 0) {
             hasInputs = false;
-            missingHint = missing.map((m) => RESOURCES[m.resource].name).join(' + ');
+            missingHint = missing.join(' + ');
           }
-        } else if (def.recipe.input) {
+        } else if (activeRecipe.input) {
           const hasPrimary =
-            getBufferAmount(wb.inputBuffer, def.recipe.input.resource) >= def.recipe.input.amount;
-          const hasAlt = def.recipe.altInput
-            ? getBufferAmount(wb.inputBuffer, def.recipe.altInput.resource) >=
-              def.recipe.altInput.amount
+            getBufferAmount(wb.inputBuffer, activeRecipe.input.resource) >=
+            activeRecipe.input.amount;
+          const hasAlt = activeRecipe.altInput
+            ? getBufferAmount(wb.inputBuffer, activeRecipe.altInput.resource) >=
+              activeRecipe.altInput.amount
             : false;
           if (!hasPrimary && !hasAlt) {
             hasInputs = false;
-            const altHint = def.recipe.altInput
-              ? ` / ${RESOURCES[def.recipe.altInput.resource].name}`
+            const altHint = activeRecipe.altInput
+              ? ` / ${RESOURCES[activeRecipe.altInput.resource].name}`
               : '';
-            missingHint = `${RESOURCES[def.recipe.input.resource].name}${altHint}`;
+            missingHint = `${RESOURCES[activeRecipe.input.resource].name}${altHint}`;
           }
         }
 
-        const farmSeasonRate =
-          wb.type === 'farm' ? getSeasonModifiers(state.season).cropRateMult : 1;
+        const isCropBuilding = wb.type === 'farm' || wb.type === 'herb_garden';
+        const baseSeasonRate = isCropBuilding ? getSeasonModifiers(state.season).cropRateMult : 1;
+        const bloomMult =
+          isCropBuilding && state.almanac?.activeEvent?.id === 'spring_bloom' ? 1.15 : 1.0;
+        const farmSeasonRate = baseSeasonRate * bloomMult;
+
         if (!canStoreOut && out) {
           wb.statusText = '倉庫已滿，暫停生產';
-        } else if (wb.type === 'farm' && farmSeasonRate <= 0) {
+        } else if (isCropBuilding && farmSeasonRate <= 0) {
           wb.isWorking = false;
           wb.statusText = '❄️ 冬季休耕（春天恢復）';
         } else if (!hasSpace && out) {
@@ -396,7 +601,11 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
           const access = getBuildingAccessTiles(state, wb);
           const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
           if (path !== null) {
-            townie.job = { kind: 'work', targetBuildingId: wb.id };
+            townie.job = {
+              kind: 'work',
+              targetBuildingId: wb.id,
+              recipeId: 'id' in activeRecipe ? activeRecipe.id : undefined,
+            };
             townie.path = path;
             townie.state = 'WALK_TO_WORK';
             wb.statusText = '工人前往上工';
@@ -438,20 +647,33 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
   rebalanceWorkers(state);
   const moodMult = getProductivityMultiplier(state);
   const hasHerbary = state.buildings.some((b) => b.type === 'herbary' && b.isConstructed);
-  const hungerRate = hasHerbary ? 2.55 : 3.1;
-  const toolsMult = state.resources.tools > 0 ? 1.15 : 1.0;
+  const toolsMult = getToolsEfficiencyInfo(state).mult;
 
   for (const townie of state.townies) {
     townie.prevX = townie.x;
     townie.prevY = townie.y;
+    const shielded = (townie.herbShieldDays ?? 0) > 0;
+    const hungerRate = shielded ? 2.25 : hasHerbary ? 2.6 : 3.1;
     townie.hunger = Math.min(100, townie.hunger + dt * hungerRate);
-    if (
+
+    const isWorkingState =
       townie.state !== 'IDLE' &&
       townie.state !== 'RESTING' &&
       townie.state !== 'WALK_TO_REST' &&
-      townie.state !== 'EATING'
-    ) {
-      townie.energy = Math.max(0, (townie.energy ?? 100) - dt * 2.2);
+      townie.state !== 'LEISURING' &&
+      townie.state !== 'WALK_TO_LEISURE' &&
+      townie.state !== 'HEALING' &&
+      townie.state !== 'WALK_TO_HEAL' &&
+      townie.state !== 'EATING';
+
+    if (isWorkingState && (townie.roleType ?? 'worker') === 'worker') {
+      const drain = getTownieFatigueDrain(state, townie);
+      townie.energy = Math.max(0, (townie.energy ?? 100) - dt * drain);
+      townie.leisureNeed = Math.min(100, (townie.leisureNeed ?? 0) + dt * 0.55);
+      // Heavy work without leisure increases slight sickness risk
+      if ((townie.leisureNeed ?? 0) > 95 && !townie.isSick && !shielded && Math.random() < dt * 0.002) {
+        townie.isSick = true;
+      }
     }
 
     switch (townie.state) {
@@ -472,11 +694,122 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
       }
 
       case 'RESTING': {
-        townie.energy = Math.min(100, (townie.energy ?? 100) + dt * 18);
+        const restTarget = getBuildingById(state, townie.job?.targetBuildingId);
+        const isCamp = restTarget?.type === 'labor_camp';
+        const homeHasHomemaker =
+          !isCamp &&
+          restTarget?.type === 'townhouse' &&
+          state.townies.some(
+            (t) => t.homeBuildingId === restTarget.id && (t.roleType ?? 'worker') === 'homemaker'
+          );
+        const furnMult = (state.resources.furniture ?? 0) > 0 ? 1.25 : 1.0;
+        const rate = (isCamp ? 24 : 18) * (homeHasHomemaker ? 1.2 : 1.0) * furnMult;
+        townie.energy = Math.min(100, (townie.energy ?? 100) + dt * rate);
+        townie.leisureNeed = Math.max(0, (townie.leisureNeed ?? 0) - dt * 3);
         if (townie.energy >= 95) {
           townie.job = null;
           townie.state = 'IDLE';
           townie.idleCooldown = 0.2;
+        }
+        break;
+      }
+
+      case 'WALK_TO_LEISURE': {
+        if (advanceAlongPath(state, townie, dt)) {
+          townie.state = 'LEISURING';
+          townie.actionTimer = 4.0;
+        }
+        break;
+      }
+
+      case 'LEISURING': {
+        townie.actionTimer -= dt;
+        townie.energy = Math.min(100, (townie.energy ?? 100) + dt * 12);
+        if (townie.actionTimer <= 0) {
+          townie.leisureNeed = 0;
+          const spot = getBuildingById(state, townie.job?.targetBuildingId);
+          if (spot) {
+            bus.emit('floating:spawn', {
+              gx: spot.x + spot.width * 0.5,
+              gy: spot.y + spot.height * 0.5,
+              text: spot.type === 'church' ? '⛪ 祈禱休憩' : '🍻 休假舒壓',
+              color: '#bae6fd',
+            });
+          }
+          townie.job = null;
+          townie.state = 'IDLE';
+          townie.idleCooldown = 0.2;
+        }
+        break;
+      }
+
+      case 'WALK_TO_HEAL': {
+        if (advanceAlongPath(state, townie, dt)) {
+          townie.state = 'HEALING';
+          townie.actionTimer = 4.0;
+        }
+        break;
+      }
+
+      case 'HEALING': {
+        townie.actionTimer -= dt;
+        if (townie.actionTimer <= 0) {
+          const inf = getBuildingById(state, townie.job?.targetBuildingId);
+          let consumedHerb = false;
+          if (inf && (inf.inputBuffer.herbs ?? 0) > 0) {
+            addBufferAmount(inf.inputBuffer, 'herbs', -1);
+            consumedHerb = true;
+          } else if ((state.resources.herbs ?? 0) > 0) {
+            state.resources.herbs -= 1;
+            consumedHerb = true;
+          }
+          if (consumedHerb) {
+            townie.isSick = false;
+            townie.herbShieldDays = 2;
+            townie.energy = Math.max(65, townie.energy ?? 65);
+            if (state.almanac) state.almanac.healingsCompleted += 1;
+            bus.emit('floating:spawn', {
+              gx: townie.x + 0.5,
+              gy: townie.y + 0.5,
+              text: '🩺 痊癒!',
+              color: '#86efac',
+            });
+            bus.emit('hud:update');
+          }
+          townie.job = null;
+          townie.state = 'IDLE';
+          townie.idleCooldown = 0.3;
+        }
+        break;
+      }
+
+      case 'WALK_TO_HERBARY': {
+        if (advanceAlongPath(state, townie, dt)) {
+          townie.state = 'BUYING_HERBS';
+          townie.actionTimer = 1.5;
+        }
+        break;
+      }
+
+      case 'BUYING_HERBS': {
+        townie.actionTimer -= dt;
+        if (townie.actionTimer <= 0) {
+          const herbary = getBuildingById(state, townie.job?.targetBuildingId);
+          if (herbary && (herbary.inputBuffer.herbs ?? 0) > 0) {
+            addBufferAmount(herbary.inputBuffer, 'herbs', -1);
+            state.resources.gold += 3;
+            townie.herbShieldDays = 3;
+            bus.emit('floating:spawn', {
+              gx: herbary.x + 0.5,
+              gy: herbary.y + 0.5,
+              text: '🌿 +3g 購草',
+              color: '#86efac',
+            });
+            bus.emit('hud:update');
+          }
+          townie.job = null;
+          townie.state = 'IDLE';
+          townie.idleCooldown = 0.4;
         }
         break;
       }
@@ -492,22 +825,28 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
       case 'EATING': {
         townie.actionTimer -= dt;
         if (townie.actionTimer <= 0) {
-          if (state.resources.raw_meat > 0) {
+          if ((state.resources.raw_meat ?? 0) > 0) {
             state.resources.raw_meat -= 1;
             townie.hunger = 0;
             state.economy.fedCountThisDay += 1;
             bus.emit('hud:update');
-          } else if (state.resources.fish > 0) {
+          } else if ((state.resources.fish ?? 0) > 0) {
             state.resources.fish -= 1;
             townie.hunger = 0;
             state.economy.fedCountThisDay += 1;
             bus.emit('hud:update');
-          } else if (state.resources.bread > 0) {
+          } else if ((state.resources.bread ?? 0) > 0) {
             state.resources.bread -= 1;
             townie.hunger = 0;
             state.economy.fedCountThisDay += 1;
             bus.emit('hud:update');
-          } else if (state.resources.cured_meat > 0) {
+          } else if ((state.resources.sausage ?? 0) > 0) {
+            state.resources.sausage -= 1;
+            townie.hunger = 0;
+            townie.energy = Math.min(100, (townie.energy ?? 100) + 12);
+            state.economy.fedCountThisDay += 1;
+            bus.emit('hud:update');
+          } else if ((state.resources.cured_meat ?? 0) > 0) {
             state.resources.cured_meat -= 1;
             townie.hunger = 0;
             state.economy.fedCountThisDay += 1;
@@ -545,12 +884,13 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           townie.idleCooldown = 0.2;
           break;
         }
+        const sickRate = townie.isSick ? 0.6 : 1.0;
         if (site.isUpgrading) {
           const upgDur = Math.max(4, site.upgradeDurationSec ?? 10);
           site.isWorking = true;
           site.upgradeProgress = Math.min(
             1,
-            (site.upgradeProgress ?? 0) + (dt / upgDur) * moodMult * toolsMult
+            (site.upgradeProgress ?? 0) + (dt / upgDur) * moodMult * toolsMult * sickRate
           );
           site.statusText = `⬆️ 升級施工中 (${Math.min(99, Math.floor((site.upgradeProgress ?? 0) * 100))}%)`;
           if (site.upgradeProgress >= 1) {
@@ -567,7 +907,7 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
         site.isWorking = true;
         site.constructionProgress = Math.min(
           1,
-          site.constructionProgress + (dt / buildDur) * moodMult * toolsMult
+          site.constructionProgress + (dt / buildDur) * moodMult * toolsMult * sickRate
         );
         site.statusText = `施工建造中 (${Math.min(99, Math.floor(site.constructionProgress * 100))}%)`;
 
@@ -589,7 +929,7 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           }
           const def = BUILDINGS[wb.type];
           townie.state = 'CHOPPING';
-          townie.actionTimer = (def.recipe?.durationSec ?? 8) / moodMult;
+          townie.actionTimer = (def.recipe?.durationSec ?? 8) / (moodMult * (townie.isSick ? 0.6 : 1));
           wb.isWorking = true;
           wb.statusText = '伐木作業中';
         }
@@ -602,7 +942,7 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           cancelTownieJob(state, townie.id);
           break;
         }
-        const totalDur = (BUILDINGS[wb.type].recipe?.durationSec ?? 8) / moodMult;
+        const totalDur = (BUILDINGS[wb.type].recipe?.durationSec ?? 8) / (moodMult * (townie.isSick ? 0.6 : 1));
         townie.actionTimer -= dt;
         wb.productionProgress = Math.max(0, Math.min(1, 1 - townie.actionTimer / totalDur));
 
@@ -640,10 +980,21 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
             break;
           }
           const def = BUILDINGS[wb.type];
+          const baseDur = def.recipe?.durationSec ?? 9;
+          let usedArrow = Boolean(townie.job?.usedArrow) && (state.resources.arrows ?? 0) > 0;
+          if (usedArrow) {
+            state.resources.arrows -= 1;
+          } else if (townie.job) {
+            townie.job.usedArrow = false;
+            townie.job.amount = 1;
+            townie.job.extraResource = undefined;
+            townie.job.extraAmount = undefined;
+          }
+          const durMult = usedArrow ? 1.0 : 1.6;
           townie.state = 'HUNTING';
-          townie.actionTimer = (def.recipe?.durationSec ?? 9) / (moodMult * toolsMult);
+          townie.actionTimer = (baseDur * durMult) / (moodMult * toolsMult * (townie.isSick ? 0.6 : 1));
           wb.isWorking = true;
-          wb.statusText = '林間狩獵中 🏹';
+          wb.statusText = usedArrow ? '🏹 林間射獵中' : '⚠️ 缺箭矢（陷阱慢速狩獵）';
         }
         break;
       }
@@ -654,7 +1005,10 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           cancelTownieJob(state, townie.id);
           break;
         }
-        const totalDur = (BUILDINGS[wb.type].recipe?.durationSec ?? 9) / (moodMult * toolsMult);
+        const durMult = townie.job?.usedArrow ? 1.0 : 1.6;
+        const totalDur =
+          ((BUILDINGS[wb.type].recipe?.durationSec ?? 9) * durMult) /
+          (moodMult * toolsMult * (townie.isSick ? 0.6 : 1));
         townie.actionTimer -= dt;
         wb.productionProgress = Math.max(0, Math.min(1, 1 - townie.actionTimer / totalDur));
 
@@ -665,7 +1019,7 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
             const idx = state.wildlife.findIndex((w) => w.id === townie.job!.targetAnimalId);
             if (idx !== -1) state.wildlife.splice(idx, 1);
           }
-          const amt = townie.job?.amount ?? 2;
+          const amt = townie.job?.amount ?? 1;
           const mainRes = townie.job?.resource ?? 'raw_meat';
           townie.carrying = { resource: mainRes, amount: amt };
           const access = getBuildingAccessTiles(state, wb);
@@ -694,14 +1048,17 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
             cancelTownieJob(state, townie.id);
             break;
           }
-          const def = BUILDINGS[wb.type];
-          if (!def.recipe) {
+          const recipe = getActiveRecipe(wb);
+          if (!recipe) {
             cancelTownieJob(state, townie.id);
             break;
           }
-          const seasonMult =
-            wb.type === 'farm' ? getSeasonModifiers(state.season).cropRateMult : 1;
-          if (wb.type === 'farm' && seasonMult <= 0) {
+          const isCropBuilding = wb.type === 'farm' || wb.type === 'herb_garden';
+          const baseSeasonRate = isCropBuilding ? getSeasonModifiers(state.season).cropRateMult : 1;
+          const bloomMult =
+            isCropBuilding && state.almanac?.activeEvent?.id === 'spring_bloom' ? 1.15 : 1.0;
+          const seasonMult = baseSeasonRate * bloomMult;
+          if (isCropBuilding && seasonMult <= 0) {
             wb.isWorking = false;
             wb.statusText = '❄️ 冬季休耕（春天恢復）';
             townie.job = null;
@@ -709,51 +1066,70 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
             break;
           }
 
-          let duration = def.recipe.durationSec;
-          if (def.recipe.inputs && def.recipe.inputs.length > 0) {
-            const ready = def.recipe.inputs.every(
-              (ing) => getBufferAmount(wb.inputBuffer, ing.resource) >= ing.amount
-            );
-            if (!ready) {
+          let duration = recipe.durationSec;
+          if (recipe.inputs && recipe.inputs.length > 0) {
+            const primaryIng = recipe.inputs[0];
+            const primaryOk = getBufferAmount(wb.inputBuffer, primaryIng.resource) >= primaryIng.amount;
+            const altOk =
+              !primaryOk &&
+              recipe.altInput &&
+              getBufferAmount(wb.inputBuffer, recipe.altInput.resource) >= recipe.altInput.amount;
+            let secondaryOk = true;
+            for (let k = 1; k < recipe.inputs.length; k++) {
+              if (getBufferAmount(wb.inputBuffer, recipe.inputs[k].resource) < recipe.inputs[k].amount) {
+                secondaryOk = false;
+                break;
+              }
+            }
+            if ((!primaryOk && !altOk) || !secondaryOk) {
               townie.job = null;
               townie.state = 'IDLE';
-              wb.statusText = '等待鍛造原料';
+              wb.statusText = '等待原料';
               break;
             }
-            for (const ing of def.recipe.inputs) {
-              addBufferAmount(wb.inputBuffer, ing.resource, -ing.amount);
+            if (primaryOk) {
+              addBufferAmount(wb.inputBuffer, primaryIng.resource, -primaryIng.amount);
+            } else if (recipe.altInput) {
+              addBufferAmount(wb.inputBuffer, recipe.altInput.resource, -recipe.altInput.amount);
+              duration = recipe.altInput.durationSec ?? duration;
             }
-          } else if (def.recipe.input) {
-            const primaryAvail = getBufferAmount(wb.inputBuffer, def.recipe.input.resource);
-            if (primaryAvail >= def.recipe.input.amount) {
-              addBufferAmount(wb.inputBuffer, def.recipe.input.resource, -def.recipe.input.amount);
+            for (let k = 1; k < recipe.inputs.length; k++) {
+              addBufferAmount(wb.inputBuffer, recipe.inputs[k].resource, -recipe.inputs[k].amount);
+            }
+          } else if (recipe.input) {
+            const primaryAvail = getBufferAmount(wb.inputBuffer, recipe.input.resource);
+            if (primaryAvail >= recipe.input.amount) {
+              addBufferAmount(wb.inputBuffer, recipe.input.resource, -recipe.input.amount);
             } else if (
-              def.recipe.altInput &&
-              getBufferAmount(wb.inputBuffer, def.recipe.altInput.resource) >=
-                def.recipe.altInput.amount
+              recipe.altInput &&
+              getBufferAmount(wb.inputBuffer, recipe.altInput.resource) >=
+                recipe.altInput.amount
             ) {
               addBufferAmount(
                 wb.inputBuffer,
-                def.recipe.altInput.resource,
-                -def.recipe.altInput.amount
+                recipe.altInput.resource,
+                -recipe.altInput.amount
               );
-              duration = def.recipe.altInput.durationSec ?? duration;
+              duration = recipe.altInput.durationSec ?? duration;
             } else {
               townie.job = null;
               townie.state = 'IDLE';
-              wb.statusText = `等待原料: ${RESOURCES[def.recipe.input.resource].name}`;
+              wb.statusText = `等待原料: ${RESOURCES[recipe.input.resource].name}`;
               break;
             }
           }
 
           const levelMult = 1 + Math.max(0, (wb.level ?? 1) - 1) * 0.25;
+          const sickRate = townie.isSick ? 0.6 : 1.0;
           townie.state = 'WORKING';
-          townie.actionTimer = duration / (moodMult * toolsMult * levelMult * seasonMult);
+          townie.actionTimer = duration / (moodMult * toolsMult * levelMult * seasonMult * sickRate);
           wb.isWorking = true;
           wb.productionProgress = 0;
-          wb.statusText = def.recipe.output
-            ? `生產中 (${RESOURCES[def.recipe.output.resource].name})`
-            : '營業服務中 🍺';
+          wb.statusText = recipe.output
+            ? `生產中 (${RESOURCES[recipe.output.resource].name})`
+            : recipe.goldOutput
+              ? '鑄幣鍛造中 💰'
+              : '營業服務中 🍺';
         }
         break;
       }
@@ -765,10 +1141,13 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           cancelTownieJob(state, townie.id);
           break;
         }
-        const def = BUILDINGS[wb.type];
-        const seasonMult =
-          wb.type === 'farm' ? getSeasonModifiers(state.season).cropRateMult : 1;
-        if (wb.type === 'farm' && seasonMult <= 0) {
+        const recipe = getActiveRecipe(wb);
+        const isCropBuilding = wb.type === 'farm' || wb.type === 'herb_garden';
+        const baseSeasonRate = isCropBuilding ? getSeasonModifiers(state.season).cropRateMult : 1;
+        const bloomMult =
+          isCropBuilding && state.almanac?.activeEvent?.id === 'spring_bloom' ? 1.15 : 1.0;
+        const seasonMult = baseSeasonRate * bloomMult;
+        if (isCropBuilding && seasonMult <= 0) {
           wb.isWorking = false;
           wb.statusText = '❄️ 冬季休耕（春天恢復）';
           townie.job = null;
@@ -776,22 +1155,37 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           break;
         }
         const levelMult = 1 + Math.max(0, (wb.level ?? 1) - 1) * 0.25;
-        const totalDur = (def.recipe?.durationSec ?? 6) / (moodMult * toolsMult * levelMult * seasonMult);
+        const sickRate = townie.isSick ? 0.6 : 1.0;
+        const totalDur =
+          (recipe?.durationSec ?? 6) / (moodMult * toolsMult * levelMult * seasonMult * sickRate);
         townie.actionTimer -= dt;
         wb.productionProgress = Math.max(0, Math.min(1, 1 - townie.actionTimer / totalDur));
 
         if (townie.actionTimer <= 0) {
           wb.isWorking = false;
           wb.productionProgress = 0;
-          if (def.recipe?.output) {
-            const out = def.recipe.output;
+          if (recipe?.output) {
+            const out = recipe.output;
             addBufferAmount(wb.outputBuffer, out.resource, out.amount);
+            if (recipe.extraOutput) {
+              addBufferAmount(wb.outputBuffer, recipe.extraOutput.resource, recipe.extraOutput.amount);
+            }
             bus.emit('floating:spawn', {
               gx: wb.x + wb.width * 0.5,
               gy: wb.y + wb.height * 0.5,
               text: `+${out.amount} ${RESOURCES[out.resource].icon}`,
               color: '#fef08a',
             });
+          } else if (recipe?.goldOutput) {
+            state.resources.gold += recipe.goldOutput;
+            bus.emit('sound:play', 'coin');
+            bus.emit('floating:spawn', {
+              gx: wb.x + wb.width * 0.5,
+              gy: wb.y + wb.height * 0.5,
+              text: `+${recipe.goldOutput} 💰`,
+              color: '#fde047',
+            });
+            bus.emit('hud:update');
           } else if (wb.type === 'tavern') {
             bus.emit('floating:spawn', {
               gx: wb.x + wb.width * 0.5,
@@ -838,7 +1232,7 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
         addBufferAmount(src.reservedOut, res, -amt);
         let taken = 0;
         if ((BUILDINGS[src.type].storageCapacity ?? 0) > 0) {
-          taken = Math.min(amt, state.resources[res]);
+          taken = Math.min(amt, state.resources[res] ?? 0);
           state.resources[res] -= taken;
         } else {
           taken = Math.min(amt, getBufferAmount(src.outputBuffer, res));
@@ -912,7 +1306,9 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           bus.emit('floating:spawn', {
             gx: dst.x + 0.5,
             gy: dst.y + 0.5,
-            text: `+${carrying.amount} 🥩 +${job.extraAmount ?? 1} 獸皮`,
+            text: job.extraAmount
+              ? `+${carrying.amount} 🥩 +${job.extraAmount} 獸皮`
+              : `+${carrying.amount} 🥩`,
             color: '#fca5a5',
           });
         } else if (!dst.isConstructed || dst.isUpgrading) {
@@ -986,6 +1382,7 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           b.isOnFire = false;
           b.fireProgress = 0;
           b.statusText = b.targetWorkers === 0 ? '已停工（未指派人力）' : '待機中';
+          if (state.almanac) state.almanac.firesExtinguished += 1;
           bus.emit('floating:spawn', {
             gx: b.x + b.width * 0.5,
             gy: b.y + b.height * 0.5,
@@ -1030,11 +1427,19 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           townie.idleCooldown = 0.2;
           break;
         }
+        const cost = getArtisanRepairCost(b);
         if (b.isDamaged) {
           b.repairProgress = Math.min(100, (b.repairProgress ?? 0) + dt * 20);
           b.statusText = `🛠️ 搶修重建中 (${Math.floor(b.repairProgress)}%)`;
           if (b.repairProgress >= 100) {
-            completeBuildingRepair(bus, b);
+            if (!canAfford(state, cost)) {
+              b.repairProgress = 95;
+              b.statusText = '⚠️ 缺木板/石材/金幣暫停修繕';
+            } else {
+              spendCost(state, cost);
+              completeBuildingRepair(bus, b);
+              if (state.almanac) state.almanac.repairsCompleted += 1;
+            }
             townie.job = null;
             townie.state = 'IDLE';
             townie.idleCooldown = 0.2;
@@ -1043,15 +1448,22 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           b.condition = Math.min(100, (b.condition ?? 100) + dt * 22);
           b.statusText = `🧰 工匠保養修繕中 (${Math.floor(b.condition)}%)`;
           if (b.condition >= 100) {
-            b.condition = 100;
-            b.statusText = b.targetWorkers === 0 ? '已停工（未指派人力）' : '待機中';
-            bus.emit('floating:spawn', {
-              gx: b.x + b.width * 0.5,
-              gy: b.y + b.height * 0.5,
-              text: '🧰 保養翻新',
-              color: '#86efac',
-            });
-            bus.emit('hud:update');
+            if (!canAfford(state, cost)) {
+              b.condition = 95;
+              b.statusText = '⚠️ 缺木板/金幣暫停保養';
+            } else {
+              spendCost(state, cost);
+              b.condition = 100;
+              b.statusText = b.targetWorkers === 0 ? '已停工（未指派人力）' : '待機中';
+              if (state.almanac) state.almanac.repairsCompleted += 1;
+              bus.emit('floating:spawn', {
+                gx: b.x + b.width * 0.5,
+                gy: b.y + b.height * 0.5,
+                text: `🧰 修繕 (-${cost.plank ?? 0}🪵 -${cost.gold ?? 0}💰)`,
+                color: '#86efac',
+              });
+              bus.emit('hud:update');
+            }
             townie.job = null;
             townie.state = 'IDLE';
             townie.idleCooldown = 0.2;
@@ -1066,11 +1478,23 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
 export function getTownieStateLabel(townie: TownieInstance): string {
   switch (townie.state) {
     case 'IDLE':
-      return '待機中';
+      return (townie.roleType ?? 'worker') === 'homemaker' ? '居家照料家務 🏡' : '待機中';
     case 'WALK_TO_REST':
-      return '返家休息中';
+      return '前往工寮／返家休息';
     case 'RESTING':
-      return '居家休息中 💤';
+      return '休息回復體力 💤';
+    case 'WALK_TO_LEISURE':
+      return '前往休假放鬆';
+    case 'LEISURING':
+      return '休假舒壓中 🍻';
+    case 'WALK_TO_HEAL':
+      return '前往醫館就診 🤒';
+    case 'HEALING':
+      return '醫館診治中 🩺';
+    case 'WALK_TO_HERBARY':
+      return '前往草藥鋪買藥草';
+    case 'BUYING_HERBS':
+      return '購買藥草養生 🌿';
     case 'WALK_TO_PICKUP':
       return '前往領取物資';
     case 'PICKUP_ACTION':
@@ -1092,7 +1516,7 @@ export function getTownieStateLabel(townie: TownieInstance): string {
     case 'WALK_TO_HUNT':
       return '前往森林狩獵';
     case 'HUNTING':
-      return '獵捕野味中';
+      return townie.job?.usedArrow ? '射獵野味中 🏹' : '陷阱狩獵中';
     case 'WALK_TO_EAT':
       return '前往取糧';
     case 'EATING':

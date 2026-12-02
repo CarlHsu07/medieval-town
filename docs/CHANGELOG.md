@@ -1,5 +1,25 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v2.0.0 (四礦分類熔煉與軍工家具鏈、農畜醫衛與家居分工、商隊驛站貿易與雙排不跳動介面)
+- **Mineral Deposits, Smelting Intermediates & Multi-Recipe Industrial/Military/Furniture Chain**:
+  - `WorldMap.ts` 擴充石材（`stone`）、陶土（`clay`，河岸優先）、鐵（`iron`）、金（`gold`）四類獨立礦脈生成與地圖切換保底，並強化鄰近判定 `isNearDeposit`。
+  - 新增 `14` 種建築（共 `44` 種）與 `14` 種物資（共 `34` 種）：採礦與熔煉鏈新增 **黏土坑 (`clay_pit`)**、**金礦坑 (`gold_mine`)**、**熔煉爐 (`smelter`)**（產出 `iron_ingot` 鐵錠與 `gold_bar` 金塊中間物），且鐵礦/金礦場皆可於檢查器切換兼採石材。
+  - 擴充中後段工藝與軍備：**陶器窯 (`pottery_kiln`)** 燒製 `pottery`（倉庫有陶器時生鮮每日腐敗減半）；**鍛造坊 (`blacksmith`)** 改用 `iron_ingot + charcoal` 並可切換工具 `tools` 或鐵製五金 `iron_goods`；新增 **家具坊 (`furniture_shop`)**（`plank + iron_goods → furniture`，提升休息恢復 `+25%` 與民心 `+5`）、**金工坊 (`goldsmith`)**（`jewelry` 金飾 `+4` 民心 或 鑄幣 `+30g`）、**製箭坊 (`fletcher`)**（鐵礦或木材+石材製箭）、**軍械坊 (`armory`)**（`sword`、`armor` 軍備預備鏈）。
+  - 燃燒建築新增燃料消耗：麵包坊、燻肉坊、陶器窯、釀酒廠需消耗 `log`；熔煉爐、鍛造坊、軍械坊、金工坊需消耗 `charcoal`。
+  - `hunter_lodge` 優先消耗箭矢 `arrows` 射獵 `2 raw_meat + 1 hide`；無箭時自動啟用防死鎖陷阱模式（`1.6×` 工時產 `1 raw_meat`）。
+- **Real Economic Balance & Artisan Costs (`EconomySystem.ts` / `TownieAI.ts` / `BuildingSystem.ts`)**:
+  - 移除「1 支工具即全鎮永久 +15%」機制，改依活躍工坊覆蓋率分級加速（`0 → 1.0×`、半覆蓋 `→ 1.07×`、滿覆蓋 `→ 1.15×`），並隨每日運作場數累積損耗工具（`activeSites × 0.18/日`）。
+  - **修繕工坊 (`repair_workshop`)** 工匠巡檢修繕改為實際扣除城鎮物資與金幣（一般保養 `1 木板+2 金幣`、大修/火損 `2 木板+1 石材+5 金幣`），原料或資金不足時顯示缺料停修提示。
+  - 水井（`well`）累積民心上限下修至 `+8`；每日腐敗安全庫存改採人口動態門檻 `Math.max(12, Math.ceil(pop * 0.6))`；`getNearestFoodHub` 納入社政廳（`town_hall`）作為就近取糧樞紐。
+- **Livestock, Herbs, Health, Household Split & Fatigue Tiers**:
+  - 新增 **藥草園 (`herb_garden`)**、**養豬場 (`pig_farm`)**（`wheat + water → pig`）、**肉舖 (`butcher`)**（可切換殺豬 `3 raw_meat + 1 hide` 或加工 `sausage` 香腸），以及 **藥劑醫館 (`infirmary`)** 由駐守醫師消耗藥草治療生病居民（`WALK_TO_HEAL` / `HEALING`）。保留 **草藥鋪 (`herbary`)** 供民眾自主購草（+3 金幣、獲 `herbShieldDays` 養生抗病盾）。
+  - 實作 **居家分工（`roleType: 'homemaker'`）**：每戶每第 3 名成員為留家照料家眷（不列入工人/搬運池，居家休息回復 `+20%`），並於頂部人口膠囊旁顯示即時 `#res-carriers`（`📦N` 自由搬運工數）。
+  - 依工作類型區分體力消耗級距（`heavy: 3.0/s`、`medium: 2.0/s`、`light: 1.2/s`），新增 **工寮 (`labor_camp`)** 供遠距礦林區勞工就近快速回血，並新增 `leisureNeed` 與休假消遣狀態機（`WALK_TO_LEISURE` / `LEISURING`）。
+- **Trading Post, Almanac, Hotspot Patrol & Mobile UX**:
+  - 新增 `2×2` 全地形通用 **馬車驛站 (`trading_post`)** 與獨立模組 `TradeSystem.ts`（每 2 天更新季節商隊特惠、手動買賣與自動貿易上下限規則）。
+  - 新增 `AlmanacSystem.ts` 城鎮年鑑（爵位稱號、6 項王國里程碑與季節動態事件）與 `scanBuildingHotspots()` 建築熱點快跳膠囊 `#btn-hotspots`。
+  - 拆解模態視窗為 `src/ui/modals/` 8 個獨立模組並全面升級為固定 `.modal-header` + `.modal-scroll-body` 結構；`ResourcesModal.ts` 改用 **雙排不跳動卡片 + `[🤖 自動 / ✋ 手動]` 記憶按鈕 + `±100` 步進 + 原位文字更新**，徹底消除捲動或點擊時按鈕跳動；建造列擴為 6 分類與連續建造切換 `#btn-continuous-build`；`SaveManager.ts` 升級 v3 `packedTiles` RLE 壓縮存檔並向下相容 v1/v2 舊檔。
+
 ## v1.9.0 (藍圖備料工地、升級工時、建築老化與修繕工坊、人力休息與行動端介面精修)
 - **Blueprint & Site Logistics (`BuildingSystem.ts` / `LogisticsManager.ts`)**: `placeBuilding` 改為僅預扣金幣並生成藍圖（`constructionCost` + `constructionDelivered`），`LogisticsManager` Priority 0.5 由搬運工搬齊現場建材後才開放 `BUILDING` 施工；未開工藍圖於 `demolishAt` 取消可 **100% 全額退還金幣與已搬運建材**。
 - **Timed Upgrades**: `upgradeBuilding` 改為非同步施工模式（`isUpgrading` / `upgradeProgress`），高階升級成本（`getUpgradeCost`）導入額外石材與 Lv.3 工具需求，工時依等級延長（`getUpgradeDurationSec`）並支援 `cancelBuildingUpgrade` 全額退料。

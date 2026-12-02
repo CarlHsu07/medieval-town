@@ -6,12 +6,14 @@ export const LOGIC_DT = 1 / LOGIC_HZ;
 export const DAY_DURATION_SEC = 30; // 1 game day = 30 seconds at 1x speed
 export const DAYS_PER_SEASON = 4;
 
-export type TerrainType = 'grass' | 'water' | 'forest' | 'stone';
+export type TerrainType = 'grass' | 'water' | 'forest' | 'stone' | 'clay';
+export type DepositType = 'stone' | 'clay' | 'iron' | 'gold';
 export type TerrainPreset = 'valley' | 'plains' | 'archipelago' | 'highlands';
 export type MapSizePreset = 32 | 48 | 64 | 80;
 export type DifficultyPreset = 'easy' | 'normal' | 'hard';
 export type SeasonType = 'spring' | 'summer' | 'autumn' | 'winter';
-export type ResourceCategory = 'build' | 'food' | 'craft';
+export type ResourceCategory = 'build' | 'food' | 'craft' | 'military';
+export type FatigueTier = 'light' | 'medium' | 'heavy';
 
 export interface NewGameOptions {
   mapSize: MapSizePreset;
@@ -25,46 +27,69 @@ export type ResourceType =
   | 'log'
   | 'plank'
   | 'stone'
+  | 'clay'
   | 'charcoal'
   | 'iron_ore'
+  | 'iron_ingot'
+  | 'gold_ore'
+  | 'gold_bar'
   | 'tools'
+  | 'iron_goods'
   | 'wheat'
   | 'flour'
   | 'bread'
   | 'fish'
   | 'raw_meat'
   | 'cured_meat'
+  | 'sausage'
+  | 'pig'
+  | 'herbs'
   | 'ale'
   | 'wool'
   | 'fabric'
   | 'clothes'
   | 'hide'
   | 'leather'
-  | 'boots';
+  | 'boots'
+  | 'pottery'
+  | 'furniture'
+  | 'jewelry'
+  | 'arrows'
+  | 'sword'
+  | 'armor';
 
-export type BuildingCategory = 'road' | 'civic' | 'gather' | 'craft' | 'hub';
+export type BuildingCategory = 'road' | 'civic' | 'gather' | 'industry' | 'craft' | 'hub';
 
 export type BuildingType =
   | 'road'
   | 'cobble_road'
   | 'townhouse'
+  | 'labor_camp'
   | 'well'
   | 'fire_tower'
   | 'repair_workshop'
   | 'herbary'
+  | 'infirmary'
   | 'tavern'
   | 'church'
   | 'woodcutter'
   | 'hunter_lodge'
   | 'farm'
+  | 'herb_garden'
   | 'sheep_farm'
+  | 'pig_farm'
   | 'quarry'
+  | 'clay_pit'
   | 'iron_mine'
+  | 'gold_mine'
   | 'fisherman'
   | 'sawmill'
   | 'charcoal_kiln'
+  | 'smelter'
+  | 'pottery_kiln'
   | 'windmill'
   | 'bakery'
+  | 'butcher'
   | 'smokehouse'
   | 'brewery'
   | 'weaver'
@@ -72,8 +97,13 @@ export type BuildingType =
   | 'tannery'
   | 'cobbler'
   | 'blacksmith'
+  | 'furniture_shop'
+  | 'goldsmith'
+  | 'fletcher'
+  | 'armory'
   | 'warehouse'
   | 'market'
+  | 'trading_post'
   | 'town_hall';
 
 export type ToolMode =
@@ -112,6 +142,7 @@ export interface TileData {
   x: number;
   y: number;
   terrain: TerrainType;
+  depositType?: DepositType;
   variant: number;
   treeHealth: number; // 0 = felled stump, 1..35 = sapling, 36..74 = young, 75..100 = mature
   buildingId: string | null;
@@ -132,7 +163,13 @@ export interface BuildingRecipe {
   altInput?: { resource: ResourceType; amount: number; durationSec?: number };
   output?: RecipeIngredient;
   extraOutput?: RecipeIngredient; // Secondary byproduct (e.g., Hunter -> Raw Meat + Hide)
+  goldOutput?: number; // Direct coin minting (e.g., Goldsmith -> Gold Coins)
   durationSec: number;
+}
+
+export interface NamedBuildingRecipe extends BuildingRecipe {
+  id: string;
+  label: string;
 }
 
 export interface BuildingDef {
@@ -146,17 +183,19 @@ export interface BuildingDef {
   buildTimeSec: number;
   workersNeeded: number;
   housingCapacity: number;
-  storageCapacity?: number; // Warehouse capacity contribution
-  fireProtectionRadius?: number; // Fire watchtower surveillance radius
-  fireRisk?: number; // Relative fire ignition risk while operating
+  storageCapacity?: number;
+  fireProtectionRadius?: number;
+  fireRisk?: number;
+  fatigueTier?: FatigueTier;
   inputMax: number;
   outputMax: number;
   recipe?: BuildingRecipe;
+  recipes?: NamedBuildingRecipe[];
   isGatherer?: boolean;
   isHunter?: boolean;
-  isPassiveProducer?: boolean; // e.g., Well & Fire Tower cistern passively fill water buffer
+  isPassiveProducer?: boolean;
   requiresWaterAdjacent?: boolean;
-  requiresStoneNearby?: boolean;
+  requiresDeposit?: DepositType | DepositType[];
   happinessBonus?: number;
   dailyCommerceGold?: number;
   icon: string;
@@ -171,6 +210,7 @@ export interface BuildingInstance {
   height: number;
   level: number;
   targetWorkers: number;
+  selectedRecipeId?: string;
   isConstructed: boolean;
   constructionProgress: number; // 0..1
   constructionCost?: ResourceCost;
@@ -194,6 +234,8 @@ export interface BuildingInstance {
   unreachableCooldown: number;
 }
 
+export type TownieRoleType = 'worker' | 'homemaker';
+
 export type TownieState =
   | 'IDLE'
   | 'WALK_TO_BUILD'
@@ -204,6 +246,12 @@ export type TownieState =
   | 'REPAIRING'
   | 'WALK_TO_REST'
   | 'RESTING'
+  | 'WALK_TO_LEISURE'
+  | 'LEISURING'
+  | 'WALK_TO_HEAL'
+  | 'HEALING'
+  | 'WALK_TO_HERBARY'
+  | 'BUYING_HERBS'
   | 'WALK_TO_PICKUP'
   | 'PICKUP_ACTION'
   | 'WALK_TO_DELIVER'
@@ -222,6 +270,9 @@ export type TownieJobKind =
   | 'extinguish'
   | 'repair'
   | 'rest'
+  | 'leisure'
+  | 'heal'
+  | 'herbary'
   | 'haul'
   | 'work'
   | 'chop'
@@ -238,11 +289,14 @@ export interface TownieJob {
   amount?: number;
   extraResource?: ResourceType;
   extraAmount?: number;
+  recipeId?: string;
+  usedArrow?: boolean;
 }
 
 export interface TownieInstance {
   id: string;
   name: string;
+  roleType?: TownieRoleType;
   homeBuildingId: string;
   workBuildingId: string | null;
   tunicColor: string;
@@ -256,7 +310,10 @@ export interface TownieInstance {
   carrying: { resource: ResourceType; amount: number } | null;
   job: TownieJob | null;
   hunger: number;
-  energy?: number; // 0..100 stamina; low energy triggers staggered home rest
+  energy?: number; // 0..100 stamina
+  leisureNeed?: number; // 0..100 stress/day-off pressure
+  isSick?: boolean;
+  herbShieldDays?: number; // preventative herbal wellness days remaining
   idleCooldown: number;
   facing: number;
   walkPhase: number;
@@ -297,29 +354,9 @@ export interface SmokeParticle {
   size: number;
 }
 
-export interface GlobalResources {
+export type GlobalResources = Record<ResourceType, number> & {
   gold: number;
-  water: number;
-  log: number;
-  plank: number;
-  stone: number;
-  charcoal: number;
-  iron_ore: number;
-  tools: number;
-  wheat: number;
-  flour: number;
-  bread: number;
-  fish: number;
-  raw_meat: number;
-  cured_meat: number;
-  ale: number;
-  wool: number;
-  fabric: number;
-  clothes: number;
-  hide: number;
-  leather: number;
-  boots: number;
-}
+};
 
 export interface EconomyState {
   taxLevel: TaxLevelId;
@@ -330,6 +367,53 @@ export interface EconomyState {
   lastDayTaxIncome: number;
   fedCountThisDay: number;
   hungryCountThisDay: number;
+  toolWearAccum?: number;
+  totalTaxCollected?: number;
+  totalTradeGold?: number;
+}
+
+export interface AutoTradeRule {
+  sellAbove?: number;
+  buyBelow?: number;
+}
+
+export interface CaravanOffer {
+  resource: ResourceType;
+  sellMult: number; // multiplier when player sells to caravan
+  buyMult: number; // multiplier when player buys from caravan
+  tag: 'hot' | 'discount';
+}
+
+export interface TradeState {
+  lastRefreshDay: number;
+  offers: CaravanOffer[];
+  rules: Partial<Record<ResourceType, AutoTradeRule>>;
+  dailyUnitsUsed: number;
+}
+
+export interface ChronicleEntry {
+  day: number;
+  year: number;
+  season: SeasonType;
+  text: string;
+}
+
+export interface SeasonalEventInstance {
+  id: string;
+  title: string;
+  desc: string;
+  daysLeft: number;
+}
+
+export interface AlmanacState {
+  peakPop: number;
+  firesExtinguished: number;
+  repairsCompleted: number;
+  healingsCompleted: number;
+  unlockedMilestones: string[];
+  unlockedAchievements: string[];
+  eventsLog: ChronicleEntry[];
+  activeEvent: SeasonalEventInstance | null;
 }
 
 export interface GameState {
@@ -346,10 +430,13 @@ export interface GameState {
   tiles: TileData[];
   resources: GlobalResources;
   resourceCaps?: Partial<Record<ResourceType, number>>;
+  resourceManualCaps?: Partial<Record<ResourceType, number>>;
   dailyNetDelta?: Partial<Record<ResourceType, number>>;
   prevDaySnapshot?: Partial<Record<ResourceType, number>>;
   buildings: BuildingInstance[];
   townies: TownieInstance[];
   wildlife: WildlifeAnimal[];
   economy: EconomyState;
+  trade?: TradeState;
+  almanac?: AlmanacState;
 }
