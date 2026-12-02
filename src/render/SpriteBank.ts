@@ -1,4 +1,4 @@
-import { BuildingType, ResourceType } from '../core/types';
+import { BuildingType, ResourceType, SeasonType } from '../core/types';
 import { TUNIC_COLORS } from '../simulation/ResourceDef';
 
 export interface BakedSprite {
@@ -581,7 +581,7 @@ function bakeBakery(working: boolean): BakedSprite {
   return { canvas, anchorX: ax, anchorY: ay };
 }
 
-function bakeTree(isPine: boolean, scaleTier: number): BakedSprite {
+function bakeTree(isPine: boolean, scaleTier: number, winter = false): BakedSprite {
   const { canvas, ctx } = makeCanvas(44, 52);
   const ax = 22;
   const ay = 40;
@@ -604,10 +604,10 @@ function bakeTree(isPine: boolean, scaleTier: number): BakedSprite {
     ctx.fillRect(ax - 4, ay - 3, 4, 4);
     ctx.fillStyle = '#4e2e18';
     ctx.fillRect(ax, ay - 3, 4, 4);
-    // Pale cut wood-ring top
-    ctx.fillStyle = '#e5c185';
+    // Pale cut wood-ring top (or snow-dusted in winter)
+    ctx.fillStyle = winter ? '#e2e8f0' : '#e5c185';
     ctx.fillRect(ax - 4, ay - 5, 8, 2);
-    ctx.fillStyle = '#b8884f';
+    ctx.fillStyle = winter ? '#94a3b8' : '#b8884f';
     ctx.fillRect(ax - 1, ay - 5, 2, 1);
     return { canvas, anchorX: ax, anchorY: ay };
   }
@@ -618,12 +618,12 @@ function bakeTree(isPine: boolean, scaleTier: number): BakedSprite {
     ctx.fillRect(ax - 4, ay, 8, 2);
     ctx.fillStyle = '#5c3a1e';
     ctx.fillRect(ax - 1, ay - 7, 2, 8);
-    // Fresh bright-green sprout leaves
-    ctx.fillStyle = '#1f4d1c';
+    // Fresh bright-green sprout leaves (or frosted in winter)
+    ctx.fillStyle = winter ? '#475569' : '#1f4d1c';
     ctx.fillRect(ax - 4, ay - 13, 8, 7);
-    ctx.fillStyle = '#65a30d';
+    ctx.fillStyle = winter ? '#cbd5e1' : '#65a30d';
     ctx.fillRect(ax - 3, ay - 12, 6, 5);
-    ctx.fillStyle = '#a3e635';
+    ctx.fillStyle = winter ? '#f8fafc' : '#a3e635';
     ctx.fillRect(ax - 2, ay - 12, 3, 2);
     return { canvas, anchorX: ax, anchorY: ay };
   }
@@ -662,6 +662,7 @@ function bakeTree(isPine: boolean, scaleTier: number): BakedSprite {
       const topY = Math.round(ay + (t.y - t.h) * scale);
       const botY = Math.round(ay + t.y * scale);
       const halfW = Math.round(t.r * scale);
+      const midY = Math.round((topY + botY) * 0.55);
       fillPixelPoly(
         ctx,
         [
@@ -672,14 +673,17 @@ function bakeTree(isPine: boolean, scaleTier: number): BakedSprite {
         (x, y) => {
           const n = hash2d(x, y);
           const lit = x < ax + 1;
+          if (winter && (y < midY || (y < midY + 2 && n > 0.45))) {
+            return lit ? '#f8fafc' : '#cbd5e1';
+          }
           if (lit) return n > 0.55 ? '#4c8c42' : '#3d7535';
           return n > 0.6 ? '#33662c' : '#264d21';
         },
-        '#1b3617'
+        winter ? '#334155' : '#1b3617'
       );
     }
   } else {
-    // Oak canopy with 4-tone dithered clusters
+    // Oak canopy with 4-tone dithered clusters (snow-dusted top in winter)
     const blobs = [
       { cx: -5, cy: -17, r: 8 },
       { cx: 6, cy: -16, r: 7.5 },
@@ -696,12 +700,20 @@ function bakeTree(isPine: boolean, scaleTier: number): BakedSprite {
           const x = bcx + dx;
           const y = bcy + dy;
           if (d2 >= (r - 1.1) * (r - 1.1)) {
-            ctx.fillStyle = '#1d3819';
+            ctx.fillStyle = winter ? '#475569' : '#1d3819';
           } else {
             const n = hash2d(x, y);
             const sun = dx + dy < -1;
-            if (sun) ctx.fillStyle = n > 0.5 ? '#61a34b' : '#4f8c3d';
-            else ctx.fillStyle = n > 0.55 ? '#3e7532' : '#2e5925';
+            if (winter) {
+              if (dy < -1 || (dy < 2 && n > 0.4)) {
+                ctx.fillStyle = sun ? '#f8fafc' : '#dbeafe';
+              } else {
+                ctx.fillStyle = n > 0.5 ? '#64748b' : '#475569';
+              }
+            } else {
+              if (sun) ctx.fillStyle = n > 0.5 ? '#61a34b' : '#4f8c3d';
+              else ctx.fillStyle = n > 0.55 ? '#3e7532' : '#2e5925';
+            }
           }
           ctx.fillRect(x, y, 1, 1);
         }
@@ -1703,6 +1715,67 @@ function bakeCarryBundle(res: ResourceType): BakedSprite {
   return { canvas, anchorX: ax, anchorY: ay };
 }
 
+function bakeFireTower(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(86, 118);
+  const ax = 43;
+  const ay = 68;
+  drawGroundPad(ctx, ax, ay, 1, 1, 'rgba(116,112,104,0.6)', 'rgba(84,80,74,0.45)');
+  // Stone watchtower base & timber lookout deck
+  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.16, 0.56, 0.56, 0, 22, 'stone');
+  drawPixelIsoBox(ctx, ax, ay, 0.18, 0.18, 0.52, 0.52, 22, 14, 'timber');
+  drawPixelGableRoof(ctx, ax, ay, 0.14, 0.14, 0.60, 0.60, 36, 13, 'shingle_red', 'stone');
+
+  // Hanging brass fire alarm bell beneath eaves
+  const bell = isoPt(ax, ay, 0.44, 0.72, 28);
+  ctx.fillStyle = '#78350f';
+  ctx.fillRect(bell[0] - 1, bell[1] - 4, 2, 3);
+  ctx.fillStyle = '#fbbf24';
+  ctx.fillRect(bell[0] - 2, bell[1] - 1, 4, 3);
+  ctx.fillStyle = '#fef08a';
+  ctx.fillRect(bell[0] - 1, bell[1] - 1, 2, 1);
+
+  // Built-in stone-rimmed water cistern pool at front-right corner
+  const pool = isoPt(ax, ay, 0.74, 0.78, 0);
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(pool[0] - 8, pool[1] - 4, 16, 8);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(pool[0] - 7, pool[1] - 3, 14, 6);
+  ctx.fillStyle = '#0284c7';
+  ctx.fillRect(pool[0] - 6, pool[1] - 2, 12, 4);
+  ctx.fillStyle = '#7dd3fc';
+  ctx.fillRect(pool[0] - 4, pool[1] - 2, 6, 1);
+  ctx.fillRect(pool[0] - 1, pool[1], 4, 1);
+
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeFireFlame(frame: number): BakedSprite {
+  const { canvas, ctx } = makeCanvas(28, 32);
+  const ax = 14;
+  const ay = 28;
+  const shift = frame % 2 === 0 ? -1 : 1;
+
+  // Outer red-orange tongues
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(ax - 7, ay - 12, 14, 11);
+  ctx.fillRect(ax - 5 + shift, ay - 19, 10, 8);
+  ctx.fillRect(ax - 2 - shift, ay - 24, 5, 6);
+
+  // Mid glowing orange
+  ctx.fillStyle = '#f97316';
+  ctx.fillRect(ax - 5, ay - 10, 10, 9);
+  ctx.fillRect(ax - 3 + shift, ay - 16, 6, 7);
+
+  // Inner bright yellow core
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(ax - 3, ay - 7, 6, 6);
+  ctx.fillRect(ax - 1, ay - 12, 3, 5);
+  ctx.fillStyle = '#fef9c3';
+  ctx.fillRect(ax - 1, ay - 5, 2, 3);
+
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
 export class SpriteBank {
   private buildings = new Map<string, BakedSprite>();
   private trees = new Map<string, BakedSprite>();
@@ -1710,6 +1783,7 @@ export class SpriteBank {
   private townies = new Map<string, BakedSprite>();
   private wildlife = new Map<string, BakedSprite>();
   private bundles = new Map<ResourceType, BakedSprite>();
+  private flames: BakedSprite[] = [];
   private initialized = false;
 
   ensureBaked(): void {
@@ -1729,6 +1803,7 @@ export class SpriteBank {
     this.buildings.set('smokehouse_idle', bakeSmokehouse(false));
     this.buildings.set('smokehouse_work', bakeSmokehouse(true));
     this.buildings.set('well', bakeWell());
+    this.buildings.set('fire_tower', bakeFireTower());
     this.buildings.set('herbary', bakeHerbary());
     this.buildings.set('quarry', bakeQuarry());
     this.buildings.set('sheep_farm', bakeSheepFarm());
@@ -1750,9 +1825,12 @@ export class SpriteBank {
     this.buildings.set('church', bakeChurch());
     this.buildings.set('town_hall', bakeTownHall());
 
+    this.flames = [bakeFireFlame(0), bakeFireFlame(1)];
+
     for (const isPine of [true, false]) {
       for (const tier of [0, 1, 2, 3]) {
-        this.trees.set(`${isPine ? 'p' : 'o'}_${tier}`, bakeTree(isPine, tier));
+        this.trees.set(`${isPine ? 'p' : 'o'}_${tier}`, bakeTree(isPine, tier, false));
+        this.trees.set(`${isPine ? 'p' : 'o'}_w_${tier}`, bakeTree(isPine, tier, true));
       }
     }
 
@@ -1819,11 +1897,17 @@ export class SpriteBank {
     return this.buildings.get(type) ?? null;
   }
 
-  getTree(variant: number, health: number): BakedSprite {
+  getTree(variant: number, health: number, season: SeasonType = 'spring'): BakedSprite {
     this.ensureBaked();
     const isPine = variant % 2 === 0;
     const tier = health <= 15 ? 0 : health < 50 ? 1 : health < 75 ? 2 : 3;
-    return this.trees.get(`${isPine ? 'p' : 'o'}_${tier}`)!;
+    const prefix = season === 'winter' ? `${isPine ? 'p' : 'o'}_w_` : `${isPine ? 'p' : 'o'}_`;
+    return this.trees.get(`${prefix}${tier}`)!;
+  }
+
+  getFireFlame(frame: number): BakedSprite {
+    this.ensureBaked();
+    return this.flames[frame % this.flames.length];
   }
 
   getStoneVein(variant: number): BakedSprite {

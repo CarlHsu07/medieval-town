@@ -6,6 +6,7 @@ import {
   ResourceType,
 } from '../core/types';
 import { EventBus } from '../core/EventBus';
+import { getSeasonModifiers } from './SeasonSystem';
 import { BUILDINGS, RESOURCES } from './ResourceDef';
 import { createBuildingInstance, spawnTownie } from './GameState';
 import {
@@ -45,9 +46,13 @@ export function getPerResourceCap(state: GameState): number {
 
 export function canStoreResource(state: GameState, res: ResourceType): boolean {
   if (RESOURCES[res].nonWarehouse) return true;
+  const effectiveCap = Math.min(
+    getPerResourceCap(state),
+    state.resourceCaps?.[res] ?? Infinity
+  );
   return (
     getTotalStoredResources(state) < getWarehouseCapacity(state) &&
-    (state.resources[res] ?? 0) < getPerResourceCap(state)
+    (state.resources[res] ?? 0) < effectiveCap
   );
 }
 
@@ -449,9 +454,12 @@ export function getBuildingById(
 }
 
 export function tickEnvironmentRegrowth(state: GameState, dt: number): void {
-  for (const tile of state.tiles) {
-    if (tile.terrain === 'forest' && tile.treeHealth < 100) {
-      tile.treeHealth = Math.min(100, tile.treeHealth + dt * 1.8);
+  const treeRate = getSeasonModifiers(state.season).treeRegrowMult;
+  if (treeRate > 0) {
+    for (const tile of state.tiles) {
+      if (tile.terrain === 'forest' && tile.treeHealth < 100) {
+        tile.treeHealth = Math.min(100, tile.treeHealth + dt * 1.8 * treeRate);
+      }
     }
   }
   tickWildlife(state, dt);
@@ -460,7 +468,7 @@ export function tickEnvironmentRegrowth(state: GameState, dt: number): void {
     if (b.unreachableCooldown > 0) {
       b.unreachableCooldown = Math.max(0, b.unreachableCooldown - dt);
     }
-    if (!b.isConstructed) continue;
+    if (!b.isConstructed || b.isOnFire || b.isDamaged) continue;
     const def = BUILDINGS[b.type];
     if (def.isPassiveProducer && def.recipe?.output) {
       const out = def.recipe.output;
@@ -590,3 +598,195 @@ export function upgradeBuilding(
   bus.emit('hud:update');
   return true;
 }
+
+export function setCustomResourceCap(
+  state: GameState,
+  bus: EventBus,
+  res: ResourceType,
+  cap: number | null
+): void {
+  if (!state.resourceCaps) state.resourceCaps = {};
+  if (cap === null || cap <= 0) {
+    delete state.resourceCaps[res];
+  } else {
+    state.resourceCaps[res] = Math.round(cap);
+  }
+  bus.emit('hud:update');
+}
+
+export function getFireProtectionRadius(b: BuildingInstance): number {
+  const base = BUILDINGS[b.type].fireProtectionRadius ?? 0;
+  if (!base) return 0;
+  return base + Math.max(0, (b.level ?? 1) - 1) * 2;
+}
+
+export function isProtectedByFireTower(
+  state: GameState,
+  target: BuildingInstance
+): boolean {
+  const tx = target.x + target.width * 0.5;
+  const ty = target.y + target.height * 0.5;
+  for (const tower of state.buildings) {
+    if (
+      tower.type !== 'fire_tower' ||
+      !tower.isConstructed ||
+      tower.isOnFire ||
+      tower.isDamaged ||
+      tower.assignedWorkerIds.length <= 0
+    ) {
+      continue;
+    }
+    const cx = tower.x + tower.width * 0.5;
+    const cy = tower.y + tower.height * 0.5;
+    const r = getFireProtectionRadius(tower);
+    const dx = tx - cx;
+    const dy = ty - cy;
+    if (dx * dx + dy * dy <= r * r) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function igniteBuilding(
+  state: GameState,
+  bus: EventBus,
+  b: BuildingInstance,
+  reason = '火災突發'
+): boolean {
+  if (
+    !b.isConstructed ||
+    b.isOnFire ||
+    b.isDamaged ||
+    b.type === 'road' ||
+    b.type === 'cobble_road' ||
+    b.type === 'well' ||
+    b.type === 'fire_tower'
+  ) {
+    return false;
+  }
+  b.isOnFire = true;
+  b.fireProgress = 12;
+  b.isWorking = false;
+  b.statusText = '🔥 失火中！急需滅火';
+  const def = BUILDINGS[b.type];
+  bus.emit('floating:spawn', {
+    gx: b.x + b.width * 0.5,
+    gy: b.y + b.height * 0.5,
+    text: '🔥 失火！',
+    color: '#ef4444',
+  });
+  bus.emit('log:message', {
+    message: `🔥 警報：「${def.name}」${reason}，請消防員與居民儘速撲滅！`,
+    category: 'alert',
+    gx: b.x + b.width * 0.5,
+    gy: b.y + b.height * 0.5,
+  });
+  bus.emit('sound:play', 'alert');
+  bus.emit('hud:update');
+  return true;
+}
+
+export function completeBuildingRepair(
+  bus: EventBus,
+  b: BuildingInstance
+): void {
+  b.isDamaged = false;
+  b.repairProgress = 0;
+  b.isOnFire = false;
+  b.fireProgress = 0;
+  b.statusText = b.targetWorkers === 0 ? '已停工（未指派人力）' : '待機中';
+  const def = BUILDINGS[b.type];
+  bus.emit('floating:spawn', {
+    gx: b.x + b.width * 0.5,
+    gy: b.y + b.height * 0.5,
+    text: '🛠️ 修復完成',
+    color: '#86efac',
+  });
+  bus.emit('log:message', {
+    message: `「${def.name}」已完成修復並恢復運作！`,
+    category: 'production',
+    gx: b.x + b.width * 0.5,
+    gy: b.y + b.height * 0.5,
+  });
+  bus.emit('sound:play', 'build');
+  bus.emit('hud:update');
+}
+
+export const QUICK_REPAIR_COST: ResourceCost = { plank: 2, gold: 8 };
+
+export function repairDamagedBuilding(
+  state: GameState,
+  bus: EventBus,
+  buildingId: string
+): boolean {
+  const b = state.buildings.find((x) => x.id === buildingId);
+  if (!b || !b.isConstructed || !b.isDamaged) return false;
+  if (!canAfford(state, QUICK_REPAIR_COST)) {
+    bus.emit('log:message', {
+      message: '急修需要 2 木板與 8 金幣（亦可等待居民免費修復）',
+      category: 'alert',
+    });
+    bus.emit('sound:play', 'alert');
+    return false;
+  }
+  spendCost(state, QUICK_REPAIR_COST);
+  completeBuildingRepair(bus, b);
+  return true;
+}
+
+export function tickFires(
+  state: GameState,
+  bus: EventBus,
+  dt: number
+): void {
+  let hasActiveFire = false;
+
+  for (const b of state.buildings) {
+    if (!b.isOnFire) continue;
+    hasActiveFire = true;
+    b.fireProgress = Math.min(100, (b.fireProgress ?? 0) + dt * 2.2);
+    if (b.fireProgress >= 100) {
+      b.isOnFire = false;
+      b.fireProgress = 0;
+      b.isDamaged = true;
+      b.repairProgress = 0;
+      b.isWorking = false;
+      b.productionProgress = 0;
+      b.statusText = '🛠️ 受損停工（待修復）';
+      const def = BUILDINGS[b.type];
+      bus.emit('floating:spawn', {
+        gx: b.x + b.width * 0.5,
+        gy: b.y + b.height * 0.5,
+        text: '⚠️ 受損停工',
+        color: '#f97316',
+      });
+      bus.emit('log:message', {
+        message: `⚠️ 「${def.name}」火勢未及撲滅，已受損停工！須待修復後方可恢復運作。`,
+        category: 'alert',
+        gx: b.x + b.width * 0.5,
+        gy: b.y + b.height * 0.5,
+      });
+      bus.emit('sound:play', 'alert');
+      bus.emit('hud:update');
+    }
+  }
+
+  if (hasActiveFire || state.day < 2) return;
+
+  const seasonMods = getSeasonModifiers(state.season);
+  for (const b of state.buildings) {
+    if (!b.isConstructed || b.isDamaged || b.isOnFire) continue;
+    const def = BUILDINGS[b.type];
+    const baseRisk = def.fireRisk ?? 0;
+    if (baseRisk <= 0) continue;
+    if (!b.isWorking && b.type !== 'townhouse') continue;
+    const protection = isProtectedByFireTower(state, b) ? 0.25 : 1;
+    const prob = baseRisk * 0.0005 * seasonMods.fireRiskMult * protection * dt;
+    if (Math.random() < prob) {
+      igniteBuilding(state, bus, b, '用火不慎起火');
+      break;
+    }
+  }
+}
+

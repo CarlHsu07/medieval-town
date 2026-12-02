@@ -8,6 +8,7 @@ import {
 } from '../core/types';
 import { EventBus } from '../core/EventBus';
 import { BUILDINGS, RESOURCES } from './ResourceDef';
+import { getSeasonModifiers, syncSeasonState } from './SeasonSystem';
 
 const BASE_TAX_PER_RESIDENT = 3;
 const SAFE_PANTRY_BUFFER = 12;
@@ -31,6 +32,7 @@ export function getProductivityMultiplier(state: GameState): number {
 
 export function computeCivicHappinessBonus(state: GameState): number {
   let wellBonus = 0;
+  let fireTowerBonus = 0;
   let herbaryBonus = 0;
   let marketBonus = 0;
   let tavernBonus = 0;
@@ -38,19 +40,31 @@ export function computeCivicHappinessBonus(state: GameState): number {
   let townHallBonus = 0;
 
   for (const b of state.buildings) {
-    if (!b.isConstructed) continue;
+    if (!b.isConstructed || b.isOnFire || b.isDamaged) continue;
     const def = BUILDINGS[b.type];
     if (!def.happinessBonus) continue;
     const lvlMult = 1 + Math.max(0, (b.level ?? 1) - 1) * 0.5;
     const bonus = Math.round(def.happinessBonus * lvlMult);
     if (b.type === 'well') wellBonus = Math.min(18, wellBonus + bonus);
+    else if (b.type === 'fire_tower') fireTowerBonus = Math.min(9, fireTowerBonus + bonus);
     else if (b.type === 'herbary') herbaryBonus = Math.min(24, herbaryBonus + bonus);
     else if (b.type === 'market') marketBonus = Math.min(24, marketBonus + bonus);
     else if (b.type === 'tavern') tavernBonus = Math.min(32, tavernBonus + bonus);
     else if (b.type === 'church') churchBonus = Math.min(27, churchBonus + bonus);
     else if (b.type === 'town_hall') townHallBonus = Math.min(25, townHallBonus + bonus);
   }
-  return wellBonus + herbaryBonus + marketBonus + tavernBonus + churchBonus + townHallBonus;
+  const winterWarmth =
+    state.season === 'winter' && (state.resources.clothes ?? 0) > 0 ? 4 : 0;
+  return (
+    wellBonus +
+    fireTowerBonus +
+    herbaryBonus +
+    marketBonus +
+    tavernBonus +
+    churchBonus +
+    townHallBonus +
+    winterWarmth
+  );
 }
 
 export function recalculateTargetHappiness(state: GameState): void {
@@ -87,13 +101,25 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
     state.dayProgress -= 1;
     state.day += 1;
 
+    const seasonChanged = syncSeasonState(state);
+    if (seasonChanged) {
+      const sm = getSeasonModifiers(state.season);
+      bus.emit('terrain:dirty');
+      bus.emit('log:message', {
+        message: `${sm.icon} 進入第 ${state.year} 年「${sm.name}」：${sm.desc}`,
+        category: 'info',
+      });
+    }
+
     const taxCfg = getTaxConfig(state.economy.taxLevel);
-    const hasTownHall = state.buildings.some((b) => b.type === 'town_hall' && b.isConstructed);
+    const hasTownHall = state.buildings.some(
+      (b) => b.type === 'town_hall' && b.isConstructed && !b.isDamaged && !b.isOnFire
+    );
     const townHallMult = hasTownHall ? 1.25 : 1.0;
     let totalTax = 0;
 
     for (const b of state.buildings) {
-      if (!b.isConstructed) continue;
+      if (!b.isConstructed || b.isDamaged || b.isOnFire) continue;
       if (b.type === 'townhouse') {
         const residents = state.townies.filter((t) => t.homeBuildingId === b.id).length;
         if (residents <= 0) continue;
@@ -147,6 +173,29 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       state.resources.boots -= wear;
     }
 
+    // Winter heating consumption (charcoal preferred, fallback to log; shortfall chills happiness)
+    if (getSeasonModifiers(state.season).winterHeating) {
+      const heatNeeded = Math.max(1, Math.ceil(pop / 8));
+      let heated = 0;
+      if ((state.resources.charcoal ?? 0) > 0) {
+        const useC = Math.min(state.resources.charcoal, heatNeeded);
+        state.resources.charcoal -= useC;
+        heated += useC;
+      }
+      if (heated < heatNeeded && (state.resources.log ?? 0) > 0) {
+        const useL = Math.min(state.resources.log, heatNeeded - heated);
+        state.resources.log -= useL;
+        heated += useL;
+      }
+      if (heated < heatNeeded) {
+        state.economy.happiness = Math.max(0, state.economy.happiness - 8);
+        bus.emit('log:message', {
+          message: '❄️ 冬季缺少木炭與原木取暖，居民受凍導致民心下降 (-8)！',
+          category: 'alert',
+        });
+      }
+    }
+
     // Perishable goods spoilage (surplus above safe pantry buffer spoils daily; cured_meat does not spoil)
     const spoiledParts: string[] = [];
     for (const r of Object.keys(RESOURCES) as ResourceType[]) {
@@ -181,6 +230,18 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
         message: `民心低迷 (${Math.round(state.economy.happiness)}%)，全鎮進入怠工狀態！請調降稅率、補糧或興建酒館/教堂`,
       });
     }
+
+    // Compute daily net delta against previous day snapshot
+    const newDelta: Partial<Record<ResourceType, number>> = {};
+    if (!state.prevDaySnapshot) state.prevDaySnapshot = {};
+    for (const r of Object.keys(RESOURCES) as ResourceType[]) {
+      if (RESOURCES[r].nonWarehouse) continue;
+      const cur = state.resources[r] ?? 0;
+      const prev = state.prevDaySnapshot[r] ?? cur;
+      newDelta[r] = cur - prev;
+      state.prevDaySnapshot[r] = cur;
+    }
+    state.dailyNetDelta = newDelta;
 
     state.economy.fedCountThisDay = 0;
     state.economy.hungryCountThisDay = 0;

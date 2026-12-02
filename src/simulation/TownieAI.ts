@@ -4,8 +4,10 @@ import { BUILDINGS, RESOURCES } from './ResourceDef';
 import {
   canStoreResource,
   completeBuildingConstruction,
+  completeBuildingRepair,
   getBuildingById,
 } from './BuildingSystem';
+import { getSeasonModifiers } from './SeasonSystem';
 import {
   addBufferAmount,
   findBestHaulJob,
@@ -122,6 +124,56 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
     }
   }
 
+  // 1.2. Fire emergency dispatch (watchtower staff always prioritize with built-in cistern water)
+  const myWork = townie.workBuildingId ? getBuildingById(state, townie.workBuildingId) : undefined;
+  const burning = state.buildings.find((b) => b.isOnFire);
+  if (burning) {
+    const isFirefighter =
+      myWork?.type === 'fire_tower' &&
+      myWork.isConstructed &&
+      !myWork.isDamaged &&
+      !myWork.isOnFire;
+    const activeExtinguishers = state.townies.filter(
+      (t) =>
+        (t.state === 'WALK_TO_EXTINGUISH' || t.state === 'EXTINGUISHING') &&
+        t.job?.targetBuildingId === burning.id
+    ).length;
+    if (isFirefighter || (!myWork && activeExtinguishers < 2) || activeExtinguishers === 0) {
+      const access = getBuildingAccessTiles(state, burning);
+      const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
+      if (path !== null) {
+        if (isFirefighter && myWork && (myWork.outputBuffer.water ?? 0) > 0) {
+          myWork.outputBuffer.water = (myWork.outputBuffer.water ?? 1) - 1;
+          townie.carrying = { resource: 'water', amount: 1 };
+        }
+        townie.job = { kind: 'build', targetBuildingId: burning.id };
+        townie.path = path;
+        townie.state = 'WALK_TO_EXTINGUISH';
+        return;
+      }
+    }
+  }
+
+  // 1.3. Damaged building repair dispatch
+  const damaged = state.buildings.find((b) => b.isDamaged && !b.isOnFire);
+  if (damaged) {
+    const activeRepairers = state.townies.filter(
+      (t) =>
+        (t.state === 'WALK_TO_REPAIR' || t.state === 'REPAIRING') &&
+        t.job?.targetBuildingId === damaged.id
+    ).length;
+    if (activeRepairers < 1 && (!myWork || myWork.id === damaged.id || myWork.isDamaged)) {
+      const access = getBuildingAccessTiles(state, damaged);
+      const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
+      if (path !== null) {
+        townie.job = { kind: 'build', targetBuildingId: damaged.id };
+        townie.path = path;
+        townie.state = 'WALK_TO_REPAIR';
+        return;
+      }
+    }
+  }
+
   // 1.5. Building construction priority
   const site = findBuildingToConstruct(state, townie.x, townie.y);
   if (site) {
@@ -150,11 +202,18 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
   // 2. Assigned workplace task
   if (townie.workBuildingId) {
     const wb = getBuildingById(state, townie.workBuildingId);
-    if (wb && wb.isConstructed) {
+    if (wb && wb.isConstructed && !wb.isOnFire && !wb.isDamaged) {
       const def = BUILDINGS[wb.type];
       const levelOutMax = def.outputMax + Math.max(0, (wb.level ?? 1) - 1) * 3;
       if ((wb.targetWorkers ?? def.workersNeeded) === 0) {
         wb.statusText = '已停工（未指派人力）';
+      } else if (def.isPassiveProducer) {
+        if (wb.type === 'fire_tower') {
+          const waterBuckets = wb.outputBuffer.water ?? 0;
+          wb.statusText = burning
+            ? '🚒 消防員出勤滅火中'
+            : `🚒 警戒守望中（蓄水 ${waterBuckets} 桶）`;
+        }
       } else if (def.isGatherer && def.recipe?.output) {
         const outRes = def.recipe.output.resource;
         const outCount = getBufferAmount(wb.outputBuffer, outRes);
@@ -256,8 +315,13 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
           }
         }
 
+        const farmSeasonRate =
+          wb.type === 'farm' ? getSeasonModifiers(state.season).cropRateMult : 1;
         if (!canStoreOut && out) {
           wb.statusText = '倉庫已滿，暫停生產';
+        } else if (wb.type === 'farm' && farmSeasonRate <= 0) {
+          wb.isWorking = false;
+          wb.statusText = '❄️ 冬季休耕（春天恢復）';
         } else if (!hasSpace && out) {
           wb.statusText = `輸出槽已滿 (${RESOURCES[out.resource].name})`;
         } else if (!hasInputs) {
@@ -517,13 +581,23 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
       case 'WALK_TO_WORK': {
         if (advanceAlongPath(state, townie, dt)) {
           const wb = getBuildingById(state, townie.job?.targetBuildingId);
-          if (!wb) {
+          if (!wb || wb.isOnFire || wb.isDamaged) {
+            if (wb) wb.isWorking = false;
             cancelTownieJob(state, townie.id);
             break;
           }
           const def = BUILDINGS[wb.type];
           if (!def.recipe) {
             cancelTownieJob(state, townie.id);
+            break;
+          }
+          const seasonMult =
+            wb.type === 'farm' ? getSeasonModifiers(state.season).cropRateMult : 1;
+          if (wb.type === 'farm' && seasonMult <= 0) {
+            wb.isWorking = false;
+            wb.statusText = '❄️ 冬季休耕（春天恢復）';
+            townie.job = null;
+            townie.state = 'IDLE';
             break;
           }
 
@@ -566,7 +640,7 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
 
           const levelMult = 1 + Math.max(0, (wb.level ?? 1) - 1) * 0.25;
           townie.state = 'WORKING';
-          townie.actionTimer = duration / (moodMult * toolsMult * levelMult);
+          townie.actionTimer = duration / (moodMult * toolsMult * levelMult * seasonMult);
           wb.isWorking = true;
           wb.productionProgress = 0;
           wb.statusText = def.recipe.output
@@ -578,13 +652,23 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
 
       case 'WORKING': {
         const wb = getBuildingById(state, townie.job?.targetBuildingId);
-        if (!wb) {
+        if (!wb || wb.isOnFire || wb.isDamaged) {
+          if (wb) wb.isWorking = false;
           cancelTownieJob(state, townie.id);
           break;
         }
         const def = BUILDINGS[wb.type];
+        const seasonMult =
+          wb.type === 'farm' ? getSeasonModifiers(state.season).cropRateMult : 1;
+        if (wb.type === 'farm' && seasonMult <= 0) {
+          wb.isWorking = false;
+          wb.statusText = '❄️ 冬季休耕（春天恢復）';
+          townie.job = null;
+          townie.state = 'IDLE';
+          break;
+        }
         const levelMult = 1 + Math.max(0, (wb.level ?? 1) - 1) * 0.25;
-        const totalDur = (def.recipe?.durationSec ?? 6) / (moodMult * toolsMult * levelMult);
+        const totalDur = (def.recipe?.durationSec ?? 6) / (moodMult * toolsMult * levelMult * seasonMult);
         townie.actionTimer -= dt;
         wb.productionProgress = Math.max(0, Math.min(1, 1 - townie.actionTimer / totalDur));
 
@@ -740,6 +824,96 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
         townie.idleCooldown = 0.2;
         break;
       }
+
+      case 'WALK_TO_EXTINGUISH': {
+        const b = getBuildingById(state, townie.job?.targetBuildingId);
+        if (!b || !b.isOnFire) {
+          townie.carrying = null;
+          townie.job = null;
+          townie.state = 'IDLE';
+          townie.idleCooldown = 0.2;
+          break;
+        }
+        if (advanceAlongPath(state, townie, dt)) {
+          townie.state = 'EXTINGUISHING';
+          townie.actionTimer = 0;
+        }
+        break;
+      }
+
+      case 'EXTINGUISHING': {
+        const b = getBuildingById(state, townie.job?.targetBuildingId);
+        if (!b || !b.isOnFire) {
+          townie.carrying = null;
+          townie.job = null;
+          townie.state = 'IDLE';
+          townie.idleCooldown = 0.2;
+          break;
+        }
+        const workB = getBuildingById(state, townie.workBuildingId ?? undefined);
+        const isFirefighter = workB?.type === 'fire_tower';
+        const hasWater = townie.carrying?.resource === 'water';
+        const rate = hasWater ? 34 : isFirefighter ? 24 : 12;
+        b.fireProgress = Math.max(0, (b.fireProgress ?? 0) - dt * rate);
+        b.statusText = `🚒 滅火救援中 (${Math.ceil(b.fireProgress)}%)`;
+        if (b.fireProgress <= 0) {
+          b.isOnFire = false;
+          b.fireProgress = 0;
+          b.statusText = b.targetWorkers === 0 ? '已停工（未指派人力）' : '待機中';
+          bus.emit('floating:spawn', {
+            gx: b.x + b.width * 0.5,
+            gy: b.y + b.height * 0.5,
+            text: '💦 火勢撲滅',
+            color: '#60a5fa',
+          });
+          bus.emit('log:message', {
+            message: `✅ 「${BUILDINGS[b.type].name}」火勢已成功撲滅！`,
+            category: 'production',
+            gx: b.x + b.width * 0.5,
+            gy: b.y + b.height * 0.5,
+          });
+          bus.emit('hud:update');
+          townie.carrying = null;
+          townie.job = null;
+          townie.state = 'IDLE';
+          townie.idleCooldown = 0.2;
+        }
+        break;
+      }
+
+      case 'WALK_TO_REPAIR': {
+        const b = getBuildingById(state, townie.job?.targetBuildingId);
+        if (!b || !b.isDamaged) {
+          townie.job = null;
+          townie.state = 'IDLE';
+          townie.idleCooldown = 0.2;
+          break;
+        }
+        if (advanceAlongPath(state, townie, dt)) {
+          townie.state = 'REPAIRING';
+          townie.actionTimer = 0;
+        }
+        break;
+      }
+
+      case 'REPAIRING': {
+        const b = getBuildingById(state, townie.job?.targetBuildingId);
+        if (!b || !b.isDamaged) {
+          townie.job = null;
+          townie.state = 'IDLE';
+          townie.idleCooldown = 0.2;
+          break;
+        }
+        b.repairProgress = Math.min(100, (b.repairProgress ?? 0) + dt * 20);
+        b.statusText = `🛠️ 搶修重建中 (${Math.floor(b.repairProgress)}%)`;
+        if (b.repairProgress >= 100) {
+          completeBuildingRepair(bus, b);
+          townie.job = null;
+          townie.state = 'IDLE';
+          townie.idleCooldown = 0.2;
+        }
+        break;
+      }
     }
   }
 }
@@ -778,6 +952,14 @@ export function getTownieStateLabel(townie: TownieInstance): string {
       return '前往工地施工';
     case 'BUILDING':
       return '施工建造中';
+    case 'WALK_TO_EXTINGUISH':
+      return townie.carrying?.resource === 'water' ? '提水急馳滅火' : '前往火場滅火';
+    case 'EXTINGUISHING':
+      return '撲滅火災中';
+    case 'WALK_TO_REPAIR':
+      return '前往搶修建築';
+    case 'REPAIRING':
+      return '修復建築中';
   }
 }
 

@@ -5,6 +5,7 @@ import {
   GameState,
   MapSizePreset,
   NewGameOptions,
+  ResourceCategory,
   ResourceType,
   TAX_LEVELS,
   TaxLevelId,
@@ -26,12 +27,15 @@ import {
 import {
   canAfford,
   getBuildingMaxWorkers,
+  getFireProtectionRadius,
   getPerResourceCap,
   getTotalStoredResources,
   getUpgradeCost,
   getWarehouseCapacity,
   MAX_BUILDING_LEVEL,
+  QUICK_REPAIR_COST,
 } from '../simulation/BuildingSystem';
+import { getSeasonModifiers } from '../simulation/SeasonSystem';
 import { getBufferAmount } from '../simulation/LogisticsManager';
 import { getTaxConfig, setTaxLevel } from '../simulation/EconomySystem';
 import { getTownieStateLabel } from '../simulation/TownieAI';
@@ -65,6 +69,8 @@ export interface HudCallbacks {
   onUpgradeBuilding: (buildingId: string) => void;
   onSetTargetWorkers: (buildingId: string, target: number) => void;
   onDiscardResource: (res: ResourceType, amount: number) => void;
+  onSetResourceCap: (res: ResourceType, cap: number | null) => void;
+  onRepairBuilding: (buildingId: string) => void;
   getSelection: () => { buildingId: string | null; townieId: string | null };
   clearSelection: () => void;
   getBuildBannerState: () => {
@@ -85,6 +91,7 @@ export interface HudCallbacks {
 export class HudController {
   private activeCategory: BuildingCategory = 'gather';
   private logFilter: LogCategory | 'all' = 'all';
+  private resourceFilter: 'all' | ResourceCategory = 'all';
   private settingsTab: 'general' | 'guide' | 'changelog' = 'general';
   private volumeSliderLocked = true;
   private selectedMapSize: MapSizePreset = 48;
@@ -480,7 +487,8 @@ export class HudController {
         (state.resources.raw_meat ?? 0) +
         (state.resources.cured_meat ?? 0)
     );
-    this.el('hud-day').textContent = `第 ${state.day} 天`;
+    const sm = getSeasonModifiers(state.season);
+    this.el('hud-day').textContent = `${sm.icon} ${sm.name} ${state.year ?? 1}年 第${state.day}天`;
     this.el('hud-day-bar').style.width = `${Math.round(state.dayProgress * 100)}%`;
 
     const happyEl = this.el('res-happy');
@@ -557,6 +565,23 @@ export class HudController {
 
       let detailsHtml = `<div class="insp-row"><span>狀態</span><strong>${b.statusText}</strong></div>`;
 
+      if (b.isOnFire) {
+        const fp = Math.min(100, Math.round(b.fireProgress ?? 0));
+        detailsHtml += `
+          <div class="insp-fire-box">
+            🔥 <strong>火災警報</strong>：火勢程度 ${fp}%（100% 將導致受損停工）<br/>
+            消防望樓人員與附近居民正急馳滅火！
+          </div>
+        `;
+      } else if (b.isDamaged) {
+        const rp = Math.floor(b.repairProgress ?? 0);
+        detailsHtml += `
+          <div class="insp-damaged-box">
+            🛠️ <strong>受損停工</strong>：火後結構受損，待修復後才能復工（搶修進度 ${rp}%）
+          </div>
+        `;
+      }
+
       if (!b.isConstructed) {
         const pct = Math.round(b.constructionProgress * 100);
         detailsHtml += `
@@ -567,6 +592,15 @@ export class HudController {
           <div class="insp-row"><span style="font-size:11px;color:var(--parchment-dim)">居民會自動前往施工，竣工後立即啟用。</span></div>
         `;
       } else {
+        if (b.type === 'fire_tower') {
+          const waterBuckets = b.outputBuffer.water ?? 0;
+          const waterCap = def.outputMax + (lvl - 1) * 3;
+          const radius = getFireProtectionRadius(b);
+          detailsHtml += `
+            <div class="insp-row"><span>🚒 內建蓄水池</span><strong>${waterBuckets} / ${waterCap} 桶</strong></div>
+            <div class="insp-row"><span>🛡️ 防護半徑</span><strong>${radius} 格（火險 -75%）</strong></div>
+          `;
+        }
         if (maxW > 0) {
           detailsHtml += `
             <div class="insp-row">
@@ -610,7 +644,7 @@ export class HudController {
           const cur = getBufferAmount(b.inputBuffer, res);
           detailsHtml += `<div class="insp-row"><span>替代原料 (${RESOURCES[res].htmlIcon} ${RESOURCES[res].name})</span><strong>${cur}</strong></div>`;
         }
-        if (def.recipe?.output) {
+        if (def.recipe?.output && b.type !== 'fire_tower') {
           const res = def.recipe.output.resource;
           const cur = getBufferAmount(b.outputBuffer, res);
           const cap = def.outputMax + (lvl - 1) * 3;
@@ -646,7 +680,7 @@ export class HudController {
         }
       }
 
-      const canUpgrade = b.isConstructed && lvl < MAX_BUILDING_LEVEL;
+      const canUpgrade = b.isConstructed && !b.isDamaged && lvl < MAX_BUILDING_LEVEL;
       const upgCost = canUpgrade ? getUpgradeCost(b) : null;
       const upgAffordable = upgCost ? canAfford(state, upgCost) : false;
       const upgCostText = upgCost
@@ -654,6 +688,7 @@ export class HudController {
             .map(([k, v]) => (k === 'gold' ? `💰${v}` : `${RESOURCES[k as keyof typeof RESOURCES].htmlIcon}${v}`))
             .join(' ')
         : '';
+      const repairAffordable = b.isDamaged ? canAfford(state, QUICK_REPAIR_COST) : false;
 
       panel.innerHTML = `
         <div class="insp-header">
@@ -664,10 +699,11 @@ export class HudController {
         ${detailsHtml}
         <div class="insp-actions">
           ${b.type === 'warehouse' && b.isConstructed ? `<button class="btn-small btn-primary" id="insp-all-res-btn">📦 物資明細</button>` : ''}
+          ${b.isDamaged ? `<button class="btn-small btn-primary" id="insp-repair-btn" ${repairAffordable ? '' : 'disabled style="opacity:0.5"'}>🛠️ 急修 (2板 8金)</button>` : ''}
           ${
             canUpgrade
               ? `<button class="btn-small btn-primary" id="insp-upgrade-btn" ${upgAffordable ? '' : 'disabled style="opacity:0.5"'}>⬆️ 升級 (${upgCostText})</button>`
-              : b.isConstructed
+              : b.isConstructed && !b.isDamaged
                 ? `<span style="font-size:11px;color:var(--gold)">✨ 已滿級</span>`
                 : ''
           }
@@ -687,6 +723,9 @@ export class HudController {
       this.el('insp-all-res-btn')?.addEventListener('click', () => {
         this.sound.playClick();
         this.openModal('resources');
+      });
+      this.el('insp-repair-btn')?.addEventListener('click', () => {
+        this.cb.onRepairBuilding(b.id);
       });
       this.el('insp-upgrade-btn')?.addEventListener('click', () => {
         this.cb.onUpgradeBuilding(b.id);
@@ -814,58 +853,93 @@ export class HudController {
     const pct = Math.min(100, Math.round((used / cap) * 100));
 
     const wellWaterTotal = state.buildings
-      .filter((b) => b.type === 'well' && b.isConstructed)
+      .filter((b) => (b.type === 'well' || b.type === 'fire_tower') && b.isConstructed)
       .reduce((acc, b) => acc + (b.outputBuffer.water ?? 0), 0);
 
-    const rowsHtml = RESOURCE_LIST.map((r) => {
-      const meta = RESOURCES[r];
-      if (meta.nonWarehouse) {
+    const filteredRes = RESOURCE_LIST.filter((r) => {
+      if (this.resourceFilter === 'all') return true;
+      return RESOURCES[r].category === this.resourceFilter;
+    });
+
+    const rowsHtml = filteredRes
+      .map((r) => {
+        const meta = RESOURCES[r];
+        if (meta.nonWarehouse) {
+          return `
+            <div class="res-card-row">
+              <div>
+                <div class="res-card-name">${meta.htmlIcon} ${meta.name} <span class="perish-badge" style="background:rgba(56,189,248,0.2);border-color:rgba(56,189,248,0.5);color:#bae6fd">不佔倉庫</span></div>
+                <div class="res-card-desc">${meta.desc}</div>
+              </div>
+              <div class="res-card-right">
+                <div class="res-card-qty" style="color:#7dd3fc">${wellWaterTotal}<small style="font-size:10px;opacity:0.7"> (水井/望樓)</small></div>
+              </div>
+            </div>
+          `;
+        }
+
+        const qty = state.resources[r] ?? 0;
+        const customCap = state.resourceCaps?.[r] ?? null;
+        const effCap = Math.min(perCap, customCap ?? Infinity);
+        const atCap = qty >= effCap;
+        const delta = state.dailyNetDelta?.[r];
+        const deltaHtml =
+          typeof delta === 'number' && state.day > 1
+            ? delta > 0
+              ? `<span class="res-delta pos" title="昨日淨變化">▲+${delta}</span>`
+              : delta < 0
+                ? `<span class="res-delta neg" title="昨日淨變化">▼${delta}</span>`
+                : `<span class="res-delta flat" title="昨日淨變化">•0</span>`
+            : '';
+        const perishTag = meta.perishable
+          ? `<span class="perish-badge" title="超過 12 份安全庫存時每日會損耗部分生鮮物資">⏳ 會過期</span>`
+          : '';
+        const activeBuffTag =
+          r === 'boots' && qty > 0
+            ? `<span class="perish-badge" style="background:rgba(74,222,128,0.22);border-color:rgba(74,222,128,0.5);color:#bbf7d0">⚡ 移速 +15%</span>`
+            : '';
+        const dropBtns =
+          qty > 0
+            ? `
+              <div class="res-discard-btns">
+                <button class="res-drop-btn" data-drop-res="${r}" data-drop-amt="1">-1</button>
+                ${qty >= 5 ? `<button class="res-drop-btn" data-drop-res="${r}" data-drop-amt="5">-5</button>` : ''}
+                <button class="res-drop-btn" data-drop-all="${r}">清空</button>
+              </div>
+            `
+            : '';
+
         return `
           <div class="res-card-row">
             <div>
-              <div class="res-card-name">${meta.htmlIcon} ${meta.name} <span class="perish-badge" style="background:rgba(56,189,248,0.2);border-color:rgba(56,189,248,0.5);color:#bae6fd">不佔倉庫</span></div>
+              <div class="res-card-name">${meta.htmlIcon} ${meta.name}${perishTag}${activeBuffTag}</div>
               <div class="res-card-desc">${meta.desc}</div>
             </div>
             <div class="res-card-right">
-              <div class="res-card-qty" style="color:#7dd3fc">${wellWaterTotal}<small style="font-size:10px;opacity:0.7"> (水井)</small></div>
+              <div class="res-card-qty" style="${atCap ? 'color:#f87171' : ''}">${qty}<small style="font-size:10px;opacity:0.65">/${effCap}</small>${deltaHtml}</div>
+              <div style="display:flex;align-items:center;gap:4px;margin-top:2px;flex-wrap:wrap;justify-content:flex-end">
+                <select class="res-cap-select" data-cap-res="${r}" title="設定停產上限">
+                  <option value="0" ${customCap === null ? 'selected' : ''}>上限:自動(${perCap})</option>
+                  <option value="15" ${customCap === 15 ? 'selected' : ''}>停產:15</option>
+                  <option value="30" ${customCap === 30 ? 'selected' : ''}>停產:30</option>
+                  <option value="60" ${customCap === 60 ? 'selected' : ''}>停產:60</option>
+                </select>
+                ${dropBtns}
+              </div>
             </div>
           </div>
         `;
-      }
+      })
+      .join('');
 
-      const qty = state.resources[r] ?? 0;
-      const atCap = qty >= perCap;
-      const perishTag = meta.perishable
-        ? `<span class="perish-badge" title="超過 12 份安全庫存時每日會損耗部分生鮮物資">⏳ 會過期</span>`
-        : '';
-      const activeBuffTag =
-        r === 'boots' && qty > 0
-          ? `<span class="perish-badge" style="background:rgba(74,222,128,0.22);border-color:rgba(74,222,128,0.5);color:#bbf7d0">⚡ 移速 +15%</span>`
-          : '';
-      const dropBtns =
-        qty > 0
-          ? `
-            <div class="res-discard-btns">
-              <button class="res-drop-btn" data-drop-res="${r}" data-drop-amt="1">-1</button>
-              ${qty >= 5 ? `<button class="res-drop-btn" data-drop-res="${r}" data-drop-amt="5">-5</button>` : ''}
-              <button class="res-drop-btn" data-drop-all="${r}">清空</button>
-            </div>
-          `
-          : '';
-
-      return `
-        <div class="res-card-row">
-          <div>
-            <div class="res-card-name">${meta.htmlIcon} ${meta.name}${perishTag}${activeBuffTag}</div>
-            <div class="res-card-desc">${meta.desc}</div>
-          </div>
-          <div class="res-card-right">
-            <div class="res-card-qty" style="${atCap ? 'color:#f87171' : ''}">${qty}<small style="font-size:10px;opacity:0.65">/${perCap}</small></div>
-            ${dropBtns}
-          </div>
-        </div>
-      `;
-    }).join('');
+    const catTabsHtml = `
+      <div class="res-cat-tabs">
+        <button class="res-cat-tab ${this.resourceFilter === 'all' ? 'active' : ''}" data-res-cat="all">全部 (${RESOURCE_LIST.length})</button>
+        <button class="res-cat-tab ${this.resourceFilter === 'build' ? 'active' : ''}" data-res-cat="build">🪵 建材</button>
+        <button class="res-cat-tab ${this.resourceFilter === 'food' ? 'active' : ''}" data-res-cat="food">🍞 糧飲</button>
+        <button class="res-cat-tab ${this.resourceFilter === 'craft' ? 'active' : ''}" data-res-cat="craft">🧶 工藝</button>
+      </div>
+    `;
 
     content.innerHTML = `
       <div class="modal-header">
@@ -875,15 +949,33 @@ export class HudController {
       <div class="wh-cap-box">
         <div class="wh-cap-top">
           <span>🏛️ 總倉庫容量：<strong>${used} / ${cap}</strong> 格（${pct}%）</span>
-          <span style="color:var(--parchment-dim)">單項上限 ${perCap} · 可丟棄多餘物品</span>
+          <span style="color:var(--parchment-dim)">可分類檢視、設定停產上限與昨日漲跌</span>
         </div>
         <div class="wh-cap-bar">
           <div class="wh-cap-fill ${pct >= 85 ? 'near-full' : ''}" style="width:${pct}%"></div>
         </div>
       </div>
+      ${catTabsHtml}
       <div class="res-grid-list">${rowsHtml}</div>
     `;
     this.el('modal-close-btn').addEventListener('click', () => this.closeModal());
+
+    content.querySelectorAll<HTMLButtonElement>('[data-res-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.sound.playClick();
+        this.resourceFilter = (btn.dataset.resCat as 'all' | ResourceCategory) ?? 'all';
+        this.renderResourcesModal();
+      });
+    });
+
+    content.querySelectorAll<HTMLSelectElement>('[data-cap-res]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const res = sel.dataset.capRes as ResourceType;
+        const val = Number(sel.value);
+        this.cb.onSetResourceCap(res, val > 0 ? val : null);
+        this.renderResourcesModal();
+      });
+    });
 
     content.querySelectorAll<HTMLButtonElement>('[data-drop-res]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1221,16 +1313,20 @@ export class HudController {
       bodyHtml = `
         <div class="guide-box">
           <div class="guide-card">
+            <strong>🌸☀️🍂❄️ 四季流轉與冬季備糧</strong><br/>
+            每 4 天換一季：春天林木快速再生、秋天農田大豐收、夏天高溫需提防火災；冬天農田休耕且每日消耗木炭或原木取暖（有衣物可額外保暖加民心）。
+          </div>
+          <div class="guide-card">
+            <strong>🚒 消防望樓與火災搶修</strong><br/>
+            興建「消防望樓」後，內建蓄水池並駐守消防員，可降低防護圈內 75% 起火率並在失火時急馳滅火！火勢未即時撲滅會使建築進入「受損停工」，居民會免費修復或可手動急修。
+          </div>
+          <div class="guide-card">
+            <strong>🗺️ 小地圖、物資分類與停產上限</strong><br/>
+            點擊右側「🗺️ 小地圖」可一鍵傳送視角（起火點會紅燈閃爍）；在「📦 物資」可切換分類、查看昨日淨漲跌並單獨設定每項物資的停產上限。
+          </div>
+          <div class="guide-card">
             <strong>🏹 狩獵、燻肉與製革製鞋鏈</strong><br/>
-            「獵人小屋」獵捕林間小鹿與野豬，同時帶回「生肉 + 生獸皮」！生肉可直接吃或送「燻肉坊」製成不過期的「燻醃肉」；生獸皮送「製革廠（需向水井取水）」→「鞋匠鋪」製成「皮靴」，讓全鎮移速 +15%！
-          </div>
-          <div class="guide-card">
-            <strong>💧 水井按需取水與倉庫管理</strong><br/>
-            清水只儲存在水井現場，不佔倉庫容量；若倉庫某物資囤積過多，可點「📦 物資」隨時丟棄多餘存貨。
-          </div>
-          <div class="guide-card">
-            <strong>👆 順手建造與鋪路</strong><br/>
-            點選建築或道路後，可直接用「↖ ↗ ↙ ↘」微調格位，或按住預覽框拖曳移動，滿意再按「✅ 確認」！
+            「獵人小屋」帶回生肉與生獸皮；「燻肉坊」製成不過期的燻醃肉；「製革廠（取水）→ 鞋匠鋪」製成皮靴讓全鎮移速 +15%。
           </div>
         </div>
       `;
@@ -1256,8 +1352,12 @@ export class HudController {
         ${updCard}
         <div class="guide-box">
           <div class="guide-card">
-            <strong>v1.7 狩獵、皮革製鞋、倉庫丟棄與特大地圖</strong><br/>
+            <strong>v1.8 四季流轉、消防望樓、小地圖與底層優化</strong><br/>
             ${APP_RELEASE_HIGHLIGHTS.map((line) => `• ${line}`).join('<br/>')}
+          </div>
+          <div class="guide-card">
+            <strong>v1.7 狩獵、皮革製鞋、倉庫丟棄與特大地圖</strong><br/>
+            • 獵人小屋、野生動物、燻肉坊、製革廠、鞋匠鋪、倉庫丟棄、刪除存檔與 80×80 特大地圖。
           </div>
           <div class="guide-card">
             <strong>v1.6 真實產業、工地施工與倉庫容量</strong><br/>

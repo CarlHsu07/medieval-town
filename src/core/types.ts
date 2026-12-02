@@ -4,11 +4,14 @@ export const MAP_SIZE = 48;
 export const LOGIC_HZ = 10;
 export const LOGIC_DT = 1 / LOGIC_HZ;
 export const DAY_DURATION_SEC = 30; // 1 game day = 30 seconds at 1x speed
+export const DAYS_PER_SEASON = 4;
 
 export type TerrainType = 'grass' | 'water' | 'forest' | 'stone';
 export type TerrainPreset = 'valley' | 'plains' | 'archipelago' | 'highlands';
 export type MapSizePreset = 32 | 48 | 64 | 80;
 export type DifficultyPreset = 'easy' | 'normal' | 'hard';
+export type SeasonType = 'spring' | 'summer' | 'autumn' | 'winter';
+export type ResourceCategory = 'build' | 'food' | 'craft';
 
 export interface NewGameOptions {
   mapSize: MapSizePreset;
@@ -46,6 +49,7 @@ export type BuildingType =
   | 'cobble_road'
   | 'townhouse'
   | 'well'
+  | 'fire_tower'
   | 'herbary'
   | 'tavern'
   | 'church'
@@ -142,12 +146,14 @@ export interface BuildingDef {
   workersNeeded: number;
   housingCapacity: number;
   storageCapacity?: number; // Warehouse capacity contribution
+  fireProtectionRadius?: number; // Fire watchtower surveillance radius
+  fireRisk?: number; // Relative fire ignition risk while operating
   inputMax: number;
   outputMax: number;
   recipe?: BuildingRecipe;
   isGatherer?: boolean;
   isHunter?: boolean;
-  isPassiveProducer?: boolean; // e.g., Well passively fills water buffer without needing a dedicated worker
+  isPassiveProducer?: boolean; // e.g., Well & Fire Tower cistern passively fill water buffer
   requiresWaterAdjacent?: boolean;
   requiresStoneNearby?: boolean;
   happinessBonus?: number;
@@ -166,6 +172,10 @@ export interface BuildingInstance {
   targetWorkers: number;
   isConstructed: boolean;
   constructionProgress: number; // 0..1
+  isOnFire?: boolean;
+  fireProgress?: number; // 0..100 (reaches 100 -> damaged & paused)
+  isDamaged?: boolean;
+  repairProgress?: number; // 0..1
   inputBuffer: Partial<Record<ResourceType, number>>;
   outputBuffer: Partial<Record<ResourceType, number>>;
   reservedIn: Partial<Record<ResourceType, number>>;
@@ -181,6 +191,10 @@ export type TownieState =
   | 'IDLE'
   | 'WALK_TO_BUILD'
   | 'BUILDING'
+  | 'WALK_TO_EXTINGUISH'
+  | 'EXTINGUISHING'
+  | 'WALK_TO_REPAIR'
+  | 'REPAIRING'
   | 'WALK_TO_PICKUP'
   | 'PICKUP_ACTION'
   | 'WALK_TO_DELIVER'
@@ -194,7 +208,7 @@ export type TownieState =
   | 'WALK_TO_EAT'
   | 'EATING';
 
-export type TownieJobKind = 'build' | 'haul' | 'work' | 'chop' | 'hunt' | 'eat';
+export type TownieJobKind = 'build' | 'extinguish' | 'repair' | 'haul' | 'work' | 'chop' | 'hunt' | 'eat';
 
 export interface TownieJob {
   kind: TownieJobKind;
@@ -306,10 +320,15 @@ export interface GameState {
   tick: number;
   day: number;
   dayProgress: number;
+  season: SeasonType;
+  year: number;
   nextEntityId: number;
   mapSize: number;
   tiles: TileData[];
   resources: GlobalResources;
+  resourceCaps?: Partial<Record<ResourceType, number>>;
+  dailyNetDelta?: Partial<Record<ResourceType, number>>;
+  prevDaySnapshot?: Partial<Record<ResourceType, number>>;
   buildings: BuildingInstance[];
   townies: TownieInstance[];
   wildlife: WildlifeAnimal[];

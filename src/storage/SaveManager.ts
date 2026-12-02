@@ -122,8 +122,13 @@ export function importStateJson(jsonStr: string): GameState | null {
 function sanitizeLoadedState(state: GameState): GameState {
   state.schemaVersion = CURRENT_SCHEMA_VERSION;
   state.wildlife ??= [];
+  state.season ??= 'spring';
+  state.year ??= 1;
+  state.resourceCaps ??= {};
+  state.dailyNetDelta ??= {};
+  state.prevDaySnapshot ??= {};
   const r = state.resources as any;
-  r.water = 0; // Water now lives at Wells/workshops, not Warehouse
+  r.water = 0; // Water now lives at Wells/Fire Towers/workshops, not Warehouse
   r.stone ??= 0;
   r.charcoal ??= 0;
   r.iron_ore ??= 0;
@@ -152,6 +157,10 @@ function sanitizeLoadedState(state: GameState): GameState {
       b.isConstructed = true;
       b.constructionProgress = 1;
     }
+    b.isOnFire ??= false;
+    b.fireProgress ??= 0;
+    b.isDamaged ??= false;
+    b.repairProgress ??= 0;
   }
   for (const t of state.townies) {
     t.prevX = t.x;

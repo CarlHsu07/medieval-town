@@ -14,8 +14,11 @@ import {
   isRoadBuildingType,
   placeBuilding,
   placeRoadBatch,
+  repairDamagedBuilding,
   setBuildingTargetWorkers,
+  setCustomResourceCap,
   tickEnvironmentRegrowth,
+  tickFires,
   upgradeBuilding,
 } from './simulation/BuildingSystem';
 import { cancelTownieJob, tickTownies } from './simulation/TownieAI';
@@ -25,6 +28,7 @@ import { getTile, isInBounds } from './world/WorldMap';
 import { planRoadPath } from './world/Pathfinder';
 import { Camera2D } from './render/Camera2D';
 import { BuildPreviewState, IsoRenderer } from './render/IsoRenderer';
+import { MiniMap } from './render/MiniMap';
 import { PointerManager } from './input/PointerManager';
 import { AUTOSAVE_SLOT, saveToSlot } from './storage/SaveManager';
 import { HudController } from './ui/HudController';
@@ -187,11 +191,16 @@ function bootstrap(): void {
     }
   };
 
+  const minimap = new MiniMap(112);
+  const minimapWrap = document.getElementById('minimap-wrap');
+  const minimapCanvas = document.getElementById('minimap-canvas') as HTMLCanvasElement | null;
+
   const loop = new GameLoop(
     (dt) => {
       if (!isPlaying) return;
       state.tick += 1;
       tickEnvironmentRegrowth(state, dt);
+      tickFires(state, bus, dt);
       tickTownies(state, bus, dt);
       tickEconomy(state, bus, dt);
 
@@ -220,6 +229,9 @@ function bootstrap(): void {
         selectedBuildingId,
         selectedTownieId
       );
+      if (isPlaying && minimapCanvas && !minimapWrap?.classList.contains('collapsed')) {
+        minimap.render(minimapCanvas, state, camera);
+      }
     }
   );
   loop.setPowerSaver(powerSaver);
@@ -438,6 +450,12 @@ function bootstrap(): void {
     onDiscardResource: (res, amount) => {
       discardResource(state, bus, res, amount);
     },
+    onSetResourceCap: (res, cap) => {
+      setCustomResourceCap(state, bus, res, cap);
+    },
+    onRepairBuilding: (buildingId) => {
+      repairDamagedBuilding(state, bus, buildingId);
+    },
     getSelection: () => ({ buildingId: selectedBuildingId, townieId: selectedTownieId }),
     clearSelection: () => {
       selectedBuildingId = null;
@@ -593,6 +611,50 @@ function bootstrap(): void {
       selectedTownieId = null;
     },
   });
+
+  bus.on('terrain:dirty', () => {
+    renderer.markTerrainDirty();
+    minimap.invalidate();
+  });
+
+  const minimapToggle = document.getElementById('btn-minimap-toggle');
+  const minimapArrow = document.getElementById('minimap-toggle-arrow');
+  minimapToggle?.addEventListener('click', () => {
+    sound.playClick();
+    if (!minimapWrap) return;
+    const next = minimapWrap.classList.toggle('collapsed');
+    if (minimapArrow) minimapArrow.textContent = next ? '▸' : '▾';
+  });
+
+  if (minimapCanvas) {
+    let draggingMini = false;
+    const panFromEvent = (ev: PointerEvent) => {
+      const { gx, gy } = minimap.clientToGrid(minimapCanvas, ev.clientX, ev.clientY, state.mapSize);
+      camera.centerOnGrid(gx, gy);
+    };
+    minimapCanvas.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation();
+      draggingMini = true;
+      minimapCanvas.setPointerCapture(ev.pointerId);
+      panFromEvent(ev);
+    });
+    minimapCanvas.addEventListener('pointermove', (ev) => {
+      if (!draggingMini) return;
+      ev.stopPropagation();
+      panFromEvent(ev);
+    });
+    const endMini = (ev: PointerEvent) => {
+      if (!draggingMini) return;
+      draggingMini = false;
+      try {
+        minimapCanvas.releasePointerCapture(ev.pointerId);
+      } catch {
+        // ignore
+      }
+    };
+    minimapCanvas.addEventListener('pointerup', endMini);
+    minimapCanvas.addEventListener('pointercancel', endMini);
+  }
 
   updater.initServiceWorker();
   updater.checkForUpdates();

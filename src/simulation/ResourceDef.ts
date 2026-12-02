@@ -1,7 +1,8 @@
-import { BuildingCategory, BuildingDef, BuildingType, ResourceType } from '../core/types';
+import { BuildingCategory, BuildingDef, BuildingType, ResourceCategory, ResourceType } from '../core/types';
 
 export interface ResourceMeta {
   type: ResourceType;
+  category: ResourceCategory;
   name: string;
   color: string;
   icon: string; // Canvas text fallback
@@ -9,7 +10,7 @@ export interface ResourceMeta {
   desc: string;
   perishable?: boolean;
   spoilRate?: number; // Daily spoilage fraction on surplus above safe buffer
-  nonWarehouse?: boolean; // Water stays at wells & workshops (not dumped into warehouse)
+  nonWarehouse?: boolean; // Water stays at wells/towers & workshops (not dumped into warehouse)
 }
 
 // Crisp 15x15 inline pixel-art SVG icons for items whose emojis look misleading
@@ -25,47 +26,53 @@ const SVG_LEATHER = `<svg class="res-svg" viewBox="0 0 16 16" aria-hidden="true"
 export const RESOURCES: Record<ResourceType, ResourceMeta> = {
   water: {
     type: 'water',
+    category: 'build',
     name: '清水',
     color: '#38bdf8',
     icon: '💧',
     htmlIcon: '💧',
-    desc: '於水井現場儲蓄，需用時直接搬至釀酒廠或製革廠（不佔倉庫）',
+    desc: '於水井與消防水池現場儲蓄，釀酒、製革與救火取用（不佔倉庫）',
     nonWarehouse: true,
   },
   log: {
     type: 'log',
+    category: 'build',
     name: '原木',
     color: '#8b5a2b',
     icon: '🪵',
     htmlIcon: '🪵',
-    desc: '伐木取得，可鋸成木板、燒炭或用於燻肉',
+    desc: '伐木取得，可鋸木板、燒炭、燻肉與冬季取暖',
   },
   plank: {
     type: 'plank',
+    category: 'build',
     name: '木板',
     color: '#d4a76a',
     icon: '🟫',
     htmlIcon: SVG_PLANK,
-    desc: '基礎建材，由鋸木廠加工原木而成',
+    desc: '基礎建材與火損修復材料，由鋸木廠加工原木而成',
   },
   stone: {
     type: 'stone',
+    category: 'build',
     name: '石材',
     color: '#94a3b8',
     icon: '🪨',
     htmlIcon: '🪨',
-    desc: '高級建材，用於石板路與大型地標',
+    desc: '高級建材，用於石板路、消防望樓與大型地標',
   },
   charcoal: {
     type: 'charcoal',
+    category: 'build',
     name: '木炭',
     color: '#334155',
     icon: '⚫',
     htmlIcon: '⚫',
-    desc: '高溫燃料，與鐵礦於鍛造坊合成工具',
+    desc: '高溫燃料，鍛造工具與冬季高效取暖必備',
   },
   iron_ore: {
     type: 'iron_ore',
+    category: 'build',
     name: '鐵礦',
     color: '#64748b',
     icon: '⛓️',
@@ -74,6 +81,7 @@ export const RESOURCES: Record<ResourceType, ResourceMeta> = {
   },
   tools: {
     type: 'tools',
+    category: 'craft',
     name: '工具',
     color: '#cbd5e1',
     icon: '🔧',
@@ -82,6 +90,7 @@ export const RESOURCES: Record<ResourceType, ResourceMeta> = {
   },
   wheat: {
     type: 'wheat',
+    category: 'food',
     name: '小麥',
     color: '#e6c24a',
     icon: '🌾',
@@ -90,6 +99,7 @@ export const RESOURCES: Record<ResourceType, ResourceMeta> = {
   },
   flour: {
     type: 'flour',
+    category: 'food',
     name: '麵粉',
     color: '#f1f5f9',
     icon: '⬜',
@@ -100,6 +110,7 @@ export const RESOURCES: Record<ResourceType, ResourceMeta> = {
   },
   bread: {
     type: 'bread',
+    category: 'food',
     name: '麵包',
     color: '#c87d32',
     icon: '🥖',
@@ -110,6 +121,7 @@ export const RESOURCES: Record<ResourceType, ResourceMeta> = {
   },
   fish: {
     type: 'fish',
+    category: 'food',
     name: '鮮魚',
     color: '#60a5fa',
     icon: '🐟',
@@ -120,6 +132,7 @@ export const RESOURCES: Record<ResourceType, ResourceMeta> = {
   },
   raw_meat: {
     type: 'raw_meat',
+    category: 'food',
     name: '生肉',
     color: '#ef4444',
     icon: '🥩',
@@ -130,14 +143,16 @@ export const RESOURCES: Record<ResourceType, ResourceMeta> = {
   },
   cured_meat: {
     type: 'cured_meat',
+    category: 'food',
     name: '燻醃肉',
     color: '#b45309',
     icon: '🍖',
     htmlIcon: SVG_CURED_MEAT,
-    desc: '燻肉坊以原木醃燻的耐久口糧，不會過期腐壞！',
+    desc: '燻肉坊以原木醃燻的耐久口糧，冬季存糧主力且不會過期！',
   },
   ale: {
     type: 'ale',
+    category: 'food',
     name: '麥酒',
     color: '#d97706',
     icon: '🍺',
@@ -146,6 +161,7 @@ export const RESOURCES: Record<ResourceType, ResourceMeta> = {
   },
   wool: {
     type: 'wool',
+    category: 'craft',
     name: '羊毛',
     color: '#f8fafc',
     icon: '☁️',
@@ -154,6 +170,7 @@ export const RESOURCES: Record<ResourceType, ResourceMeta> = {
   },
   fabric: {
     type: 'fabric',
+    category: 'craft',
     name: '布料',
     color: '#60a5fa',
     icon: '🟦',
@@ -162,14 +179,16 @@ export const RESOURCES: Record<ResourceType, ResourceMeta> = {
   },
   clothes: {
     type: 'clothes',
+    category: 'craft',
     name: '衣服',
     color: '#ec4899',
     icon: '👕',
     htmlIcon: '👕',
-    desc: '裁縫鋪精製成衣，市集每日自動販售賺取高價金幣',
+    desc: '裁縫鋪精製成衣，市集販售生財並在冬季提供保暖民心',
   },
   hide: {
     type: 'hide',
+    category: 'craft',
     name: '生獸皮',
     color: '#c28e5c',
     icon: '📜',
@@ -178,6 +197,7 @@ export const RESOURCES: Record<ResourceType, ResourceMeta> = {
   },
   leather: {
     type: 'leather',
+    category: 'craft',
     name: '皮革',
     color: '#92400e',
     icon: '🟫',
@@ -186,6 +206,7 @@ export const RESOURCES: Record<ResourceType, ResourceMeta> = {
   },
   boots: {
     type: 'boots',
+    category: 'craft',
     name: '皮靴',
     color: '#78350f',
     icon: '🥾',
@@ -269,6 +290,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     housingCapacity: 3,
     inputMax: 4,
     outputMax: 0,
+    fireRisk: 0.3,
     icon: '🏠',
   },
   well: {
@@ -291,6 +313,28 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     },
     happinessBonus: 4,
     icon: '💧',
+  },
+  fire_tower: {
+    type: 'fire_tower',
+    category: 'civic',
+    name: '消防望樓',
+    shortDesc: '內建蓄水池與消防員駐守：降低範圍內火災風險 75%，起火時優先取水急馳滅火',
+    width: 1,
+    height: 1,
+    cost: { log: 4, plank: 4, stone: 4, gold: 30 },
+    buildTimeSec: 5,
+    workersNeeded: 2,
+    housingCapacity: 0,
+    inputMax: 0,
+    outputMax: 4,
+    isPassiveProducer: true,
+    recipe: {
+      output: { resource: 'water', amount: 1 },
+      durationSec: 5,
+    },
+    happinessBonus: 3,
+    fireProtectionRadius: 11,
+    icon: '🚒',
   },
   herbary: {
     type: 'herbary',
@@ -323,6 +367,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     outputMax: 0,
     happinessBonus: 12,
     dailyCommerceGold: 12,
+    fireRisk: 0.5,
     recipe: {
       input: { resource: 'ale', amount: 1 },
       altInput: { resource: 'wheat', amount: 1, durationSec: 12 },
@@ -523,6 +568,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
       output: { resource: 'charcoal', amount: 3 },
       durationSec: 7,
     },
+    fireRisk: 1.5,
     icon: '🔥',
   },
   windmill: {
@@ -564,6 +610,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
       output: { resource: 'bread', amount: 4 },
       durationSec: 5,
     },
+    fireRisk: 1.4,
     icon: '🥖',
   },
   smokehouse: {
@@ -587,6 +634,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
       output: { resource: 'cured_meat', amount: 3 },
       durationSec: 7,
     },
+    fireRisk: 1.3,
     icon: '🍖',
   },
   brewery: {
@@ -610,6 +658,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
       output: { resource: 'ale', amount: 2 },
       durationSec: 8,
     },
+    fireRisk: 1.1,
     icon: '🍻',
   },
   weaver: {
@@ -716,6 +765,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
       output: { resource: 'tools', amount: 2 },
       durationSec: 8,
     },
+    fireRisk: 1.6,
     icon: '⚒️',
   },
   warehouse: {
@@ -774,6 +824,7 @@ export const BUILD_MENU_ORDER: BuildingType[] = [
   'cobble_road',
   'townhouse',
   'well',
+  'fire_tower',
   'herbary',
   'tavern',
   'church',

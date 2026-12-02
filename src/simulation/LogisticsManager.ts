@@ -46,7 +46,7 @@ export function rebalanceWorkers(state: GameState): void {
   if (freeTownies.length === 0) return;
 
   for (const b of state.buildings) {
-    if (!b.isConstructed) continue;
+    if (!b.isConstructed || b.isOnFire || b.isDamaged) continue;
     const def = BUILDINGS[b.type];
     const target = b.targetWorkers ?? def.workersNeeded;
     if (target <= 0) continue;
@@ -153,6 +153,8 @@ function tryCreateSupplyJob(
   for (const src of state.buildings) {
     if (
       !src.isConstructed ||
+      src.isOnFire ||
+      src.isDamaged ||
       src.id === dst.id ||
       src.unreachableCooldown > 0 ||
       src.type === 'warehouse'
@@ -212,7 +214,7 @@ export function findBestHaulJob(
 
   // Priority 1: Supply workshops & service buildings (supports single, dual-alt, and multi-ingredient recipes)
   for (const dst of state.buildings) {
-    if (!dst.isConstructed || dst.unreachableCooldown > 0) continue;
+    if (!dst.isConstructed || dst.isOnFire || dst.isDamaged || dst.unreachableCooldown > 0) continue;
     const def = BUILDINGS[dst.type];
     if (!def.recipe) continue;
     if (def.workersNeeded > 0 && (dst.targetWorkers ?? def.workersNeeded) === 0) continue;
@@ -284,7 +286,15 @@ export function findBestHaulJob(
   let bestScore = -1;
 
   for (const src of state.buildings) {
-    if (!src.isConstructed || src.unreachableCooldown > 0 || src.type === 'warehouse') continue;
+    if (
+      !src.isConstructed ||
+      src.isOnFire ||
+      src.isDamaged ||
+      src.unreachableCooldown > 0 ||
+      src.type === 'warehouse'
+    ) {
+      continue;
+    }
     const def = BUILDINGS[src.type];
     if (!def.recipe?.output) continue;
 

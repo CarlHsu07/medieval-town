@@ -8,6 +8,50 @@ const DIRS: GridPoint[] = [
   { x: 0, y: -1 },
 ];
 
+class MinHeap<T extends { f: number }> {
+  private items: T[] = [];
+
+  get length(): number {
+    return this.items.length;
+  }
+
+  push(item: T): void {
+    this.items.push(item);
+    let idx = this.items.length - 1;
+    while (idx > 0) {
+      const parent = (idx - 1) >> 1;
+      if (this.items[parent].f <= this.items[idx].f) break;
+      const tmp = this.items[parent];
+      this.items[parent] = this.items[idx];
+      this.items[idx] = tmp;
+      idx = parent;
+    }
+  }
+
+  pop(): T {
+    const top = this.items[0];
+    const last = this.items.pop()!;
+    if (this.items.length > 0) {
+      this.items[0] = last;
+      let idx = 0;
+      const n = this.items.length;
+      while (true) {
+        let smallest = idx;
+        const left = (idx << 1) + 1;
+        const right = left + 1;
+        if (left < n && this.items[left].f < this.items[smallest].f) smallest = left;
+        if (right < n && this.items[right].f < this.items[smallest].f) smallest = right;
+        if (smallest === idx) break;
+        const tmp = this.items[idx];
+        this.items[idx] = this.items[smallest];
+        this.items[smallest] = tmp;
+        idx = smallest;
+      }
+    }
+    return top;
+  }
+}
+
 interface PathNode {
   x: number;
   y: number;
@@ -26,19 +70,18 @@ function getMoveCost(state: GameState, x: number, y: number): number {
 }
 
 /**
- * A* pathfinding from start to the closest tile in `goals`.
- * Returns a list of grid points excluding `start` and including the reached goal.
- * Returns `null` if unreachable.
+ * O(E log V) Binary-Heap A* pathfinding scaled to support 32x32 through 80x80 maps reliably.
  */
 export function findPathToAny(
   state: GameState,
   start: GridPoint,
   goals: GridPoint[],
-  maxIterations = 900
+  maxIterations?: number
 ): GridPoint[] | null {
   if (goals.length === 0) return null;
 
   const size = state.mapSize;
+  const budget = maxIterations ?? Math.max(1200, size * size);
   const sx = Math.max(0, Math.min(size - 1, Math.round(start.x)));
   const sy = Math.max(0, Math.min(size - 1, Math.round(start.y)));
 
@@ -64,7 +107,8 @@ export function findPathToAny(
     return minH;
   };
 
-  const open: PathNode[] = [{ x: sx, y: sy, g: 0, f: heuristic(sx, sy) }];
+  const open = new MinHeap<PathNode>();
+  open.push({ x: sx, y: sy, g: 0, f: heuristic(sx, sy) });
   const gScore = new Float32Array(size * size);
   gScore.fill(Infinity);
   gScore[startIdx] = 0;
@@ -75,20 +119,13 @@ export function findPathToAny(
   const closed = new Uint8Array(size * size);
   let iterations = 0;
 
-  while (open.length > 0 && iterations < maxIterations) {
-    iterations++;
-    // Pop lowest f-score node
-    let bestIdx = 0;
-    for (let i = 1; i < open.length; i++) {
-      if (open[i].f < open[bestIdx].f) bestIdx = i;
-    }
-    const current = open[bestIdx];
-    open[bestIdx] = open[open.length - 1];
-    open.pop();
+  while (open.length > 0 && iterations < budget) {
+    const current = open.pop();
 
     const cIdx = tileIndex(current.x, current.y, size);
     if (closed[cIdx]) continue;
     closed[cIdx] = 1;
+    iterations++;
 
     if (goalSet.has(cIdx)) {
       const path: GridPoint[] = [];
@@ -109,7 +146,6 @@ export function findPathToAny(
       const nIdx = tileIndex(nx, ny, size);
       if (closed[nIdx]) continue;
 
-      // Allow stepping onto a goal tile even if it's forest, otherwise must be walkable
       if (!goalSet.has(nIdx) && !isTileWalkable(state, nx, ny)) continue;
 
       const tentativeG = current.g + getMoveCost(state, nx, ny);
@@ -139,7 +175,6 @@ export interface RoadPlanResult {
 
 /**
  * Computes a clean, obstacle-avoiding road path from `start` to `end` with a slight turn penalty.
- * Supports both Dirt Road (tier 1) and Cobble Road (tier 2, can upgrade existing dirt roads).
  */
 export function planRoadPath(
   state: GameState,
@@ -198,18 +233,14 @@ export function planRoadPath(
   const closed = new Uint8Array(size * size);
 
   const h = (x: number, y: number) => Math.abs(x - end.x) + Math.abs(y - end.y);
-  const open: RoadNode[] = [{ x: start.x, y: start.y, dir: -1, g: 0, f: h(start.x, start.y) }];
+  const open = new MinHeap<RoadNode>();
+  open.push({ x: start.x, y: start.y, dir: -1, g: 0, f: h(start.x, start.y) });
   let iter = 0;
+  const maxIter = Math.max(1200, Math.round(size * size * 0.6));
 
-  while (open.length > 0 && iter < 1200) {
+  while (open.length > 0 && iter < maxIter) {
     iter++;
-    let best = 0;
-    for (let i = 1; i < open.length; i++) {
-      if (open[i].f < open[best].f) best = i;
-    }
-    const cur = open[best];
-    open[best] = open[open.length - 1];
-    open.pop();
+    const cur = open.pop();
 
     const cIdx = tileIndex(cur.x, cur.y, size);
     if (closed[cIdx]) continue;

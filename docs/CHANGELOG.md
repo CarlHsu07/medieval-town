@@ -1,5 +1,11 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v1.8.0 (底層效能優化、四季流轉、消防望樓火災事件、互動小地圖與物資分析)
+- **Pathfinding & Render Perf**: `Pathfinder.ts` (`findPathToAny`、`planRoadPath`) 全面改採 `O(log N)` Binary Min-Heap，並隨 `mapSize` 動態放大迭代預算（`80×80` 支援最高 `2880` 步）；`IsoRenderer.ts` 新增視口世界邊界裁切（Viewport Culling）於深度排序前剔除螢幕外樹木、岩脈、居民與野生動物。
+- **Minimap & HUD Inventory**: 新增 `src/render/MiniMap.ts` 可收合小地圖（地形快取、建築/起火閃爍標記、等角視角框與點擊/拖曳鏡頭跳轉）；`📦 物資` 視窗新增 `ResourceCategory` 分類分頁（全部/建材/糧飲/工藝）、`dailyNetDelta` 昨日淨漲跌顯示，以及每項物資獨立停產上限 `state.resourceCaps`。
+- **Four Seasons (`SeasonSystem.ts`)**: 新增春/夏/秋/冬四季（每季 4 天、16 天為一年），控制樹木再生速率（春 +40%、冬停滯）、農田產速（冬休耕）與火災風險（夏 +45%）；`TerrainCache.ts` 與 `SpriteBank.ts` 支援四季地表色票與冬季雪樹切換；`EconomySystem.ts` 新增冬季取暖燃料消耗（優先木炭、其次原木，短缺則民心 `-8`）與冬季衣物保暖加成。
+- **Fire Watchtower & Damage Repair**: 新增 `fire_tower`（消防望樓，自帶被動蓄水池 `outputMax: 4` 不依賴外部水井），駐守消防員降低防護半徑（`11 + (level-1)*2`）內 75% 起火率，火災發生時（`isOnFire`）消防員提水以高達 `×2.8` 效率撲救；火勢未及撲滅時建築轉為「受損停工（`isDamaged`）」並停產停稅，居民會自動前往免費搶修（`WALK_TO_REPAIR`/`REPAIRING`），亦可於建築面板支付 2 木板 8 金幣即時急修。
+
 ## v1.7.0 (野生動物狩獵鏈、水井按需取水、倉庫丟棄、存檔刪除與難易度/特大地圖)
 - **Hunting & Leather/Footwear Chain**: 新增 `WildlifeAnimal`（微像素小鹿/野豬漫遊與再生）與 4 棟新建築：`hunter_lodge`（獵人小屋，雙產出 `raw_meat` + `hide`）、`smokehouse`（燻肉坊：`raw_meat + log → cured_meat` 不過期）、`tannery`（製革廠：`hide + water → leather`）、`cobbler`（鞋匠鋪：`leather → boots`，有庫存時全鎮移速 `+15%`）。居民進食優先消化快過期的 `raw_meat → fish → bread → cured_meat`。
 - **On-Demand Water**: `water` 標記 `nonWarehouse: true`，水井產水不再被搬進倉庫佔格，僅於 `brewery` / `tannery` 需要時由水井直接搬入少量原料槽；倉庫 Lv.1 基礎容量擴充至 `180`（升級 +100）。

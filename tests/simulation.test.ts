@@ -13,12 +13,18 @@ import {
   discardResource,
   getBuildingMaxWorkers,
   getWarehouseCapacity,
+  igniteBuilding,
+  isProtectedByFireTower,
   placeBuilding,
   placeRoadBatch,
+  repairDamagedBuilding,
   setBuildingTargetWorkers,
+  setCustomResourceCap,
   tickEnvironmentRegrowth,
+  tickFires,
   upgradeBuilding,
 } from '../src/simulation/BuildingSystem';
+import { computeSeasonForDay, syncSeasonState } from '../src/simulation/SeasonSystem';
 import { cancelTownieJob, tickTownies } from '../src/simulation/TownieAI';
 import { setTaxLevel, tickEconomy } from '../src/simulation/EconomySystem';
 import { exportStateJson, importStateJson } from '../src/storage/SaveManager';
@@ -409,3 +415,123 @@ describe('v1.6 & v1.7 Construction, Regrowth, Hunter->Smokehouse/Tannery->Cobble
     assert.equal(state.resources.cured_meat, 32, 'Cured meat should never spoil');
   });
 });
+
+describe('v1.8.0 optimizations, seasons, fire watchtower & custom caps', () => {
+  it('plans long cross-map paths on 80x80 maps using Binary-Heap A*', () => {
+    const bigState = createInitialGameState({ mapSize: 80, terrain: 'plains' });
+    const plan = planRoadPath(bigState, { x: 8, y: 8 }, { x: 70, y: 70 }, 1);
+    assert.equal(plan.reachable, true);
+    assert.ok(plan.tiles.length > 80);
+
+    const path = findPathToAny(bigState, { x: 8, y: 8 }, [{ x: 70, y: 70 }]);
+    assert.ok(path !== null && path.length > 80);
+  });
+
+  it('cycles 4 seasons every 4 days, pauses farms & trees in winter, and burns heating fuel', () => {
+    const bus = new EventBus();
+    const state = makeTestState();
+    let dirtyEmits = 0;
+    bus.on('terrain:dirty', () => {
+      dirtyEmits++;
+    });
+
+    assert.deepEqual(computeSeasonForDay(1), { season: 'spring', year: 1 });
+    assert.deepEqual(computeSeasonForDay(5), { season: 'summer', year: 1 });
+    assert.deepEqual(computeSeasonForDay(9), { season: 'autumn', year: 1 });
+    assert.deepEqual(computeSeasonForDay(13), { season: 'winter', year: 1 });
+    assert.deepEqual(computeSeasonForDay(17), { season: 'spring', year: 2 });
+
+    // Advance into winter (day 12 -> 13)
+    state.day = 12;
+    syncSeasonState(state);
+    assert.equal(state.season, 'autumn');
+    state.resources.charcoal = 5;
+    state.dayProgress = 0.99;
+    tickEconomy(state, bus, 1.0);
+    assert.equal(state.day, 13);
+    assert.equal(state.season, 'winter');
+    assert.ok(dirtyEmits >= 1, 'Season rollover should emit terrain:dirty');
+    assert.ok(state.resources.charcoal < 5, 'Winter heating should consume charcoal');
+
+    // Trees do not regrow in winter
+    const forestTile = state.tiles.find((t) => t.terrain === 'forest')!;
+    forestTile.treeHealth = 10;
+    tickEnvironmentRegrowth(state, 15);
+    assert.equal(forestTile.treeHealth, 10);
+
+    // Winter farms enter fallow state
+    state.resources.plank = 50;
+    state.resources.gold = 200;
+    assert.equal(placeBuilding(state, bus, 'farm', 17, 17), true);
+    const farm = state.buildings.find((b) => b.type === 'farm')!;
+    completeBuildingConstruction(state, bus, farm);
+    for (let i = 0; i < 60; i++) {
+      tickTownies(state, bus, 0.1);
+    }
+    assert.match(farm.statusText, /冬季休耕/);
+  });
+
+  it('fire_tower fills its own cistern, protects nearby buildings, extinguishes fires, and repairs damage', () => {
+    const bus = new EventBus();
+    const state = makeTestState();
+    state.resources.gold = 400;
+    state.resources.plank = 60;
+    state.resources.stone = 40;
+    state.resources.log = 40;
+    state.resources.bread = 50;
+
+    assert.equal(placeBuilding(state, bus, 'fire_tower', 13, 13), true);
+    const tower = state.buildings.find((b) => b.type === 'fire_tower')!;
+    completeBuildingConstruction(state, bus, tower);
+
+    assert.equal(placeBuilding(state, bus, 'bakery', 17, 17), true);
+    const bakery = state.buildings.find((b) => b.type === 'bakery')!;
+    completeBuildingConstruction(state, bus, bakery);
+
+    // Assign workers & fill built-in cistern without any external Well
+    for (let i = 0; i < 70; i++) {
+      tickEnvironmentRegrowth(state, 0.1);
+      tickTownies(state, bus, 0.1);
+    }
+    assert.ok(tower.assignedWorkerIds.length > 0, 'Fire Watchtower should receive firefighters');
+    assert.ok((tower.outputBuffer.water ?? 0) >= 1, 'Fire Watchtower should fill built-in water pool');
+    assert.equal(isProtectedByFireTower(state, bakery), true, 'Nearby bakery is inside fire protection radius');
+
+    // Ignite bakery and verify firefighters extinguish it
+    assert.equal(igniteBuilding(state, bus, bakery, '測試起火'), true);
+    assert.equal(bakery.isOnFire, true);
+    for (let i = 0; i < 150; i++) {
+      tickEnvironmentRegrowth(state, 0.1);
+      tickTownies(state, bus, 0.1);
+      tickFires(state, bus, 0.1);
+      if (!bakery.isOnFire) break;
+    }
+    assert.equal(bakery.isOnFire, false, 'Firefighters should extinguish burning bakery');
+    assert.equal(bakery.isDamaged, false, 'Timely extinguishing should prevent structural damage');
+
+    // Unextinguished fire transitions to isDamaged (受損停工) and can be repaired
+    assert.equal(igniteBuilding(state, bus, bakery, '未及撲滅'), true);
+    bakery.fireProgress = 99;
+    tickFires(state, bus, 1.0);
+    assert.equal(bakery.isOnFire, false);
+    assert.equal(bakery.isDamaged, true);
+    assert.equal(repairDamagedBuilding(state, bus, bakery.id), true);
+    assert.equal(bakery.isDamaged, false);
+  });
+
+  it('respects custom per-resource caps and tracks dailyNetDelta', () => {
+    const bus = new EventBus();
+    const state = makeTestState();
+    state.resources.plank = 14;
+    setCustomResourceCap(state, bus, 'plank', 15);
+    assert.equal(canStoreResource(state, 'plank'), true);
+    state.resources.plank = 15;
+    assert.equal(canStoreResource(state, 'plank'), false, 'Custom cap stops production early');
+
+    state.prevDaySnapshot = { plank: 10 };
+    state.dayProgress = 0.99;
+    tickEconomy(state, bus, 1.0);
+    assert.equal(state.dailyNetDelta.plank, 5);
+  });
+});
+

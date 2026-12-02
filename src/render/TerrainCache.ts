@@ -1,11 +1,56 @@
-import { GameState, TILE_H, TILE_W } from '../core/types';
+import { GameState, SeasonType, TILE_H, TILE_W } from '../core/types';
 import { getFootprintDiamond, gridCenterToWorld } from '../world/IsoMath';
 import { getTile, getTileRoadTier } from '../world/WorldMap';
 
-const GRASS_PALETTE = ['#699944', '#63913f', '#70a149', '#5e8c3c'];
-const FOREST_GROUND = '#527c36';
-const STONE_GROUND = '#6b7075';
-const WATER_PALETTE = ['#35789c', '#307094', '#3a80a6', '#327496'];
+const SEASON_PALETTES: Record<
+  SeasonType,
+  {
+    grass: string[];
+    forest: string;
+    stone: string;
+    water: string[];
+    grassHighlight: string;
+    grassShadow: string;
+    flowerChance: number;
+  }
+> = {
+  spring: {
+    grass: ['#699944', '#63913f', '#70a149', '#5e8c3c'],
+    forest: '#527c36',
+    stone: '#6b7075',
+    water: ['#35789c', '#307094', '#3a80a6', '#327496'],
+    grassHighlight: '#7db352',
+    grassShadow: '#4a7531',
+    flowerChance: 0.91,
+  },
+  summer: {
+    grass: ['#5e913b', '#578936', '#659940', '#528232'],
+    forest: '#47702d',
+    stone: '#6b7075',
+    water: ['#2f7498', '#2a6c90', '#347ca1', '#2c7094'],
+    grassHighlight: '#72a849',
+    grassShadow: '#426b2a',
+    flowerChance: 0.94,
+  },
+  autumn: {
+    grass: ['#8c823b', '#817735', '#968b40', '#786e30'],
+    forest: '#6b5b2a',
+    stone: '#706e6b',
+    water: ['#366d8c', '#316582', '#3a7494', '#336885'],
+    grassHighlight: '#b09945',
+    grassShadow: '#615625',
+    flowerChance: 0.96,
+  },
+  winter: {
+    grass: ['#dce6f2', '#d4e0ee', '#e3ecf6', '#cdd9e7'],
+    forest: '#b4c5d8',
+    stone: '#7b8591',
+    water: ['#507f9e', '#497694', '#5788a8', '#4b7a99'],
+    grassHighlight: '#f1f5f9',
+    grassShadow: '#9fb3c8',
+    flowerChance: 1.01,
+  },
+};
 
 function tileHash(x: number, y: number, salt: number): number {
   let n = (x * 374761393 + y * 668265263 + salt * 1442695041) ^ 0x5bf03635;
@@ -17,6 +62,8 @@ export class TerrainCache {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private dirty = true;
+  private lastMapSize = -1;
+  private lastSeason: SeasonType | null = null;
   originX = 0;
   originY = 0;
 
@@ -32,14 +79,21 @@ export class TerrainCache {
   }
 
   ensureBuilt(state: GameState): HTMLCanvasElement {
-    if (!this.dirty) return this.canvas;
+    const season = state.season ?? 'spring';
+    if (!this.dirty && this.lastMapSize === state.mapSize && this.lastSeason === season) {
+      return this.canvas;
+    }
     this.rebuild(state);
+    this.lastMapSize = state.mapSize;
+    this.lastSeason = season;
     this.dirty = false;
     return this.canvas;
   }
 
   private rebuild(state: GameState): void {
     const size = state.mapSize;
+    const season = state.season ?? 'spring';
+    const pal = SEASON_PALETTES[season];
     const pad = 64;
     const totalW = size * TILE_W + pad * 2;
     const totalH = size * TILE_H + pad * 2 + 24;
@@ -75,19 +129,23 @@ export class TerrainCache {
         ctx.closePath();
 
         if (tile.terrain === 'water') {
-          ctx.fillStyle = WATER_PALETTE[tile.variant % WATER_PALETTE.length];
+          ctx.fillStyle = pal.water[tile.variant % pal.water.length];
         } else if (tile.terrain === 'forest') {
-          ctx.fillStyle = FOREST_GROUND;
+          ctx.fillStyle = pal.forest;
         } else if (tile.terrain === 'stone') {
-          ctx.fillStyle = STONE_GROUND;
+          ctx.fillStyle = pal.stone;
         } else {
-          ctx.fillStyle = GRASS_PALETTE[tile.variant % GRASS_PALETTE.length];
+          ctx.fillStyle = pal.grass[tile.variant % pal.grass.length];
         }
         ctx.fill();
 
         // Crisp subtle grid edge
         ctx.strokeStyle =
-          tile.terrain === 'water' ? 'rgba(180,230,255,0.12)' : 'rgba(24,46,16,0.14)';
+          tile.terrain === 'water'
+            ? 'rgba(180,230,255,0.12)'
+            : season === 'winter'
+              ? 'rgba(100,116,139,0.16)'
+              : 'rgba(24,46,16,0.14)';
         ctx.lineWidth = 1;
         ctx.stroke();
 
@@ -95,9 +153,9 @@ export class TerrainCache {
         const c = gridCenterToWorld(x, y);
         const roadTier = getTileRoadTier(tile);
         if (tile.terrain === 'water') {
-          this.drawWaterPixels(ctx, Math.round(c.x), Math.round(c.y), x, y);
+          this.drawWaterPixels(ctx, Math.round(c.x), Math.round(c.y), x, y, season);
         } else if (roadTier === 0 && tile.terrain !== 'stone') {
-          this.drawGrassPixels(ctx, Math.round(c.x), Math.round(c.y), x, y, tile.terrain === 'forest');
+          this.drawGrassPixels(ctx, Math.round(c.x), Math.round(c.y), x, y, tile.terrain === 'forest', pal);
         }
 
         if (roadTier === 1 || roadTier === 2) {
@@ -115,7 +173,8 @@ export class TerrainCache {
     cy: number,
     gx: number,
     gy: number,
-    isForest: boolean
+    isForest: boolean,
+    pal: (typeof SEASON_PALETTES)['spring']
   ): void {
     const count = isForest ? 5 : 7;
     for (let i = 0; i < count; i++) {
@@ -124,12 +183,12 @@ export class TerrainCache {
       // Keep strictly inside diamond: |rx|/32 + |ry|/16 < 0.85
       if (Math.abs(rx) / 32 + Math.abs(ry) / 16 > 0.82) continue;
       const pick = tileHash(gx, gy, i + 99);
-      if (pick > 0.93 && !isForest) {
+      if (pick > pal.flowerChance && !isForest) {
         // Tiny wildflower pixel speck
         ctx.fillStyle = pick > 0.965 ? '#fef08a' : '#f8fafc';
         ctx.fillRect(cx + rx, cy + ry, 1, 1);
       } else {
-        ctx.fillStyle = pick > 0.5 ? '#7db352' : '#4a7531';
+        ctx.fillStyle = pick > 0.5 ? pal.grassHighlight : pal.grassShadow;
         ctx.fillRect(cx + rx, cy + ry, 1, 1);
         ctx.fillRect(cx + rx + 1, cy + ry - 1, 1, 1);
       }
@@ -141,13 +200,21 @@ export class TerrainCache {
     cx: number,
     cy: number,
     gx: number,
-    gy: number
+    gy: number,
+    season: SeasonType
   ): void {
     for (let i = 0; i < 4; i++) {
       const rx = Math.round((tileHash(gx, gy, i * 3) - 0.5) * 28);
       const ry = Math.round((tileHash(gx, gy, i * 3 + 1) - 0.5) * 12);
       if (Math.abs(rx) / 32 + Math.abs(ry) / 16 > 0.78) continue;
-      ctx.fillStyle = i % 2 === 0 ? '#68b2d6' : '#285e7d';
+      ctx.fillStyle =
+        season === 'winter'
+          ? i % 2 === 0
+            ? '#cbd5e1'
+            : '#3b6480'
+          : i % 2 === 0
+            ? '#68b2d6'
+            : '#285e7d';
       ctx.fillRect(cx + rx, cy + ry, 3, 1);
     }
   }

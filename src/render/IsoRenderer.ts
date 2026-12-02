@@ -4,6 +4,8 @@ import {
   GameState,
   GridPoint,
   SmokeParticle,
+  TILE_H,
+  TILE_W,
   ToolMode,
   TownieInstance,
 } from '../core/types';
@@ -12,7 +14,11 @@ import { getTile, getTileRoadTier, isInBounds } from '../world/WorldMap';
 import { RoadPlanResult } from '../world/Pathfinder';
 import { IsoSortable, sortIsometricItems } from '../world/IsoSort';
 import { BUILDINGS } from '../simulation/ResourceDef';
-import { checkPlacement, isRoadBuildingType } from '../simulation/BuildingSystem';
+import {
+  checkPlacement,
+  getFireProtectionRadius,
+  isRoadBuildingType,
+} from '../simulation/BuildingSystem';
 import { Camera2D } from './Camera2D';
 import { TerrainCache } from './TerrainCache';
 import { SpriteBank } from './SpriteBank';
@@ -125,8 +131,18 @@ export class IsoRenderer {
       }
     }
 
-    // 4. Collect all dynamic micro-pixel sprites and topologically Z-sort
+    // 4. Collect all dynamic micro-pixel sprites with viewport culling and topological Z-sort
+    const viewTL = camera.screenToWorld(-140, -170);
+    const viewBR = camera.screenToWorld(camera.viewportW + 140, camera.viewportH + 190);
+    const minWX = Math.min(viewTL.x, viewBR.x);
+    const maxWX = Math.max(viewTL.x, viewBR.x);
+    const minWY = Math.min(viewTL.y, viewBR.y);
+    const maxWY = Math.max(viewTL.y, viewBR.y);
+    const inView = (wx: number, wy: number): boolean =>
+      wx >= minWX && wx <= maxWX && wy >= minWY && wy <= maxWY;
+
     const items: RenderableItem[] = [];
+    const season = state.season ?? 'spring';
 
     // Forest trees & rocky stone veins (pre-baked Hi-Bit sprites)
     for (const tile of state.tiles) {
@@ -134,8 +150,9 @@ export class IsoRenderer {
       if (tile.terrain === 'forest') {
         const tx = tile.x;
         const ty = tile.y;
-        const sprite = this.sprites.getTree(tile.variant, tile.treeHealth);
         const c = gridCenterToWorld(tx, ty);
+        if (!inView(c.x, c.y)) continue;
+        const sprite = this.sprites.getTree(tile.variant, tile.treeHealth, season);
         const dx = Math.round(c.x - sprite.anchorX);
         const dy = Math.round(c.y - sprite.anchorY);
         items.push({
@@ -151,8 +168,9 @@ export class IsoRenderer {
       } else if (tile.terrain === 'stone') {
         const tx = tile.x;
         const ty = tile.y;
-        const sprite = this.sprites.getStoneVein(tile.variant);
         const c = gridCenterToWorld(tx, ty);
+        if (!inView(c.x, c.y)) continue;
+        const sprite = this.sprites.getStoneVein(tile.variant);
         const dx = Math.round(c.x - sprite.anchorX);
         const dy = Math.round(c.y - sprite.anchorY);
         items.push({
@@ -170,15 +188,26 @@ export class IsoRenderer {
 
     // Buildings (pre-baked Hi-Bit sprites -> 1 drawImage per building!)
     const windmillFrame = Math.floor(this.timeSec * 2.5) % 2;
+    const flameFrame = Math.floor(this.timeSec * 6) % 2;
     for (const b of state.buildings) {
+      const anchor = gridToWorld(b.x, b.y);
+      if (!inView(anchor.x, anchor.y + 32)) continue;
       const selected = b.id === selectedBuildingId;
       const sprite = b.isConstructed
         ? this.sprites.getBuilding(b.type, b.isWorking, b.isWorking ? windmillFrame : 0)
         : this.sprites.getConstructionSite(b.width, b.height);
       if (!sprite) continue;
-      const anchor = gridToWorld(b.x, b.y);
       const dx = Math.round(anchor.x - sprite.anchorX);
       const dy = Math.round(anchor.y - sprite.anchorY);
+
+      if (selected && b.type === 'fire_tower') {
+        this.drawProtectionRadius(
+          ctx,
+          b.x + b.width * 0.5,
+          b.y + b.height * 0.5,
+          getFireProtectionRadius(b)
+        );
+      }
 
       items.push({
         minX: b.x,
@@ -190,7 +219,15 @@ export class IsoRenderer {
           if (selected) {
             this.drawFootprintBorder(ctx2, b.x, b.y, b.width, b.height, '#fde047');
           }
-          ctx2.drawImage(sprite.canvas, dx, dy);
+          if (b.isDamaged) {
+            ctx2.save();
+            ctx2.filter = 'brightness(0.62) sepia(0.45)';
+            ctx2.drawImage(sprite.canvas, dx, dy);
+            ctx2.restore();
+          } else {
+            ctx2.drawImage(sprite.canvas, dx, dy);
+          }
+
           if (!b.isConstructed) {
             const barW = 38;
             const bx = Math.round(anchor.x - barW * 0.5);
@@ -209,6 +246,59 @@ export class IsoRenderer {
             );
             return;
           }
+
+          if (b.isOnFire) {
+            const flame = this.sprites.getFireFlame(flameFrame);
+            const fCenter = gridCenterToWorld(b.x + b.width * 0.5 - 0.5, b.y + b.height * 0.5 - 0.5);
+            ctx2.drawImage(
+              flame.canvas,
+              Math.round(fCenter.x - flame.anchorX),
+              Math.round(fCenter.y - flame.anchorY - 6)
+            );
+            if (b.width > 1) {
+              const flame2 = this.sprites.getFireFlame((flameFrame + 1) % 2);
+              ctx2.drawImage(
+                flame2.canvas,
+                Math.round(fCenter.x - flame2.anchorX + 12),
+                Math.round(fCenter.y - flame2.anchorY + 2)
+              );
+            }
+            const barW = 38;
+            const bx = Math.round(anchor.x - barW * 0.5);
+            const by = Math.round(anchor.y - 38);
+            ctx2.fillStyle = '#1f140c';
+            ctx2.fillRect(bx, by, barW, 6);
+            ctx2.fillStyle = '#ef4444';
+            ctx2.fillRect(
+              bx + 1,
+              by + 1,
+              Math.round(((barW - 2) * Math.min(100, b.fireProgress ?? 0)) / 100),
+              4
+            );
+            ctx2.fillStyle = '#fecaca';
+            ctx2.font = 'bold 9px system-ui, sans-serif';
+            ctx2.textAlign = 'center';
+            ctx2.fillText('🔥 失火', Math.round(anchor.x), Math.round(by - 3));
+            return;
+          }
+
+          if (b.isDamaged) {
+            const barW = 46;
+            const bx = Math.round(anchor.x - barW * 0.5);
+            const by = Math.round(anchor.y - 38);
+            ctx2.fillStyle = 'rgba(124, 45, 18, 0.92)';
+            ctx2.fillRect(bx, by, barW, 13);
+            ctx2.fillStyle = '#fed7aa';
+            ctx2.font = 'bold 9px system-ui, sans-serif';
+            ctx2.textAlign = 'center';
+            ctx2.fillText(
+              (b.repairProgress ?? 0) > 0 ? `🛠️ ${Math.floor(b.repairProgress ?? 0)}%` : '🛠️ 受損待修',
+              Math.round(anchor.x),
+              Math.round(by + 10)
+            );
+            return;
+          }
+
           if ((b.level ?? 1) > 1) {
             ctx2.fillStyle = 'rgba(36, 22, 10, 0.85)';
             ctx2.fillRect(Math.round(anchor.x + 12), Math.round(anchor.y - 34), 22, 11);
@@ -242,6 +332,8 @@ export class IsoRenderer {
     for (const t of state.townies) {
       const ix = t.prevX + (t.x - t.prevX) * alpha;
       const iy = t.prevY + (t.y - t.prevY) * alpha;
+      const pos = gridCenterToWorld(ix, iy);
+      if (!inView(pos.x, pos.y)) continue;
       const selected = t.id === selectedTownieId;
       const isWalking =
         t.state === 'WALK_TO_PICKUP' ||
@@ -250,10 +342,11 @@ export class IsoRenderer {
         t.state === 'WALK_TO_CHOP' ||
         t.state === 'WALK_TO_HUNT' ||
         t.state === 'WALK_TO_EAT' ||
-        t.state === 'WALK_TO_BUILD';
+        t.state === 'WALK_TO_BUILD' ||
+        t.state === 'WALK_TO_EXTINGUISH' ||
+        t.state === 'WALK_TO_REPAIR';
       const stepFrame = isWalking ? Math.floor(t.walkPhase * 0.65) % 2 : 0;
       const sprite = this.sprites.getTownie(t.tunicColor, stepFrame);
-      const pos = gridCenterToWorld(ix, iy);
       const px = Math.round(pos.x);
       const py = Math.round(pos.y);
 
@@ -288,10 +381,11 @@ export class IsoRenderer {
     for (const w of state.wildlife ?? []) {
       const ix = w.prevX + (w.x - w.prevX) * alpha;
       const iy = w.prevY + (w.y - w.prevY) * alpha;
+      const pos = gridCenterToWorld(ix, iy);
+      if (!inView(pos.x, pos.y)) continue;
       const isMoving = Math.hypot(w.targetX - w.x, w.targetY - w.y) > 0.05;
       const stepFrame = isMoving ? Math.floor(this.timeSec * 5) % 2 : 0;
       const sprite = this.sprites.getWildlife(w.species, stepFrame);
-      const pos = gridCenterToWorld(ix, iy);
       const px = Math.round(pos.x);
       const py = Math.round(pos.y);
 
@@ -326,6 +420,15 @@ export class IsoRenderer {
           : null);
       if (anchorPt && isInBounds(anchorPt.x, anchorPt.y, state.mapSize)) {
         const check = checkPlacement(state, toolMode.buildingType, anchorPt.x, anchorPt.y);
+
+        if (toolMode.buildingType === 'fire_tower' && def.fireProtectionRadius) {
+          this.drawProtectionRadius(
+            ctx,
+            anchorPt.x + def.width * 0.5,
+            anchorPt.y + def.height * 0.5,
+            def.fireProtectionRadius
+          );
+        }
 
         for (let dy = 0; dy < def.height; dy++) {
           for (let dx = 0; dx < def.width; dx++) {
@@ -413,6 +516,27 @@ export class IsoRenderer {
       ctx.restore();
     }
 
+    ctx.restore();
+  }
+
+  private drawProtectionRadius(
+    ctx: CanvasRenderingContext2D,
+    centerGx: number,
+    centerGy: number,
+    radiusTiles: number
+  ): void {
+    const c = gridCenterToWorld(centerGx - 0.5, centerGy - 0.5);
+    const rx = radiusTiles * (TILE_W * 0.5);
+    const ry = radiusTiles * (TILE_H * 0.5);
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+    ctx.fill();
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
     ctx.restore();
   }
 

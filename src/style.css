@@ -1077,3 +1077,125 @@ body {
 .res-drop-btn:hover {
   background: rgba(185, 28, 28, 0.8);
 }
+
+/* Collapsible Minimap */
+#minimap-wrap {
+  position: fixed;
+  right: 10px;
+  top: 214px;
+  z-index: 18;
+  display: flex;
+  flex-direction: column;
+  background: rgba(34, 22, 13, 0.92);
+  border: 1.5px solid var(--oak-border);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.48);
+}
+
+.minimap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  background: rgba(58, 39, 24, 0.96);
+  border: none;
+  border-bottom: 1px solid rgba(180, 138, 86, 0.35);
+  color: var(--gold);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#minimap-wrap.collapsed .minimap-head {
+  border-bottom: none;
+}
+
+#minimap-wrap.collapsed #minimap-canvas {
+  display: none;
+}
+
+#minimap-canvas {
+  display: block;
+  width: 112px;
+  height: 112px;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+/* Resource Modal Tabs, Daily Delta & Custom Cap */
+.res-cat-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 8px;
+}
+
+.res-cat-tab {
+  flex: 1 1 auto;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--oak-border);
+  background: rgba(52, 35, 22, 0.85);
+  color: var(--parchment-dim);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.res-cat-tab.active {
+  background: var(--gold);
+  color: #24160a;
+  border-color: var(--gold);
+}
+
+.res-delta {
+  font-size: 10px;
+  font-weight: 700;
+  margin-left: 4px;
+}
+
+.res-delta.pos {
+  color: #86efac;
+}
+
+.res-delta.neg {
+  color: #fca5a5;
+}
+
+.res-delta.flat {
+  color: #9ca3af;
+}
+
+.res-cap-select {
+  background: rgba(34, 22, 13, 0.92);
+  color: var(--parchment);
+  border: 1px solid rgba(180, 138, 86, 0.55);
+  border-radius: 5px;
+  font-size: 10px;
+  padding: 1px 4px;
+  cursor: pointer;
+}
+
+/* Fire / Repair Inspector Banner */
+.insp-fire-box {
+  background: rgba(127, 29, 29, 0.45);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  border-radius: 8px;
+  padding: 6px 8px;
+  margin: 6px 0;
+  color: #fecaca;
+  font-size: 11px;
+}
+
+.insp-damaged-box {
+  background: rgba(124, 45, 18, 0.45);
+  border: 1px solid rgba(251, 146, 60, 0.55);
+  border-radius: 8px;
+  padding: 6px 8px;
+  margin: 6px 0;
+  color: #fed7aa;
+  font-size: 11px;
+}
+
