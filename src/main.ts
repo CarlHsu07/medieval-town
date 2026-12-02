@@ -25,7 +25,13 @@ import {
   toggleResourceCapAuto,
   upgradeBuilding,
 } from './simulation/BuildingSystem';
-import { executeManualTrade, setAutoTradeRule } from './simulation/TradeSystem';
+import {
+  executeManualTrade,
+  executeTradeCart,
+  setAutoStageExcess,
+  setAutoTradeRule,
+  setTradingPostStageTarget,
+} from './simulation/TradeSystem';
 import { cancelTownieJob, tickTownies } from './simulation/TownieAI';
 import { tickEconomy } from './simulation/EconomySystem';
 import { gridCenterToWorld, worldToGridFloat } from './world/IsoMath';
@@ -538,6 +544,13 @@ function bootstrap(): void {
     },
     onManualTrade: (res, side, amount) => {
       executeManualTrade(state, bus, res, side, amount);
+    },
+    onExecuteTradeCart: (cart) => executeTradeCart(state, bus, cart),
+    onSetStageTarget: (res, nextTarget) => {
+      setTradingPostStageTarget(state, bus, res, nextTarget);
+    },
+    onSetAutoStageExcess: (enabled) => {
+      setAutoStageExcess(state, bus, enabled);
     },
     onSetAutoTradeRule: (res, sellAbove, buyBelow) => {
       setAutoTradeRule(state, bus, res, { sellAbove, buyBelow });

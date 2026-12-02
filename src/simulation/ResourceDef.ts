@@ -1596,7 +1596,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     type: 'trading_post',
     category: 'hub',
     name: '馬車驛站',
-    shortDesc: '商隊每 2 天帶來季節特惠報價，支援手動買賣與上下限自動貿易配額',
+    shortDesc: '商隊定期造訪並帶有限量買賣配額；賣貨須先備貨上架至驛站，支援多品項購物車試算與自動委託',
     width: 2,
     height: 2,
     cost: { plank: 10, stone: 6, gold: 45 },

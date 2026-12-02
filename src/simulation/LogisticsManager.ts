@@ -9,6 +9,12 @@ import {
   getRequiredSiteMaterials,
   hasAllSiteMaterials,
 } from './BuildingSystem';
+import {
+  getOperationalTradingPosts,
+  getSingleTradingPostStagingCap,
+  getTradingPostPendingIn,
+  getTradingPostStagedAmount,
+} from './TradeSystem';
 
 export function getBufferAmount(
   buf: Partial<Record<ResourceType, number>>,
@@ -234,6 +240,83 @@ function tryCreateSupplyJob(
   return null;
 }
 
+export function findTradingPostStagingJob(
+  state: GameState,
+  townie: TownieInstance,
+  preferredPost?: BuildingInstance
+): TownieJob | null {
+  const posts = getOperationalTradingPosts(state).filter(
+    (p) => !p.isUpgrading && p.unreachableCooldown <= 0
+  );
+  if (posts.length === 0) return null;
+  const targets = state.trade?.stagedTargets ?? {};
+  const warehouse = getNearestWarehouse(state, townie.x, townie.y);
+  if (!warehouse) return null;
+
+  const orderedPosts = preferredPost
+    ? [preferredPost, ...posts.filter((p) => p.id !== preferredPost.id)]
+    : posts;
+
+  // A. Return excess goods back to Warehouse if staged stock exceeds player target (e.g. target lowered/cleared)
+  for (const post of orderedPosts) {
+    for (const [k, rawAmt] of Object.entries(post.inputBuffer)) {
+      const res = k as ResourceType;
+      if (RESOURCES[res].nonWarehouse) continue;
+      const amt = rawAmt ?? 0;
+      const avail = amt - getBufferAmount(post.reservedOut, res);
+      if (avail <= 0) continue;
+      const target = targets[res] ?? 0;
+      const totalStaged = getTradingPostStagedAmount(state, res);
+      if (totalStaged > target && canStoreResource(state, res)) {
+        const dropAmt = Math.min(4, avail, totalStaged - target);
+        if (dropAmt > 0) {
+          addBufferAmount(post.reservedOut, res, dropAmt);
+          addBufferAmount(warehouse.reservedIn, res, dropAmt);
+          return {
+            kind: 'haul',
+            sourceBuildingId: post.id,
+            targetBuildingId: warehouse.id,
+            resource: res,
+            amount: dropAmt,
+          };
+        }
+      }
+    }
+  }
+
+  // B. Supply goods from Warehouse/Producers to Trading Post up to configured stagedTargets
+  for (const [k, rawTarget] of Object.entries(targets)) {
+    const res = k as ResourceType;
+    const target = Math.floor(rawTarget ?? 0);
+    if (target <= 0 || RESOURCES[res].nonWarehouse) continue;
+
+    const currentAndPending =
+      getTradingPostStagedAmount(state, res) + getTradingPostPendingIn(state, res);
+    const missing = target - currentAndPending;
+    if (missing <= 0) continue;
+
+    for (const dst of orderedPosts) {
+      const cap = getSingleTradingPostStagingCap(dst);
+      let used = 0;
+      for (const v of Object.values(dst.inputBuffer)) used += v ?? 0;
+      for (const v of Object.values(dst.reservedIn)) used += v ?? 0;
+      const spaceLeft = cap - used;
+      if (spaceLeft <= 0) continue;
+
+      const job = tryCreateSupplyJob(
+        state,
+        warehouse,
+        dst,
+        res,
+        Math.min(4, missing, spaceLeft)
+      );
+      if (job) return job;
+    }
+  }
+
+  return null;
+}
+
 export function findBestHaulJob(
   state: GameState,
   townie: TownieInstance
@@ -367,6 +450,10 @@ export function findBestHaulJob(
       }
     }
   }
+
+  // Priority 1.5: Stage export goods into Trading Post shelves (or return lowered targets)
+  const stagingJob = findTradingPostStagingJob(state, townie);
+  if (stagingJob) return stagingJob;
 
   // Priority 2: Evacuate finished output goods from producers to Warehouse/Town Hall
   let bestProducer: BuildingInstance | null = null;

@@ -395,6 +395,46 @@ export interface AutoTradeRule {
   buyBelow?: number;
 }
 
+export type MerchantArchetypeId =
+  | 'miner'
+  | 'agri'
+  | 'artisan'
+  | 'quartermaster'
+  | 'peddler';
+
+export interface MerchantSellOffer {
+  resource: ResourceType;
+  price: number;
+  stock: number;
+  maxStock: number;
+  discount?: boolean;
+}
+
+export interface MerchantBuyDemand {
+  resource: ResourceType;
+  price: number;
+  quotaRemaining: number;
+  quotaMax: number;
+  hot?: boolean;
+}
+
+export interface VisitingMerchant {
+  id: string;
+  archetype: MerchantArchetypeId;
+  name: string;
+  title: string;
+  desc: string;
+  arrivalDay: number;
+  departureDay: number; // merchant leaves when state.day >= departureDay
+  selling: MerchantSellOffer[];
+  buying: MerchantBuyDemand[];
+}
+
+export interface TradeCart {
+  sell: Partial<Record<ResourceType, number>>;
+  buy: Partial<Record<ResourceType, number>>;
+}
+
 export interface CaravanOffer {
   resource: ResourceType;
   sellMult: number; // multiplier when player sells to caravan
@@ -404,6 +444,10 @@ export interface CaravanOffer {
 
 export interface TradeState {
   lastRefreshDay: number;
+  nextArrivalDay: number;
+  activeMerchant: VisitingMerchant | null;
+  stagedTargets: Partial<Record<ResourceType, number>>;
+  autoStageExcess?: boolean;
   offers: CaravanOffer[];
   rules: Partial<Record<ResourceType, AutoTradeRule>>;
   dailyUnitsUsed: number;

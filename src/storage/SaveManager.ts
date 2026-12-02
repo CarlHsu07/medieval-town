@@ -310,6 +310,12 @@ function sanitizeLoadedState(state: GameState): GameState {
   state.economy.totalTaxCollected ??= 0;
   state.economy.totalTradeGold ??= 0;
   state.trade ??= createDefaultTradeState(state.day ?? 1);
+  state.trade.nextArrivalDay ??= (state.day ?? 1) + 1;
+  if (state.trade.activeMerchant === undefined) {
+    state.trade.activeMerchant = null;
+  }
+  state.trade.stagedTargets ??= {};
+  state.trade.autoStageExcess ??= true;
   state.trade.rules ??= {};
   state.trade.offers ??= [];
   state.trade.dailyUnitsUsed ??= 0;

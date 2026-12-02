@@ -30,12 +30,11 @@ export function allocateId(state: GameState, prefix: string): string {
 export function createDefaultTradeState(day = 1): TradeState {
   return {
     lastRefreshDay: day,
-    offers: [
-      { resource: 'plank', sellMult: 1.35, buyMult: 1.35, tag: 'hot' },
-      { resource: 'tools', sellMult: 1.4, buyMult: 1.4, tag: 'hot' },
-      { resource: 'stone', sellMult: 0.9, buyMult: 0.85, tag: 'discount' },
-      { resource: 'iron_ore', sellMult: 0.9, buyMult: 0.85, tag: 'discount' },
-    ],
+    nextArrivalDay: day + 1,
+    activeMerchant: null,
+    stagedTargets: {},
+    autoStageExcess: true,
+    offers: [],
     rules: {},
     dailyUnitsUsed: 0,
   };

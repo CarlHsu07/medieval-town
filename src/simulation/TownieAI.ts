@@ -20,6 +20,7 @@ import {
   addBufferAmount,
   findBestHaulJob,
   findBuildingToConstruct,
+  findTradingPostStagingJob,
   getBufferAmount,
   getNearestFoodHub,
   rebalanceWorkers,
@@ -475,7 +476,30 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
             : `🚒 警戒守望中（蓄水 ${waterBuckets} 桶）`;
         }
       } else if (wb.type === 'trading_post') {
-        wb.statusText = '🐎 馬車驛站值班中（商隊開放貿易）';
+        const tpJob = findTradingPostStagingJob(state, townie, wb);
+        if (tpJob && tpJob.sourceBuildingId) {
+          const src = getBuildingById(state, tpJob.sourceBuildingId);
+          if (src) {
+            const access = getBuildingAccessTiles(state, src);
+            const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
+            if (path !== null) {
+              townie.job = tpJob;
+              townie.path = path;
+              townie.state = 'WALK_TO_PICKUP';
+              wb.statusText = `📦 調度商站物資中 (${RESOURCES[tpJob.resource!].name})`;
+              return;
+            }
+          }
+          releaseJobReservations(state, { ...townie, job: tpJob });
+        }
+        const m = state.trade?.activeMerchant;
+        if (m) {
+          const leftDays = Math.max(1, m.departureDay - state.day);
+          wb.statusText = `🐎 接待「${m.name}」商隊（剩 ${leftDays} 天）`;
+        } else {
+          const wait = Math.max(1, (state.trade?.nextArrivalDay ?? state.day + 1) - state.day);
+          wb.statusText = `🏕️ 驛站待命中（${wait} 天後商隊來訪）`;
+        }
       } else if (wb.type === 'infirmary') {
         const sickWait = state.townies.some((t) => t.isSick);
         const herbsAvail = (wb.inputBuffer.herbs ?? 0) > 0 || (state.resources.herbs ?? 0) > 0;
@@ -1432,6 +1456,9 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
         if ((BUILDINGS[src.type].storageCapacity ?? 0) > 0) {
           taken = Math.min(amt, state.resources[res] ?? 0);
           state.resources[res] -= taken;
+        } else if (src.type === 'trading_post' && getBufferAmount(src.inputBuffer, res) > 0) {
+          taken = Math.min(amt, getBufferAmount(src.inputBuffer, res));
+          addBufferAmount(src.inputBuffer, res, -taken);
         } else {
           taken = Math.min(amt, getBufferAmount(src.outputBuffer, res));
           addBufferAmount(src.outputBuffer, res, -taken);

@@ -1,6 +1,6 @@
 # 《中世紀小鎮 Medieval Town》完整技術架構與開發指南 (Architecture & Developer Spec)
 
-> 本文件整併原設計文件與 `v1.0–v2.2.0` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
+> 本文件整併原設計文件與 `v1.0–v2.3.0` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
 
 ---
 
@@ -10,7 +10,7 @@
 | :--- | :--- |
 | **遊戲類型** | 2D 等角（2:1 Isometric）中世紀城鎮模擬經營遊戲 |
 | **技術架構** | Zero-Framework Vanilla **TypeScript** + **HTML5 Canvas 2D** + **Vite 5** |
-| **核心規模** | **48 種建築（7 大目錄分類）**、**34 種物資**、**4 類有限礦脈**、動態多工位排程、三層醫療防線、四季漸層與百科手冊 |
+| **核心規模** | **48 種建築（7 大目錄分類）**、**34 種物資**、**4 類有限礦脈**、馬車驛站實體備貨與五大巡迴商隊、動態多工位排程、三層醫療防線 |
 | **部署模式** | 1) PWA 靜態站台（`dist/` + `sw.js` + `version.json`）<br/>2) 單檔離線版（`dist-single/index.html` via `vite-plugin-singlefile`） |
 | **品質把關** | 無頭模擬核心測試（`node:test`）、嚴格型別檢查（`tsc --noEmit`）、390×844 行動端實機 E2E 驗證 |
 
@@ -29,12 +29,12 @@ medieval-town/
 │   ├── main.ts                 # 進入點：初始化 Engine、Canvas、MiniMap、HUD 與地塊點擊輸入
 │   ├── style.css               # 中世紀木質/羊皮紙 UI、寬版建築目錄與百科手冊、雙排物資卡與固定標題捲動視窗
 │   ├── core/
-│   │   ├── types.ts            # 全域核心型別（34 物資、48 建築、7 UI 分類、有限礦脈儲量、slotRecipes、sickDays）
+│   │   ├── types.ts            # 全域核心型別（34 物資、48 建築、VisitingMerchant/TradeCart、有限礦脈儲量、slotRecipes）
 │   │   ├── GameLoop.ts         # 定時步長（dt）模擬循環、倍速控制（0×/1×/2×/3×）與省電模式節流
 │   │   ├── EventBus.ts         # 輕量發布訂閱總線（hud:update, terrain:dirty, sound:play, log:message）
 │   │   ├── MessageLog.ts       # 歷史日誌佇列與分類篩選（alert/economy/production/info）
 │   │   ├── UpdateManager.ts    # /version.json 自動與手動版本比對、SW SKIP_WAITING 與清快取重載
-│   │   └── version.ts          # APP_VERSION (2.2.0) 與玩家向更新亮點（APP_RELEASE_HIGHLIGHTS）
+│   │   └── version.ts          # APP_VERSION (2.3.0) 與玩家向更新亮點（APP_RELEASE_HIGHLIGHTS）
 │   ├── world/
 │   │   ├── IsoMath.ts          # 2:1 等角投影與逆變換（gridCenterToWorld / worldToGrid）
 │   │   ├── WorldMap.ts         # 四地形/四尺寸地圖生成、四類礦脈(stone/clay/iron/gold)保底生成與 isNearDeposit 檢驗
@@ -98,7 +98,10 @@ medieval-town/
 3. **休假與醫療雙軌**：累積 `leisureNeed` 後前往酒館/教堂/市集（或回家）休假放鬆；飢餓（Day 2+）、寒冬缺柴或重度過勞可能染病（`isSick`），降低移動與工作效率，可至「🩺 藥劑醫館 (`infirmary`)」耗費藥草治癒；同時保留「🌿 草藥鋪 (`herbary`)」讓健康居民自願購草取得 `herbShieldDays` 抗病與耐餓保護。
 
 ### 3.4 貿易驛站、王國年鑑與行動端 UI 規範
-- **馬車驛站（`trading_post` / `TradeSystem.ts`）**：2×2 通用地形建築，每 2 天隨季節刷新商隊報價（特賣折扣 / 高價收購），支援手動單筆買賣（×1/×5）與每日自動補貨／拋售規則。
+- **馬車驛站（`trading_post` / `TradeSystem.ts` / `TradeModal.ts`）**：2×2 通用地形建築（`v2.3.0` 重構）：
+  - **定期巡迴與五大行商**：商隊每次進駐停留 `2` 天並依 Lv 間隔 `1–2` 天抵達；`miner / agri / artisan / quartermaster / peddler` 五類行商各具不同販售庫存（`selling[].stock`）與買取額度（`buying[].quotaRemaining`）。
+  - **實體備貨上架**：賣貨嚴格消耗驛站 `inputBuffer`，由 `findTradingPostStagingJob()` 指派自由搬運工與驛站駐員上架（下調目標亦退回倉庫）；買入物資直接進倉庫。
+  - **零跳動購物車預覽介面**：購物車步進與補貨皆就地修補 DOM 並鎖定 `.trade-cart-footer` 即時試算淨收支與餘額，確認後方原子交易。
 - **王國年鑑（`AlmanacSystem.ts`）**：累計建城日數、峰值人口、撲滅火災與修繕次數，晉升爵位稱號並觸發季節事件。
 - **固定標題彈窗與雙排不跳動倉庫（`ResourcesModal.ts`）**：
   - 全 8 個彈窗均採 `.modal-header` 固定鎖頂 + `.modal-scroll-body` 獨立捲動。

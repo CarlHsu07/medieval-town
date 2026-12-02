@@ -1,5 +1,16 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v2.3.0 (馬車驛站貿易重構：零跳動購物車試算、實體備貨上架、定期五大行商與有限配額)
+- **Zero-Scroll-Jump Trade UI (`TradeModal.ts` / `HudController.ts` / `style.css`)**:
+  - 徹底解決點擊加減／自動貿易按鈕時 `innerHTML` 重繪導致清單捲回頂部的問題：將購物車加減、`📦 +5 補貨`、備貨目標調整、自動貿易上下限與背景定時刷新全數改為 **就地 DOM 修補 (`patchFooterInPlace` / `refreshTradeModalLive`)**，保持 `.modal-scroll-body.scrollTop` 零位移。
+- **Multi-Item Trade Cart, Preview Footer & Confirm Button (`TradeSystem.ts` / `TradeModal.ts`)**:
+  - 新增 `TradeCart`（`{ sell, buy }`）、`previewTradeCart()` 與 `executeTradeCart()`，每項支援 `-10 / -1 / +1 / +10 / 全` 步進選量並於底部黏貼結算列 `.trade-cart-footer` 即時預覽 `售出進帳`、`採購支出`、`淨收支`、`成交後金幣`、`倉庫變化` 與阻擋原因，按下 `✅ 確認成交` 方原子交割。
+- **Physical Trading Post Staging (`LogisticsManager.ts` / `TownieAI.ts` / `BuildingSystem.ts`)**:
+  - 賣出嚴格消耗「驛站實體現貨（`trading_post.inputBuffer`）」而非憑空扣除鎮庫倉庫；玩家可於 `📦 驛站備貨` 分頁或使用商隊列快捷按鈕 `[📦 +5 補貨]` 設定上架目標，由空閒搬運工與驛站駐員實際從倉庫／工坊搬貨上架（目標下調時亦會將超額貨物退回倉庫）；買入則直接入庫。
+- **Periodic Caravan Visits, 5 Archetypes & Finite Quotas (`TradeSystem.ts` / `GameState.ts` / `SaveManager.ts`)**:
+  - 商隊改為非每日造訪（進駐停留 `2` 天，離開後空窗 `1–2` 天），並由 5 位專屬行商輪替（北境矮人礦商 `miner`、河谷農酒大盤商 `agri`、王都織品家具商 `artisan`、自由領軍需補給官 `quartermaster`、遠行異域雜貨商 `peddler`），各自提供限量 `selling[].stock` 與收購配額 `buying[].quotaRemaining`。
+  - 自動貿易（`auto`）僅於有商隊駐留且驛站有人值守時結算，出售受「驛站現貨 + 商人買取額度」約束，採購受「商人可售庫存 + 倉庫剩餘格數」約束。
+
 ## v2.2.0 (建造目錄與百科手冊重構、動態多工位排程、三層醫療保障、有限自然資源與四季柔和轉場)
 - **Build Menu Refactoring (`BuildCatalogModal.ts` / `ResourceDef.ts` / `HudController.ts`)**:
   - 擴編為 **7 大 UI 分類（`BUILD_UI_CATEGORIES`）**：`road_infra`、`living`、`gather`、`mining`、`food_drink`、`craft_war`、`commerce_fest`，納入全部 48 種建築。

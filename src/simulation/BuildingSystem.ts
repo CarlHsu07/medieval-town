@@ -732,6 +732,13 @@ export function demolishAt(
     });
   }
 
+  if (building.type === 'trading_post' && state.trade) {
+    const stillHasPost = state.buildings.some((b) => b.type === 'trading_post');
+    if (!stillHasPost) {
+      state.trade.stagedTargets = {};
+    }
+  }
+
   bus.emit('sound:play', 'demolish');
   bus.emit('terrain:dirty');
   bus.emit('hud:update');

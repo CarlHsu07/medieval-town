@@ -10,6 +10,7 @@ import {
   ResourceType,
   TerrainPreset,
   ToolMode,
+  TradeCart,
 } from '../core/types';
 import { EventBus } from '../core/EventBus';
 import { LogCategory, MessageLog } from '../core/MessageLog';
@@ -41,6 +42,7 @@ import {
 import { getSeasonModifiers } from '../simulation/SeasonSystem';
 import { getBufferAmount } from '../simulation/LogisticsManager';
 import { getTaxConfig } from '../simulation/EconomySystem';
+import { getSingleTradingPostStagingCap } from '../simulation/TradeSystem';
 import { getTownieStateLabel } from '../simulation/TownieAI';
 import {
   getConnectedDepositCluster,
@@ -50,7 +52,11 @@ import {
 } from '../world/WorldMap';
 import { AUTOSAVE_SLOT, MANUAL_SLOTS, listAllSlotMeta, loadFromSlot } from '../storage/SaveManager';
 import { refreshResourcesModalLive, renderResourcesModal } from './modals/ResourcesModal';
-import { renderTradeModal } from './modals/TradeModal';
+import {
+  refreshTradeModalLive,
+  renderTradeModal,
+  TradeModalTab,
+} from './modals/TradeModal';
 import { renderAlmanacModal } from './modals/AlmanacModal';
 import { renderHotspotModal } from './modals/HotspotModal';
 import { renderWorkforceModal } from './modals/WorkforceModal';
@@ -88,6 +94,9 @@ export interface HudCallbacks {
   onToggleResourceCapAuto: (res: ResourceType) => void;
   onSetManualResourceCap: (res: ResourceType, cap: number) => void;
   onManualTrade: (res: ResourceType, side: 'buy' | 'sell', amount: number) => void;
+  onExecuteTradeCart: (cart: TradeCart) => boolean;
+  onSetStageTarget: (res: ResourceType, nextTarget: number) => void;
+  onSetAutoStageExcess: (enabled: boolean) => void;
   onSetAutoTradeRule: (res: ResourceType, sellAbove?: number, buyBelow?: number) => void;
   onRepairBuilding: (buildingId: string) => void;
   getSelection: () => {
@@ -136,7 +145,8 @@ export class HudController {
   private seasonBannerTimeout: number | null = null;
   private logFilter: LogCategory | 'all' = 'all';
   private resourceFilter: 'all' | ResourceCategory = 'all';
-  private tradeTab: 'market' | 'auto' = 'market';
+  private tradeTab: TradeModalTab = 'market';
+  private tradeCart: TradeCart = { sell: {}, buy: {} };
   private settingsTab: 'general' | 'guide' | 'changelog' = 'general';
   private volumeSliderLocked = true;
   private selectedMapSize: MapSizePreset = 48;
@@ -620,12 +630,25 @@ export class HudController {
     this.refreshSpeedButtons();
     this.refreshInspector();
 
-    // Non-destructive live refresh for open ResourcesModal (zero button/scroll jump!)
+    // Non-destructive live refresh for open ResourcesModal / TradeModal (zero button/scroll jump!)
     if (
       this.activeModal === 'resources' &&
       !this.el('modal-backdrop').classList.contains('hidden')
     ) {
       refreshResourcesModalLive(this.el('modal-content'), state);
+    } else if (
+      this.activeModal === 'trade' &&
+      !this.el('modal-backdrop').classList.contains('hidden')
+    ) {
+      const content = this.el('modal-content');
+      const curMerchantKey = state.trade?.activeMerchant?.id ?? 'none';
+      const domKey =
+        content.querySelector('#trade-merchant-banner')?.getAttribute('data-merchant-key') ?? 'none';
+      if (this.tradeTab === 'market' && curMerchantKey !== domKey) {
+        this.renderActiveModal();
+      } else {
+        refreshTradeModalLive(content, state, this.tradeCart, this.tradeTab);
+      }
     }
   }
 
@@ -864,6 +887,15 @@ export class HudController {
           detailsHtml += `<div class="insp-row"><span>當季特色</span><strong>${state.season === 'summer' ? '☀️ 夏季比武主場 (1.35× 門票)' : '⚔️ 跨季比武／射箭自動輪替'}</strong></div>`;
         } else if (b.type === 'cathedral') {
           detailsHtml += `<div class="insp-row"><span>宗教庇護</span><strong style="color:#bae6fd">🕍 減半建築老化扣心 · 全鎮抗病賜福</strong></div>`;
+        } else if (b.type === 'trading_post') {
+          const postCap = getSingleTradingPostStagingCap(b);
+          const postUsed = Object.values(b.inputBuffer).reduce((acc, v) => acc + (v ?? 0), 0);
+          const m = state.trade?.activeMerchant ?? null;
+          const mText = m
+            ? `${m.title}「${m.name}」(第 ${m.departureDay} 天啟程)`
+            : `暫無（第 ${state.trade?.nextArrivalDay ?? state.day + 1} 天抵達）`;
+          detailsHtml += `<div class="insp-row"><span>駐留商隊</span><strong>${mText}</strong></div>`;
+          detailsHtml += `<div class="insp-row"><span>驛站備貨</span><strong>📦 ${postUsed} / ${postCap} 格</strong></div>`;
         }
         const aggInputs = getBuildingRequiredInputs(b);
         if (aggInputs.primary.length > 0) {
@@ -1363,9 +1395,15 @@ export class HudController {
         setTab: (t) => {
           this.tradeTab = t;
         },
+        getCart: () => this.tradeCart,
+        setCart: (next) => {
+          this.tradeCart = next;
+        },
         onClose: () => this.closeModal(),
         onPlayClick: () => this.sound.playClick(),
-        onManualTrade: this.cb.onManualTrade,
+        onExecuteCart: this.cb.onExecuteTradeCart,
+        onSetStageTarget: this.cb.onSetStageTarget,
+        onSetAutoStageExcess: this.cb.onSetAutoStageExcess,
         onSetAutoRule: this.cb.onSetAutoTradeRule,
       });
     } else if (this.activeModal === 'almanac') {
