@@ -48,10 +48,11 @@ export function renderSaveModal(content: HTMLElement, deps: SaveModalDeps): void
       : rawExists
         ? '⚠️ 舊版或損毀存檔（建議刪除）'
         : '（空欄位）';
+    const slotTitle = m ? `🏰 ${m.townName || '橡木谷鎮'} · ${defaultLabel}` : defaultLabel;
     return `
       <div class="save-slot">
         <div class="save-slot-info">
-          <div class="save-slot-title">${defaultLabel}</div>
+          <div class="save-slot-title">${slotTitle}</div>
           <div class="save-slot-sub">${info}</div>
         </div>
         <div class="save-slot-btns">

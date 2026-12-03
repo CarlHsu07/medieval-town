@@ -15,6 +15,23 @@ import { tickAlmanacDaily, triggerSeasonalEvent } from './AlmanacSystem';
 
 const BASE_TAX_PER_RESIDENT = 3;
 
+export const FOOD_RESOURCE_KEYS: readonly ResourceType[] = [
+  'bread',
+  'fish',
+  'raw_meat',
+  'sausage',
+  'cured_meat',
+  'smoked_fish',
+] as const;
+
+export function getTotalFoodCount(state: GameState): number {
+  let total = 0;
+  for (const key of FOOD_RESOURCE_KEYS) {
+    total += state.resources[key] ?? 0;
+  }
+  return total;
+}
+
 export function getSafePantryBuffer(pop: number): number {
   return Math.max(12, Math.ceil(Math.max(1, pop) * 0.6));
 }
@@ -160,13 +177,7 @@ export function recalculateTargetHappiness(state: GameState): void {
 
 export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
   const pop = Math.max(1, state.townies.length);
-  const totalFood =
-    (state.resources.bread ?? 0) +
-    (state.resources.fish ?? 0) +
-    (state.resources.raw_meat ?? 0) +
-    (state.resources.cured_meat ?? 0) +
-    (state.resources.smoked_fish ?? 0) +
-    (state.resources.sausage ?? 0);
+  const totalFood = getTotalFoodCount(state);
   const foodRatio = Math.min(1, totalFood / pop);
   const totalMeals = state.economy.fedCountThisDay + state.economy.hungryCountThisDay;
   const mealScore =

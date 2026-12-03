@@ -55,6 +55,16 @@ export function cancelTownieJob(state: GameState, townieId: string): void {
   }
 
   if (
+    townie.job?.kind === 'eat' &&
+    townie.job.preDeducted &&
+    townie.job.resource &&
+    townie.job.amount
+  ) {
+    state.resources[townie.job.resource] =
+      (state.resources[townie.job.resource] ?? 0) + townie.job.amount;
+  }
+
+  if (
     (townie.job?.kind === 'work' || townie.job?.kind === 'build') &&
     townie.job.targetBuildingId
   ) {
@@ -207,9 +217,17 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
                   : (state.resources.cured_meat ?? 0) > 0
                     ? 'cured_meat'
                     : 'smoked_fish';
-        townie.job = { kind: 'eat', targetBuildingId: hub.id, resource: foodRes, amount: 1 };
+        state.resources[foodRes] = Math.max(0, (state.resources[foodRes] ?? 0) - 1);
+        townie.job = {
+          kind: 'eat',
+          targetBuildingId: hub.id,
+          resource: foodRes,
+          amount: 1,
+          preDeducted: true,
+        };
         townie.path = path;
         townie.state = 'WALK_TO_EAT';
+        bus?.emit('hud:update');
         return;
       }
     } else {
@@ -1032,7 +1050,14 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
       case 'EATING': {
         townie.actionTimer -= dt;
         if (townie.actionTimer <= 0) {
-          if ((state.resources.raw_meat ?? 0) > 0) {
+          if (townie.job?.preDeducted) {
+            townie.hunger = 0;
+            if (townie.job.resource === 'sausage') {
+              townie.energy = Math.min(100, (townie.energy ?? 100) + 12);
+            }
+            state.economy.fedCountThisDay += 1;
+            bus.emit('hud:update');
+          } else if ((state.resources.raw_meat ?? 0) > 0) {
             state.resources.raw_meat -= 1;
             townie.hunger = 0;
             state.economy.fedCountThisDay += 1;

@@ -173,12 +173,11 @@ function bootstrap(): void {
         const t = getTile(state, preview.roadCursor.x, preview.roadCursor.y);
         if (
           !t ||
-          t.terrain === 'water' ||
           t.terrain === 'stone' ||
           t.terrain === 'clay' ||
           t.buildingId !== null
         ) {
-          bus.emit('log:message', { message: '起點不可設在水域、礦脈或建築上', category: 'alert' });
+          bus.emit('log:message', { message: '起點不可設在礦脈或建築上', category: 'alert' });
           sound.playAlert();
           return;
         }
@@ -354,12 +353,11 @@ function bootstrap(): void {
           const t = getTile(state, tile.x, tile.y);
           if (
             !t ||
-            t.terrain === 'water' ||
             t.terrain === 'stone' ||
             t.terrain === 'clay' ||
             t.buildingId !== null
           ) {
-            bus.emit('log:message', { message: '無法在該處鋪設道路，請選擇空地', category: 'alert' });
+            bus.emit('log:message', { message: '無法在礦脈或建築上鋪設道路／橋樑', category: 'alert' });
             sound.playAlert();
             return;
           }
@@ -638,13 +636,19 @@ function bootstrap(): void {
           };
         }
         const affordable =
-          state.resources.gold >= plan.totalCost && state.resources.stone >= plan.stoneCost;
-        const costText =
-          plan.stoneCost > 0 ? `💰${plan.totalCost} 🪨${plan.stoneCost}` : `💰${plan.totalCost}`;
+          state.resources.gold >= plan.totalCost &&
+          state.resources.log >= plan.logCost &&
+          state.resources.stone >= plan.stoneCost;
+        const costParts = [`💰${plan.totalCost}`];
+        if (plan.logCost > 0) costParts.push(`🪵${plan.logCost}`);
+        if (plan.stoneCost > 0) costParts.push(`🪨${plan.stoneCost}`);
+        const costText = costParts.join(' ');
+        const bridgeName = toolMode.buildingType === 'cobble_road' ? '石橋' : '木橋';
+        const bridgeTag = plan.bridgeCount > 0 ? ` 含${plan.bridgeCount}${bridgeName}` : '';
         return {
           text: affordable
-            ? `${def.icon} 規劃 ${plan.newTiles.length} 格 (${costText})`
-            : `${def.icon} 資源不足 (需 ${costText})`,
+            ? `${def.icon} 規劃 ${plan.newTiles.length} 格${bridgeTag} (${costText})`
+            : `${def.icon} 資源不足${bridgeTag} (需 ${costText})`,
           canConfirm: affordable,
           showConfirm: true,
           confirmLabel: '✅ 確認鋪設',

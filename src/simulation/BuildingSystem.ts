@@ -20,6 +20,7 @@ import {
   isNearDeposit,
   tickWildlife,
 } from '../world/WorldMap';
+import { getRoadTileCost } from '../world/Pathfinder';
 
 const ALL_RESOURCE_KEYS = Object.keys(RESOURCES) as ResourceType[];
 
@@ -345,18 +346,23 @@ export function checkPlacement(
   const def = BUILDINGS[type];
 
   if (isRoadBuildingType(type)) {
-    if (!canAfford(state, def.cost)) {
-      return { ok: false, reason: '資源不足' };
-    }
-    const targetTier = type === 'cobble_road' ? 2 : 1;
+    const targetTier: 1 | 2 = type === 'cobble_road' ? 2 : 1;
     if (!isInBounds(gx, gy, state.mapSize)) return { ok: false, reason: '超出地圖範圍' };
     const tile = getTile(state, gx, gy);
     if (!tile) return { ok: false, reason: '無效地塊' };
-    if (tile.terrain === 'water' || tile.terrain === 'stone' || tile.terrain === 'clay') {
-      return { ok: false, reason: '地形無法鋪路' };
+    if (tile.terrain === 'stone' || tile.terrain === 'clay') {
+      return { ok: false, reason: '礦脈地形無法鋪路' };
     }
     if (tile.buildingId !== null) return { ok: false, reason: '已有建築物' };
     if (getTileRoadTier(tile) >= targetTier) return { ok: false, reason: '已有同級或更高級道路' };
+    const cost = getRoadTileCost(tile.terrain === 'water', targetTier);
+    if (
+      state.resources.gold < cost.gold ||
+      state.resources.log < cost.log ||
+      state.resources.stone < cost.stone
+    ) {
+      return { ok: false, reason: tile.terrain === 'water' ? '造橋資源不足' : '資源不足' };
+    }
     return { ok: true };
   }
 
@@ -484,13 +490,20 @@ export function placeBuilding(
   const def = BUILDINGS[type];
 
   if (isRoadBuildingType(type)) {
-    spendCost(state, def.cost);
+    const targetTier: 1 | 2 = type === 'cobble_road' ? 2 : 1;
     const tile = getTile(state, gx, gy)!;
-    tile.terrain = 'grass';
-    tile.depositType = undefined;
-    tile.treeHealth = 0;
+    const isWater = tile.terrain === 'water';
+    const cost = getRoadTileCost(isWater, targetTier);
+    state.resources.gold -= cost.gold;
+    state.resources.log -= cost.log;
+    state.resources.stone -= cost.stone;
+    if (!isWater) {
+      tile.terrain = 'grass';
+      tile.depositType = undefined;
+      tile.treeHealth = 0;
+    }
     tile.hasRoad = true;
-    tile.roadTier = type === 'cobble_road' ? 2 : 1;
+    tile.roadTier = targetTier;
     bus.emit('sound:play', 'build');
     bus.emit('terrain:dirty');
     bus.emit('hud:update');
@@ -547,16 +560,15 @@ export function placeRoadBatch(
   roadType: 'road' | 'cobble_road' = 'road'
 ): number {
   const targetTier: 1 | 2 = roadType === 'cobble_road' ? 2 : 1;
-  const goldCost = targetTier === 2 ? 2 : 1;
-  const stoneCost = targetTier === 2 ? 1 : 0;
   const label = targetTier === 2 ? '石板路' : '土路';
+  const bridgeLabel = targetTier === 2 ? '石橋' : '木橋';
 
   let built = 0;
+  let bridgesBuilt = 0;
   for (const pt of tiles) {
     const tile = getTile(state, pt.x, pt.y);
     if (
       !tile ||
-      tile.terrain === 'water' ||
       tile.terrain === 'stone' ||
       tile.terrain === 'clay' ||
       tile.buildingId !== null
@@ -565,15 +577,29 @@ export function placeRoadBatch(
     }
     if (getTileRoadTier(tile) >= targetTier) continue;
 
-    if (state.resources.gold < goldCost || state.resources.stone < stoneCost) {
-      bus.emit('log:message', { message: `資源不足，部分${label}未能鋪設完成`, category: 'alert' });
+    const isWater = tile.terrain === 'water';
+    const cost = getRoadTileCost(isWater, targetTier);
+    if (
+      state.resources.gold < cost.gold ||
+      state.resources.log < cost.log ||
+      state.resources.stone < cost.stone
+    ) {
+      bus.emit('log:message', {
+        message: `資源不足，部分${isWater ? bridgeLabel : label}未能鋪設完成`,
+        category: 'alert',
+      });
       break;
     }
-    state.resources.gold -= goldCost;
-    state.resources.stone -= stoneCost;
-    tile.terrain = 'grass';
-    tile.depositType = undefined;
-    tile.treeHealth = 0;
+    state.resources.gold -= cost.gold;
+    state.resources.log -= cost.log;
+    state.resources.stone -= cost.stone;
+    if (!isWater) {
+      tile.terrain = 'grass';
+      tile.depositType = undefined;
+      tile.treeHealth = 0;
+    } else {
+      bridgesBuilt++;
+    }
     tile.hasRoad = true;
     tile.roadTier = targetTier;
     built++;
@@ -581,14 +607,21 @@ export function placeRoadBatch(
 
   if (built > 0) {
     const last = tiles[tiles.length - 1];
+    const landBuilt = built - bridgesBuilt;
+    const summaryText =
+      bridgesBuilt > 0 && landBuilt > 0
+        ? `鋪設 ${landBuilt} ${label} ＋ ${bridgesBuilt} ${bridgeLabel}`
+        : bridgesBuilt > 0
+          ? `架設 ${bridgesBuilt} 格${bridgeLabel}`
+          : `鋪設 ${built} 格${label}`;
     bus.emit('floating:spawn', {
       gx: last.x + 0.5,
       gy: last.y + 0.5,
-      text: `鋪設 ${built} 格${label}`,
+      text: summaryText,
       color: '#fde68a',
     });
     bus.emit('log:message', {
-      message: `已鋪設 ${built} 格${label}`,
+      message: `已${summaryText}`,
       category: 'production',
       gx: last.x + 0.5,
       gy: last.y + 0.5,

@@ -10,6 +10,7 @@ import {
 export interface SaveSlotMeta {
   slotId: string;
   label: string;
+  townName?: string;
   savedAt: string;
   day: number;
   population: number;
@@ -188,6 +189,7 @@ export function saveToSlot(slotId: string, label: string, state: GameState): boo
       meta: {
         slotId,
         label,
+        townName: state.townName?.trim() || '橡木谷鎮',
         savedAt: new Date().toLocaleString('zh-TW', { hour12: false }),
         day: state.day,
         population: state.townies.length,
@@ -254,7 +256,12 @@ export function listAllSlotMeta(): Record<string, SaveSlotMeta | null> {
         ) {
           result[id] = null;
         } else {
-          result[id] = parsed.meta ?? null;
+          result[id] = parsed.meta
+            ? {
+                ...parsed.meta,
+                townName: parsed.meta.townName?.trim() || parsed.state?.townName?.trim() || '橡木谷鎮',
+              }
+            : null;
         }
       }
     } catch {
@@ -289,6 +296,7 @@ export function importStateJson(jsonStr: string): GameState | null {
  */
 function sanitizeLoadedState(state: GameState): GameState {
   state.schemaVersion = CURRENT_SCHEMA_VERSION;
+  state.townName = state.townName?.trim() || '橡木谷鎮';
   state.wildlife ??= [];
   state.season ??= 'spring';
   state.year ??= 1;

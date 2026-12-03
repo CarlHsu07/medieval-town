@@ -17,7 +17,7 @@
     <div class="home-card">
       <div class="home-emblem">🏰</div>
       <h1 class="home-title">中世紀小鎮</h1>
-      <div class="home-subtitle">MEDIEVAL TOWN · 等角城鎮經營 <span id="home-version" class="ver-badge">v2.4.0</span></div>
+      <div class="home-subtitle">MEDIEVAL TOWN · 等角城鎮經營 <span id="home-version" class="ver-badge">v2.5.0</span></div>
 
       <!-- Version Update Banner (shown when new version is available) -->
       <div id="home-update-banner" class="update-banner hidden">
@@ -28,7 +28,13 @@
       <button id="btn-home-continue" class="home-primary-btn hidden">▶ 繼續上次城鎮</button>
 
       <div class="home-setup-box">
-        <div class="setup-label">🗺️ 地圖大小</div>
+        <div class="setup-label">🏰 城鎮名稱</div>
+        <div class="setup-name-row">
+          <input id="setup-town-name" type="text" class="setup-name-input" maxlength="16" placeholder="輸入城鎮名稱..." />
+          <button id="btn-random-town-name" type="button" class="setup-dice-btn" title="隨機產生城鎮名稱">🎲</button>
+        </div>
+
+        <div class="setup-label" style="margin-top:8px">🗺️ 地圖大小</div>
         <div class="setup-grid setup-grid-4" id="setup-size-group">
           <button class="setup-opt" data-size="32">小巧 32×32</button>
           <button class="setup-opt active" data-size="48">標準 48×48</button>
@@ -77,7 +83,7 @@
         <div class="res-pill" title="原木"><span>🪵</span><strong id="res-log">0</strong></div>
         <div class="res-pill" title="木板"><span id="icon-plank"></span><strong id="res-plank">0</strong></div>
         <div class="res-pill" title="石材"><span>🪨</span><strong id="res-stone">0</strong></div>
-        <div class="res-pill" title="糧食總量（麵包+鮮魚+生肉+香腸+燻醃肉）"><span>🥖</span><strong id="res-food">0</strong></div>
+        <button id="btn-food-pill" class="res-pill res-pill-btn" title="總糧食庫存（麵包+鮮魚+生肉+香腸+醃肉+燻魚，點擊查看明細）"><span>🌾</span><strong id="res-food">0</strong></button>
         <button id="btn-resources" class="res-more-btn" title="查看所有 34 種物資、丟棄與停產設定">📦 物資</button>
       </div>
 

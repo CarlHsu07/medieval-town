@@ -143,6 +143,45 @@ body {
   margin-bottom: 6px;
 }
 
+.setup-name-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.setup-name-input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--oak-border);
+  background: rgba(20, 13, 8, 0.72);
+  color: var(--parchment);
+  font-size: 13px;
+  font-weight: 600;
+  outline: none;
+}
+
+.setup-name-input:focus {
+  border-color: var(--gold);
+}
+
+.setup-dice-btn {
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--oak-border);
+  background: var(--oak-mid);
+  color: var(--gold);
+  font-size: 14px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.setup-dice-btn:hover {
+  border-color: var(--gold);
+  background: #694420;
+}
+
 .setup-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

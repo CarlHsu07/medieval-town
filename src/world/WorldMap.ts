@@ -27,6 +27,10 @@ export function getTileRoadTier(tile: TileData | null): 0 | 1 | 2 {
   return tile.hasRoad ? 1 : 0;
 }
 
+export function isTileBridge(tile: TileData | null): boolean {
+  return Boolean(tile && tile.terrain === 'water' && getTileRoadTier(tile) > 0);
+}
+
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -273,7 +277,8 @@ export function generateValleyTiles(
 export function isTileWalkable(state: GameState, x: number, y: number): boolean {
   const tile = getTile(state, x, y);
   if (!tile) return false;
-  if (tile.terrain === 'water' || tile.terrain === 'stone' || tile.terrain === 'clay') return false;
+  if (tile.terrain === 'water' && getTileRoadTier(tile) === 0) return false;
+  if (tile.terrain === 'stone' || tile.terrain === 'clay') return false;
   if (tile.buildingId !== null) return false;
   return true;
 }

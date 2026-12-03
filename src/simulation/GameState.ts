@@ -21,6 +21,33 @@ import {
 
 export const CURRENT_SCHEMA_VERSION = 3;
 
+export const MEDIEVAL_TOWN_NAMES = [
+  '橡木谷鎮',
+  '白石堡',
+  '晨霧港',
+  '鐵砧鎮',
+  '金麥原',
+  '翠湖村',
+  '鷹崖堡',
+  '聖泉鎮',
+  '紅松林',
+  '銀溪鎮',
+  '黑岩城',
+  '風車嶺',
+  '星火鎮',
+  '暮鐘堡',
+  '龍脊村',
+  '琥珀灣',
+];
+
+export function generateRandomTownName(seed?: number): string {
+  if (typeof seed === 'number' && Number.isFinite(seed)) {
+    const idx = Math.abs(Math.floor(seed)) % MEDIEVAL_TOWN_NAMES.length;
+    return MEDIEVAL_TOWN_NAMES[idx];
+  }
+  return MEDIEVAL_TOWN_NAMES[Math.floor(Math.random() * MEDIEVAL_TOWN_NAMES.length)];
+}
+
 export function allocateId(state: GameState, prefix: string): string {
   const id = `${prefix}_${state.nextEntityId}`;
   state.nextEntityId += 1;
@@ -42,7 +69,7 @@ export function createDefaultTradeState(day = 1): TradeState {
   };
 }
 
-export function createDefaultAlmanacState(pop = 6): AlmanacState {
+export function createDefaultAlmanacState(pop = 6, townName = '橡木谷鎮'): AlmanacState {
   return {
     peakPop: pop,
     firesExtinguished: 0,
@@ -52,7 +79,7 @@ export function createDefaultAlmanacState(pop = 6): AlmanacState {
     tournamentsHeld: 0,
     unlockedMilestones: ['hamlet'],
     unlockedAchievements: [],
-    eventsLog: [{ day: 1, year: 1, season: 'spring', text: '🏰 王國基石奠定，首批拓荒者抵達橡木谷地。' }],
+    eventsLog: [{ day: 1, year: 1, season: 'spring', text: `🏰 「${townName}」奠定基石，首批拓荒者抵達！` }],
     activeEvent: null,
   };
 }
@@ -202,11 +229,13 @@ export function createInitialGameState(options?: {
   terrain?: TerrainPreset;
   difficulty?: DifficultyPreset;
   seed?: number;
+  townName?: string;
 }): GameState {
   const mapSize = options?.mapSize ?? MAP_SIZE;
   const terrain = options?.terrain ?? 'valley';
   const difficulty: DifficultyPreset = options?.difficulty ?? 'normal';
   const seed = options?.seed ?? 202605;
+  const townName = options?.townName?.trim() || generateRandomTownName(seed);
   const starter = DIFFICULTY_STARTER[difficulty];
   const cx = Math.floor(mapSize / 2) - 2;
   const cy = Math.floor(mapSize / 2) - 2;
@@ -218,7 +247,7 @@ export function createInitialGameState(options?: {
 
   const state: GameState = {
     schemaVersion: CURRENT_SCHEMA_VERSION,
-    townName: '中世紀小鎮',
+    townName,
     difficulty,
     tick: 0,
     day: 1,
@@ -275,7 +304,7 @@ export function createInitialGameState(options?: {
       totalTradeGold: 0,
     },
     trade: createDefaultTradeState(1),
-    almanac: createDefaultAlmanacState(6),
+    almanac: createDefaultAlmanacState(6, townName),
   };
 
   placeInitialBuilding(state, 'warehouse', cx, cy);

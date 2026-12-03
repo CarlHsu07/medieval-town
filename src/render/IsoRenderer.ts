@@ -718,16 +718,23 @@ export class IsoRenderer {
     const plan = preview.roadPlan;
     if (plan && plan.tiles.length > 0) {
       const affordable =
-        state.resources.gold >= plan.totalCost && state.resources.stone >= plan.stoneCost;
+        state.resources.gold >= plan.totalCost &&
+        state.resources.log >= plan.logCost &&
+        state.resources.stone >= plan.stoneCost;
       for (const pt of plan.tiles) {
         const tile = getTile(state, pt.x, pt.y);
         const alreadyDone = getTileRoadTier(tile) >= targetTier;
+        const isBridge = tile?.terrain === 'water';
         if (!plan.reachable) {
           this.drawTileOutline(ctx, pt.x, pt.y, 'rgba(248, 113, 113, 0.5)', '#ef4444');
         } else if (alreadyDone) {
           this.drawTileOutline(ctx, pt.x, pt.y, 'rgba(148, 163, 184, 0.35)', '#cbd5e1');
         } else if (affordable) {
-          this.drawTileOutline(ctx, pt.x, pt.y, 'rgba(74, 222, 128, 0.45)', '#4ade80');
+          if (isBridge) {
+            this.drawTileOutline(ctx, pt.x, pt.y, 'rgba(56, 189, 248, 0.48)', '#38bdf8');
+          } else {
+            this.drawTileOutline(ctx, pt.x, pt.y, 'rgba(74, 222, 128, 0.45)', '#4ade80');
+          }
         } else {
           this.drawTileOutline(ctx, pt.x, pt.y, 'rgba(251, 146, 60, 0.45)', '#fb923c');
         }
@@ -736,8 +743,8 @@ export class IsoRenderer {
       const tile = getTile(state, hoverTile.x, hoverTile.y);
       const ok =
         tile !== null &&
-        tile.terrain !== 'water' &&
         tile.terrain !== 'stone' &&
+        tile.terrain !== 'clay' &&
         tile.buildingId === null;
       this.drawTileOutline(
         ctx,

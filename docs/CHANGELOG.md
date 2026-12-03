@@ -1,5 +1,16 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v2.5.0 (遇水域自動造橋、城鎮命名與存讀檔辨識、頂端總糧食顯示與取糧預扣)
+- **Auto-Bridging Over Water (`WorldMap.ts` / `Pathfinder.ts` / `BuildingSystem.ts` / `TerrainCache.ts` / `IsoRenderer.ts` / `main.ts`)**:
+  - 鋪設 `road`（土路）與 `cobble_road`（石板路）跨越 `water` 地塊時自動規劃並建置對應 **木橋**（`3 金幣 + 2 原木/格`）與 **石橋**（`5 金幣 + 3 石材/格`），預覽橫幅即時顯示含橋樑數量與總耗材，並支援以石板路升級木橋為石橋。
+  - `WorldMap.ts` 新增 `isTileBridge()` 並於 `isTileWalkable()` 放行已建橋水域；`TerrainCache.ts` 新增 `drawPixelBridgeTile()` 繪製等角木樁／石拱橋墩與橋面甲板；`demolishAt()` 拆除橋樑後還原為不可通行水域；`SaveManager.ts` 以既有 `PackedTilesV3`（`t='w'` + `r='1'|'2'`）完整向下相容。
+- **Custom & Random Town Naming (`types.ts` / `GameState.ts` / `SaveManager.ts` / `SaveModal.ts` / `AlmanacModal.ts` / `HudController.ts`)**:
+  - 首頁開新局新增 `#setup-town-name` 城鎮名稱輸入欄與 `🎲` 隨機中世紀名稱按鈕（`generateRandomTownName`），並寫入 `GameState.townName` 與王國年鑑首條事件。
+  - `SaveSlotMeta` 記錄 `townName`，於首頁「繼續上次城鎮」按鈕、存檔管理欄位與年鑑標題明確顯示，且自動為舊版無名存檔補上 `'橡木谷鎮'`。
+- **Top Bar Total Food Consistency & Pre-Deduction (`index.html` / `EconomySystem.ts` / `HudController.ts` / `TownieAI.ts`)**:
+  - 頂端列糧食圖示由 `🥖` 改為 `🌾`（總糧食）並改為可點擊按鈕（`#btn-food-pill`），點擊直接開啟物資總覽「食物」分類；抽離共用 `getTotalFoodCount(state)` 確保 HUD 與經濟結算口徑一致。
+  - 居民進入 `WALK_TO_EAT` 即預扣 `1` 份食物（`TownieJob.preDeducted = true`），`EATING` 完成不重複扣減，中途取消工作（`cancelTownieJob`）則退還食物。
+
 ## v2.4.0 (貿易簡化與升級制度、糧食燃料優先、煙燻魚乾、礦場自動釋人與民宅暖爐儲備)
 - **Simplified Trade Flow & Auto-Pause (`HudController.ts` / `TradeSystem.ts` / `TradeModal.ts`)**:
   - 開啟貿易彈窗自動暫停時間（`preTradeSpeed`），關閉後自動恢復原本倍速。

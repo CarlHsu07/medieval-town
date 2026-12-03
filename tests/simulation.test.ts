@@ -5,7 +5,7 @@ import { MessageLog } from '../src/core/MessageLog';
 import { gridCenterToWorld, worldToGrid } from '../src/world/IsoMath';
 import { planRoadPath, findPathToAny } from '../src/world/Pathfinder';
 import { sortIsometricItems } from '../src/world/IsoSort';
-import { createInitialGameState } from '../src/simulation/GameState';
+import { createInitialGameState, generateRandomTownName } from '../src/simulation/GameState';
 import {
   cancelBuildingUpgrade,
   canStoreResource,
@@ -45,10 +45,13 @@ import {
   getForestWoodSummary,
   getNearbyDepositSummary,
   getTile,
+  getTileRoadTier,
+  isTileBridge,
+  isTileWalkable,
 } from '../src/world/WorldMap';
 import { cancelTownieJob, tickTownies } from '../src/simulation/TownieAI';
 import { findBestHaulJob, getNearestFoodHub } from '../src/simulation/LogisticsManager';
-import { getToolsEfficiencyInfo, setTaxLevel, tickEconomy } from '../src/simulation/EconomySystem';
+import { getToolsEfficiencyInfo, getTotalFoodCount, setTaxLevel, tickEconomy } from '../src/simulation/EconomySystem';
 import {
   executeManualTrade,
   executeTradeCart,
@@ -1325,8 +1328,135 @@ describe('v2.4.0 Food Log Priority, Smoked Fish, Depleted Mine Worker Release & 
   });
 });
 
+describe('v2.5.0 Auto-Bridges, Town Naming & Food Pre-Deduction', () => {
+  it('auto-builds wooden and stone bridges across water, enables pathfinding, restores water on demolish, and persists in saves', () => {
+    const state = makeTestState();
+    const bus = new EventBus();
+    state.resources.gold = 200;
+    state.resources.log = 20;
+    state.resources.stone = 20;
 
+    // Carve a vertical river separating x=18 from x=21
+    for (let y = 0; y < state.mapSize; y++) {
+      for (const x of [19, 20]) {
+        const t = getTile(state, x, y)!;
+        t.terrain = 'water';
+        t.buildingId = null;
+        t.hasRoad = false;
+        t.roadTier = 0;
+      }
+    }
+    const startLand = getTile(state, 18, 16)!;
+    const endLand = getTile(state, 21, 16)!;
+    startLand.terrain = 'grass';
+    endLand.terrain = 'grass';
+    startLand.buildingId = null;
+    endLand.buildingId = null;
+    startLand.hasRoad = false;
+    startLand.roadTier = 0;
+    endLand.hasRoad = false;
+    endLand.roadTier = 0;
 
+    assert.equal(findPathToAny(state, { x: 18, y: 16 }, [{ x: 21, y: 16 }]), null, 'River blocks path before bridge');
 
+    // Plan road across river with dirt road -> auto wooden bridge
+    const woodPlan = planRoadPath(state, { x: 18, y: 16 }, { x: 21, y: 16 }, 1);
+    assert.equal(woodPlan.reachable, true);
+    assert.equal(woodPlan.bridgeCount, 2);
+    assert.equal(woodPlan.landCount, 2);
+    assert.equal(woodPlan.logCost, 4); // 2 * 2 logs
+    assert.equal(woodPlan.totalCost, 8); // 2*1 + 2*3 gold
 
+    const builtWood = placeRoadBatch(state, bus, woodPlan.tiles, 'road');
+    assert.equal(builtWood, 4);
+    assert.equal(state.resources.gold, 192);
+    assert.equal(state.resources.log, 16);
+    assert.equal(isTileBridge(getTile(state, 19, 16)), true);
+    assert.equal(isTileWalkable(state, 19, 16), true);
 
+    const pathAcross = findPathToAny(state, { x: 18, y: 16 }, [{ x: 21, y: 16 }]);
+    assert.ok(pathAcross !== null && pathAcross.length >= 3, 'Townies can cross wooden bridge');
+
+    // Upgrade bridge to stone bridge with cobble_road
+    const stonePlan = planRoadPath(state, { x: 19, y: 16 }, { x: 20, y: 16 }, 2);
+    assert.equal(stonePlan.bridgeCount, 2);
+    assert.equal(stonePlan.stoneCost, 6); // 2 * 3 stone
+    assert.equal(stonePlan.totalCost, 10); // 2 * 5 gold
+    placeRoadBatch(state, bus, stonePlan.tiles, 'cobble_road');
+    assert.equal(getTileRoadTier(getTile(state, 19, 16)), 2);
+    assert.equal(state.resources.stone, 14);
+
+    // Save/load preserves bridge tiles
+    const restored = importStateJson(exportStateJson(state))!;
+    assert.equal(getTile(restored, 19, 16)?.terrain, 'water');
+    assert.equal(getTileRoadTier(getTile(restored, 19, 16)), 2);
+    assert.equal(isTileBridge(getTile(restored, 19, 16)), true);
+
+    // Demolishing bridge restores impassable water
+    assert.equal(demolishAt(state, bus, 19, 16, cancelTownieJob), true);
+    assert.equal(getTile(state, 19, 16)?.terrain, 'water');
+    assert.equal(getTileRoadTier(getTile(state, 19, 16)), 0);
+    assert.equal(isTileWalkable(state, 19, 16), false);
+  });
+
+  it('supports custom and random town names and backfills legacy saves without townName', () => {
+    const custom = createInitialGameState({ mapSize: 32, terrain: 'valley', seed: 77, townName: '白石堡' });
+    assert.equal(custom.townName, '白石堡');
+    assert.match(custom.almanac?.eventsLog[0]?.text ?? '', /白石堡/);
+
+    const randomName = generateRandomTownName(123);
+    assert.ok(randomName.length >= 2);
+    const autoNamed = createInitialGameState({ mapSize: 32, terrain: 'plains', seed: 123 });
+    assert.equal(autoNamed.townName, randomName);
+
+    // Legacy save without townName should backfill cleanly
+    const rawObj = JSON.parse(exportStateJson(custom));
+    delete rawObj.townName;
+    const restored = importStateJson(JSON.stringify(rawObj))!;
+    assert.equal(restored.townName, '橡木谷鎮');
+  });
+
+  it('pre-deducts food on WALK_TO_EAT, avoids double-deduction on EATING, and refunds on cancel', () => {
+    const state = makeTestState();
+    const bus = new EventBus();
+    // Clear other foods, leave only bread = 5
+    state.resources.raw_meat = 0;
+    state.resources.fish = 0;
+    state.resources.sausage = 0;
+    state.resources.cured_meat = 0;
+    state.resources.smoked_fish = 0;
+    state.resources.bread = 5;
+
+    assert.equal(getTotalFoodCount(state), 5);
+
+    const eater = state.townies[0];
+    eater.state = 'IDLE';
+    eater.job = null;
+    eater.idleCooldown = 0;
+    eater.hunger = 90;
+
+    tickTownies(state, bus, 0.1);
+    assert.equal(eater.state, 'WALK_TO_EAT');
+    assert.equal(eater.job?.preDeducted, true);
+    assert.equal(state.resources.bread, 4, 'Food should be deducted immediately when heading to eat');
+    assert.equal(getTotalFoodCount(state), 4);
+
+    // Cancel job mid-walk -> refunds 1 bread
+    cancelTownieJob(state, eater.id);
+    assert.equal(state.resources.bread, 5, 'Cancelling WALK_TO_EAT should refund the pre-deducted food');
+
+    // Dispatch again and finish eating -> total remains 4 (no double deduction)
+    eater.idleCooldown = 0;
+    eater.hunger = 90;
+    tickTownies(state, bus, 0.1);
+    assert.equal(eater.state, 'WALK_TO_EAT');
+    assert.equal(state.resources.bread, 4);
+
+    for (let i = 0; i < 200; i++) {
+      tickTownies(state, bus, 0.1);
+      if (eater.state === 'IDLE' && eater.hunger === 0) break;
+    }
+    assert.equal(eater.hunger, 0);
+    assert.equal(state.resources.bread, 4, 'Completing EATING must not double-deduct pre-deducted food');
+  });
+});

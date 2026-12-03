@@ -61,7 +61,7 @@ export function renderAlmanacModal(
 
   content.innerHTML = `
     <div class="modal-header">
-      <h3>🏆 王國年鑑 · ${title.title}</h3>
+      <h3>🏆 ${state.townName || '橡木谷鎮'} · ${title.title}</h3>
       <button class="insp-close" id="modal-close-btn">✕</button>
     </div>
     <div class="modal-sticky-top">

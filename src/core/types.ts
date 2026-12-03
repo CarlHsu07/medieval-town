@@ -20,6 +20,7 @@ export interface NewGameOptions {
   terrain: TerrainPreset;
   difficulty?: DifficultyPreset;
   seed?: number;
+  townName?: string;
 }
 
 export type ResourceType =
@@ -309,6 +310,7 @@ export interface TownieJob {
   extraAmount?: number;
   recipeId?: string;
   usedArrow?: boolean;
+  preDeducted?: boolean;
 }
 
 export interface TownieInstance {

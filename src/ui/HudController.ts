@@ -41,7 +41,8 @@ import {
 } from '../simulation/BuildingSystem';
 import { getSeasonModifiers } from '../simulation/SeasonSystem';
 import { getBufferAmount } from '../simulation/LogisticsManager';
-import { getTaxConfig } from '../simulation/EconomySystem';
+import { getTaxConfig, getTotalFoodCount } from '../simulation/EconomySystem';
+import { generateRandomTownName } from '../simulation/GameState';
 import { getSingleTradingPostStagingCap } from '../simulation/TradeSystem';
 import { getTownieStateLabel } from '../simulation/TownieAI';
 import {
@@ -223,7 +224,8 @@ export class HudController {
     const btn = this.el('btn-home-continue');
     if (hasAuto || hasAnyManual) {
       const latest = metas[AUTOSAVE_SLOT] ?? MANUAL_SLOTS.map((id) => metas[id]).find(Boolean)!;
-      btn.textContent = `▶ 繼續上次城鎮（第 ${latest.day} 天 · 人口 ${latest.population}）`;
+      const townLabel = latest.townName || '橡木谷鎮';
+      btn.textContent = `▶ 繼續「${townLabel}」（第 ${latest.day} 天 · 人口 ${latest.population}）`;
       btn.classList.remove('hidden');
     } else {
       btn.classList.add('hidden');
@@ -249,6 +251,21 @@ export class HudController {
   }
 
   private bindHomeControls(): void {
+    const nameInput = document.getElementById('setup-town-name') as HTMLInputElement | null;
+    if (nameInput && !nameInput.value.trim()) {
+      nameInput.value = generateRandomTownName();
+    }
+    document.getElementById('btn-random-town-name')?.addEventListener('click', () => {
+      this.sound.playClick();
+      if (!nameInput) return;
+      const cur = nameInput.value.trim();
+      let next = generateRandomTownName();
+      for (let i = 0; i < 6 && next === cur; i++) {
+        next = generateRandomTownName();
+      }
+      nameInput.value = next;
+    });
+
     this.el('setup-size-group').querySelectorAll<HTMLButtonElement>('.setup-opt').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.sound.playClick();
@@ -292,7 +309,7 @@ export class HudController {
       if (loaded) {
         this.cb.setState(loaded);
         this.enterGame();
-        this.pushLog('info', `歡迎回來！已載入第 ${loaded.day} 天的城鎮進度`);
+        this.pushLog('info', `歡迎回到「${loaded.townName || '橡木谷鎮'}」！已載入第 ${loaded.day} 天的進度`);
       } else {
         this.openConfirmDialog({
           title: '⚠️ 存檔讀取失敗',
@@ -305,14 +322,17 @@ export class HudController {
 
     this.el('btn-home-new').addEventListener('click', () => {
       this.sound.playClick();
+      const townName = nameInput?.value.trim() || generateRandomTownName();
+      if (nameInput) nameInput.value = townName;
       this.cb.startNewGame({
         mapSize: this.selectedMapSize,
         terrain: this.selectedTerrain,
         difficulty: this.selectedDifficulty,
         seed: Date.now() & 0x7fffffff,
+        townName,
       });
       this.enterGame();
-      this.pushLog('info', '新王國已建立！點選下方建築開始規劃你的小鎮');
+      this.pushLog('info', `新王國「${townName}」已建立！點選下方建築開始規劃你的小鎮`);
     });
 
     this.el('btn-home-load').addEventListener('click', () => {
@@ -468,6 +488,11 @@ export class HudController {
       this.sound.playClick();
       this.openModal('resources');
     });
+    document.getElementById('btn-food-pill')?.addEventListener('click', () => {
+      this.sound.playClick();
+      this.resourceFilter = 'food';
+      this.openModal('resources');
+    });
     this.el('btn-trade').addEventListener('click', () => {
       this.sound.playClick();
       this.openModal('trade');
@@ -577,14 +602,7 @@ export class HudController {
     this.el('res-log').textContent = String(state.resources.log);
     this.el('res-plank').textContent = String(state.resources.plank);
     this.el('res-stone').textContent = String(state.resources.stone);
-    this.el('res-food').textContent = String(
-      (state.resources.bread ?? 0) +
-        (state.resources.fish ?? 0) +
-        (state.resources.raw_meat ?? 0) +
-        (state.resources.sausage ?? 0) +
-        (state.resources.cured_meat ?? 0) +
-        (state.resources.smoked_fish ?? 0)
-    );
+    this.el('res-food').textContent = String(getTotalFoodCount(state));
     const sm = getSeasonModifiers(state.season);
     const festTag = (state.festivalBuffDays ?? 0) > 0 ? ` 🎪` : '';
     this.el('hud-day').textContent = `${sm.icon} ${sm.name} ${state.year ?? 1}年 第${state.day}天${festTag}`;

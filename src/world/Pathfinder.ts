@@ -165,16 +165,57 @@ export function findPathToAny(
   return null;
 }
 
+export const ROAD_COSTS = {
+  land1: { gold: 1, log: 0, stone: 0 },
+  land2: { gold: 2, log: 0, stone: 1 },
+  bridge1: { gold: 3, log: 2, stone: 0 },
+  bridge2: { gold: 5, log: 0, stone: 3 },
+} as const;
+
+export function getRoadTileCost(isWater: boolean, targetTier: 1 | 2): { gold: number; log: number; stone: number } {
+  if (isWater) {
+    return targetTier === 2 ? ROAD_COSTS.bridge2 : ROAD_COSTS.bridge1;
+  }
+  return targetTier === 2 ? ROAD_COSTS.land2 : ROAD_COSTS.land1;
+}
+
 export interface RoadPlanResult {
   tiles: GridPoint[];
   newTiles: GridPoint[];
   totalCost: number;
+  logCost: number;
   stoneCost: number;
+  bridgeCount: number;
+  landCount: number;
   reachable: boolean;
 }
 
+function summarizeRoadPlan(
+  state: GameState,
+  tiles: GridPoint[],
+  targetTier: 1 | 2
+): Omit<RoadPlanResult, 'tiles' | 'reachable'> {
+  const newTiles = tiles.filter((pt) => getTileRoadTier(getTile(state, pt.x, pt.y)) < targetTier);
+  let totalCost = 0;
+  let logCost = 0;
+  let stoneCost = 0;
+  let bridgeCount = 0;
+  let landCount = 0;
+  for (const pt of newTiles) {
+    const t = getTile(state, pt.x, pt.y);
+    const isWater = t?.terrain === 'water';
+    const c = getRoadTileCost(Boolean(isWater), targetTier);
+    totalCost += c.gold;
+    logCost += c.log;
+    stoneCost += c.stone;
+    if (isWater) bridgeCount++;
+    else landCount++;
+  }
+  return { newTiles, totalCost, logCost, stoneCost, bridgeCount, landCount };
+}
+
 /**
- * Computes a clean, obstacle-avoiding road path from `start` to `end` with a slight turn penalty.
+ * Computes a clean, obstacle-avoiding road/bridge path from `start` to `end` with a slight turn penalty.
  */
 export function planRoadPath(
   state: GameState,
@@ -183,33 +224,46 @@ export function planRoadPath(
   targetTier: 1 | 2 = 1
 ): RoadPlanResult {
   const size = state.mapSize;
-  const goldPerTile = targetTier === 2 ? 2 : 1;
-  const stonePerTile = targetTier === 2 ? 1 : 0;
 
   if (!isInBounds(start.x, start.y, size) || !isInBounds(end.x, end.y, size)) {
-    return { tiles: [], newTiles: [], totalCost: 0, stoneCost: 0, reachable: false };
+    return {
+      tiles: [],
+      newTiles: [],
+      totalCost: 0,
+      logCost: 0,
+      stoneCost: 0,
+      bridgeCount: 0,
+      landCount: 0,
+      reachable: false,
+    };
   }
 
   const canPlaceOrTraverseRoad = (x: number, y: number): boolean => {
     const t = getTile(state, x, y);
     if (!t) return false;
-    if (t.terrain === 'water' || t.terrain === 'stone') return false;
+    if (t.terrain === 'stone' || t.terrain === 'clay') return false;
     if (t.buildingId !== null) return false;
     return true;
   };
 
   if (!canPlaceOrTraverseRoad(start.x, start.y) || !canPlaceOrTraverseRoad(end.x, end.y)) {
-    return { tiles: [start, end], newTiles: [], totalCost: 0, stoneCost: 0, reachable: false };
+    return {
+      tiles: [start, end],
+      newTiles: [],
+      totalCost: 0,
+      logCost: 0,
+      stoneCost: 0,
+      bridgeCount: 0,
+      landCount: 0,
+      reachable: false,
+    };
   }
 
   if (start.x === end.x && start.y === end.y) {
-    const curTier = getTileRoadTier(getTile(state, start.x, start.y));
-    const newTiles = curTier < targetTier ? [start] : [];
+    const tiles = [start];
     return {
-      tiles: [start],
-      newTiles,
-      totalCost: newTiles.length * goldPerTile,
-      stoneCost: newTiles.length * stonePerTile,
+      tiles,
+      ...summarizeRoadPlan(state, tiles, targetTier),
       reachable: true,
     };
   }
@@ -255,12 +309,9 @@ export function planRoadPath(
         trace = cameFrom[trace];
       }
       tiles.reverse();
-      const newTiles = tiles.filter((pt) => getTileRoadTier(getTile(state, pt.x, pt.y)) < targetTier);
       return {
         tiles,
-        newTiles,
-        totalCost: newTiles.length * goldPerTile,
-        stoneCost: newTiles.length * stonePerTile,
+        ...summarizeRoadPlan(state, tiles, targetTier),
         reachable: true,
       };
     }
@@ -275,7 +326,8 @@ export function planRoadPath(
       if (closed[nIdx]) continue;
 
       const nt = getTile(state, nx, ny)!;
-      const baseStep = getTileRoadTier(nt) > 0 ? 0.6 : 1.0;
+      const existingTier = getTileRoadTier(nt);
+      const baseStep = existingTier > 0 ? 0.6 : nt.terrain === 'water' ? 3.5 : 1.0;
       const turnPenalty = cur.dir !== -1 && cur.dir !== di ? 0.15 : 0;
       const nextG = cur.g + baseStep + turnPenalty;
 
@@ -287,5 +339,14 @@ export function planRoadPath(
     }
   }
 
-  return { tiles: [], newTiles: [], totalCost: 0, stoneCost: 0, reachable: false };
+  return {
+    tiles: [],
+    newTiles: [],
+    totalCost: 0,
+    logCost: 0,
+    stoneCost: 0,
+    bridgeCount: 0,
+    landCount: 0,
+    reachable: false,
+  };
 }

@@ -234,7 +234,11 @@ export class TerrainCache {
         }
 
         if (roadTier === 1 || roadTier === 2) {
-          this.drawPixelRoadTile(ctx, state, x, y, roadTier);
+          if (tile.terrain === 'water') {
+            this.drawPixelBridgeTile(ctx, state, x, y, roadTier);
+          } else {
+            this.drawPixelRoadTile(ctx, state, x, y, roadTier);
+          }
         }
       }
     }
@@ -444,6 +448,144 @@ export class TerrainCache {
         ctx.fillStyle = i % 3 === 0 ? '#dfc59c' : i % 2 === 0 ? '#745633' : '#a88456';
         ctx.fillRect(px, py, i % 3 === 0 ? 2 : 1, 1);
       }
+    }
+
+    ctx.restore();
+  }
+
+  private drawPixelBridgeTile(
+    ctx: CanvasRenderingContext2D,
+    state: GameState,
+    x: number,
+    y: number,
+    roadTier: 1 | 2
+  ): void {
+    const center = gridCenterToWorld(x, y);
+    const cx = Math.round(center.x);
+    const cy = Math.round(center.y);
+    const neighbors = [
+      { dx: 1, dy: 0 },
+      { dx: -1, dy: 0 },
+      { dx: 0, dy: 1 },
+      { dx: 0, dy: -1 },
+    ];
+
+    const isStone = roadTier === 2;
+    const activeArms: Array<{ mx: number; my: number; dx: number; dy: number }> = [];
+    for (const n of neighbors) {
+      const nt = getTile(state, x + n.dx, y + n.dy);
+      if (
+        nt &&
+        (getTileRoadTier(nt) > 0 ||
+          nt.buildingId !== null ||
+          (nt.terrain !== 'water' && nt.terrain !== 'stone' && nt.terrain !== 'clay'))
+      ) {
+        const nc = gridCenterToWorld(x + n.dx * 0.5, y + n.dy * 0.5);
+        activeArms.push({ mx: Math.round(nc.x), my: Math.round(nc.y), dx: n.dx, dy: n.dy });
+      }
+    }
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // 1. Water shadow & submerged pilings / stone arch piers
+    ctx.fillStyle = 'rgba(12, 28, 44, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 5, 14, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const postColor = isStone ? '#475569' : '#4a3018';
+    const postHighlight = isStone ? '#94a3b8' : '#7c532c';
+    const pierOffsets: Array<[number, number]> = [
+      [-10, -2],
+      [10, -2],
+      [-8, 3],
+      [8, 3],
+    ];
+    for (const [ox, oy] of pierOffsets) {
+      ctx.fillStyle = postColor;
+      ctx.fillRect(cx + ox - 1, cy + oy, 3, 6);
+      ctx.fillStyle = postHighlight;
+      ctx.fillRect(cx + ox - 1, cy + oy, 2, 2);
+    }
+
+    // 2. Bridge outer frame / parapet
+    const frameCol = isStone ? '#334155' : '#4a321a';
+    const deckCol = isStone ? '#64748b' : '#8a5d32';
+    const topCol = isStone ? '#94a3b8' : '#b8834a';
+
+    ctx.strokeStyle = frameCol;
+    ctx.lineWidth = isStone ? 20 : 18;
+    for (const arm of activeArms) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 1);
+      ctx.lineTo(arm.mx, arm.my - 1);
+      ctx.stroke();
+    }
+    ctx.fillStyle = frameCol;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - 1, isStone ? 14 : 13, isStone ? 7.5 : 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 3. Main bridge deck
+    ctx.strokeStyle = deckCol;
+    ctx.lineWidth = isStone ? 15 : 14;
+    for (const arm of activeArms) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 1);
+      ctx.lineTo(arm.mx, arm.my - 1);
+      ctx.stroke();
+    }
+    ctx.fillStyle = deckCol;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - 1, isStone ? 11.5 : 10.5, isStone ? 6 : 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 4. Sunlit top surface
+    ctx.strokeStyle = topCol;
+    ctx.lineWidth = isStone ? 11 : 10;
+    for (const arm of activeArms) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 2);
+      ctx.lineTo(arm.mx, arm.my - 2);
+      ctx.stroke();
+    }
+    ctx.fillStyle = topCol;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - 2, isStone ? 9 : 8.5, isStone ? 4.5 : 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (isStone) {
+      // Stone bridge flagstones + parapet caps
+      const stones: Array<[number, number, number, number]> = [
+        [-6, -4, 4, 2],
+        [0, -4, 4, 2],
+        [-7, -1, 5, 2],
+        [0, -1, 5, 2],
+        [-4, 1, 4, 2],
+        [2, 1, 4, 2],
+      ];
+      for (const [ox, oy, w, h] of stones) {
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(cx + ox, cy + oy, w, h + 1);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(cx + ox, cy + oy, w - 1, 1);
+      }
+    } else {
+      // Wooden bridge transverse planks & side rail posts
+      for (let i = -7; i <= 7; i += 3) {
+        ctx.fillStyle = '#5c3c1e';
+        ctx.fillRect(cx + i, cy - 5, 1, 6);
+        ctx.fillStyle = '#cfa06b';
+        ctx.fillRect(cx + i + 1, cy - 5, 1, 5);
+      }
+      // Wooden railing posts
+      ctx.fillStyle = '#3d2511';
+      ctx.fillRect(cx - 9, cy - 6, 2, 4);
+      ctx.fillRect(cx + 8, cy - 6, 2, 4);
+      ctx.fillRect(cx - 8, cy + 1, 2, 4);
+      ctx.fillRect(cx + 7, cy + 1, 2, 4);
     }
 
     ctx.restore();
