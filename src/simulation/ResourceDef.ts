@@ -35,6 +35,7 @@ const SVG_WOOL = `<svg class="res-svg" viewBox="0 0 16 16" aria-hidden="true"><c
 const SVG_FABRIC = `<svg class="res-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="4" width="12" height="8" rx="2" fill="#60a5fa" stroke="#1e3a8a" stroke-width="1.2"/><rect x="2" y="4" width="12" height="3" rx="1" fill="#93c5fd"/><ellipse cx="13" cy="8" rx="1.8" ry="3.6" fill="#dbeafe" stroke="#1e3a8a" stroke-width="1"/></svg>`;
 const SVG_RAW_MEAT = `<svg class="res-svg" viewBox="0 0 16 16" aria-hidden="true"><ellipse cx="7.5" cy="8.5" rx="5.5" ry="4" fill="#dc2626" stroke="#7f1d1d" stroke-width="1.2"/><ellipse cx="7" cy="8" rx="3.2" ry="2.2" fill="#fca5a5"/><circle cx="13" cy="8.5" r="2" fill="#fef3c7" stroke="#7f1d1d" stroke-width="1"/></svg>`;
 const SVG_CURED_MEAT = `<svg class="res-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5c3-2 7-2 10 0l-1 7c-3 2-6 2-8 0L3 5z" fill="#7c2d12" stroke="#451a03" stroke-width="1.2"/><path d="M5 7h6v2H5z" fill="#b45309"/><circle cx="8" cy="4.2" r="1.2" fill="#fde68a"/></svg>`;
+const SVG_SMOKED_FISH = `<svg class="res-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8c2.5-3 6.5-3.5 9.5-1.2L14 5v6l-2.5-1.8C8.5 11.5 4.5 11 2 8z" fill="#d97706" stroke="#78350f" stroke-width="1.2"/><circle cx="5.2" cy="7.5" r="0.9" fill="#fef3c7"/><path d="M7.5 6.5v3M9.5 6.8v2.4" stroke="#78350f" stroke-width="1"/></svg>`;
 const SVG_SAUSAGE = `<svg class="res-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 10c1-4 5-6 9-4 1.2.6 1.5 2 .7 3-2 2.4-6 3.5-8.5 2.5C3.3 11.1 2.8 10.6 3 10z" fill="#b91c1c" stroke="#450a0a" stroke-width="1.2"/><circle cx="6.5" cy="9" r="0.8" fill="#fef3c7"/><circle cx="9.5" cy="8" r="0.8" fill="#fef3c7"/></svg>`;
 const SVG_HIDE = `<svg class="res-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l3 1h4l3-1v4l-1 3 1 3-3-1H6l-3 1 1-3-1-3V3z" fill="#c28e5c" stroke="#5c381c" stroke-width="1.2"/><path d="M6 6h4v4H6z" fill="#a16c3e"/></svg>`;
 const SVG_LEATHER = `<svg class="res-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="9" rx="1.5" fill="#92400e" stroke="#451a03" stroke-width="1.2"/><rect x="4" y="5" width="8" height="2" fill="#b45309"/></svg>`;
@@ -218,6 +219,16 @@ export const RESOURCES: Record<ResourceType, ResourceMeta> = {
     htmlIcon: SVG_CURED_MEAT,
     desc: '燻肉坊以原木醃燻的耐久口糧，冬季存糧主力且不會過期！',
     basePrice: 10,
+  },
+  smoked_fish: {
+    type: 'smoked_fish',
+    category: 'food',
+    name: '煙燻魚乾',
+    color: '#d97706',
+    icon: '🐠',
+    htmlIcon: SVG_SMOKED_FISH,
+    desc: '燻肉坊以原木燻製的耐儲海味乾糧，長久保存不過期！',
+    basePrice: 8,
   },
   sausage: {
     type: 'sausage',
@@ -411,6 +422,7 @@ export const RESOURCE_LIST: ResourceType[] = [
   'pig',
   'raw_meat',
   'cured_meat',
+  'smoked_fish',
   'sausage',
   'herbs',
   'ale',
@@ -1063,8 +1075,8 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     workersNeeded: 1,
     housingCapacity: 0,
     fatigueTier: 'medium',
-    inputMax: 4,
-    outputMax: 6,
+    inputMax: 10,
+    outputMax: 12,
     recipe: {
       input: { resource: 'log', amount: 1 },
       output: { resource: 'plank', amount: 2 },
@@ -1084,8 +1096,8 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     workersNeeded: 1,
     housingCapacity: 0,
     fatigueTier: 'heavy',
-    inputMax: 4,
-    outputMax: 6,
+    inputMax: 10,
+    outputMax: 12,
     recipe: {
       input: { resource: 'log', amount: 2 },
       output: { resource: 'charcoal', amount: 3 },
@@ -1106,8 +1118,8 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     workersNeeded: 1,
     housingCapacity: 0,
     fatigueTier: 'heavy',
-    inputMax: 6,
-    outputMax: 6,
+    inputMax: 12,
+    outputMax: 10,
     fireRisk: 1.7,
     recipes: [
       {
@@ -1145,8 +1157,8 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     workersNeeded: 1,
     housingCapacity: 0,
     fatigueTier: 'medium',
-    inputMax: 6,
-    outputMax: 6,
+    inputMax: 12,
+    outputMax: 10,
     fireRisk: 1.4,
     recipe: {
       inputs: [
@@ -1170,8 +1182,8 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     workersNeeded: 1,
     housingCapacity: 0,
     fatigueTier: 'heavy',
-    inputMax: 6,
-    outputMax: 6,
+    inputMax: 8,
+    outputMax: 10,
     fireRisk: 1.6,
     recipes: [
       {
@@ -1209,8 +1221,8 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     workersNeeded: 1,
     housingCapacity: 0,
     fatigueTier: 'light',
-    inputMax: 6,
-    outputMax: 6,
+    inputMax: 10,
+    outputMax: 10,
     recipe: {
       inputs: [
         { resource: 'plank', amount: 2 },
@@ -1233,8 +1245,8 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     workersNeeded: 1,
     housingCapacity: 0,
     fatigueTier: 'light',
-    inputMax: 6,
-    outputMax: 6,
+    inputMax: 10,
+    outputMax: 10,
     fireRisk: 1.2,
     recipes: [
       {
@@ -1350,8 +1362,8 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     workersNeeded: 1,
     housingCapacity: 0,
     fatigueTier: 'medium',
-    inputMax: 6,
-    outputMax: 6,
+    inputMax: 12,
+    outputMax: 14,
     recipe: {
       input: { resource: 'wheat', amount: 2 },
       output: { resource: 'flour', amount: 3 },
@@ -1363,7 +1375,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     type: 'bakery',
     category: 'craft',
     name: '麵包坊',
-    shortDesc: '耗 1 原木窯烤：1 麵粉→4 麵包（或 2 小麥→3 麵包）',
+    shortDesc: '優先用原木窯烤：1 麵粉 + 1 原木→4 麵包（或 2 小麥→3 麵包）',
     width: 2,
     height: 2,
     cost: { plank: 5, gold: 25 },
@@ -1371,8 +1383,8 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     workersNeeded: 1,
     housingCapacity: 0,
     fatigueTier: 'medium',
-    inputMax: 8,
-    outputMax: 12,
+    inputMax: 16,
+    outputMax: 18,
     recipe: {
       inputs: [
         { resource: 'flour', amount: 1 },
@@ -1397,8 +1409,8 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     workersNeeded: 1,
     housingCapacity: 0,
     fatigueTier: 'medium',
-    inputMax: 6,
-    outputMax: 8,
+    inputMax: 10,
+    outputMax: 12,
     recipes: [
       {
         id: 'butcher_pig',
@@ -1425,7 +1437,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     type: 'smokehouse',
     category: 'craft',
     name: '燻肉坊',
-    shortDesc: '2 生肉 + 1 原木 → 7秒燻製 3 燻醃肉（長久保存不過期！）',
+    shortDesc: '優先用原木燻製：2 生肉→3 燻醃肉 ／ 2 鮮魚→3 煙燻魚乾（長久保存不過期）',
     width: 2,
     height: 2,
     cost: { plank: 5, stone: 2, gold: 22 },
@@ -1433,16 +1445,30 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     workersNeeded: 1,
     housingCapacity: 0,
     fatigueTier: 'medium',
-    inputMax: 6,
-    outputMax: 8,
-    recipe: {
-      inputs: [
-        { resource: 'raw_meat', amount: 2 },
-        { resource: 'log', amount: 1 },
-      ],
-      output: { resource: 'cured_meat', amount: 3 },
-      durationSec: 7,
-    },
+    inputMax: 14,
+    outputMax: 14,
+    recipes: [
+      {
+        id: 'smoke_meat',
+        label: '🍖 燻製燻肉',
+        inputs: [
+          { resource: 'raw_meat', amount: 2 },
+          { resource: 'log', amount: 1 },
+        ],
+        output: { resource: 'cured_meat', amount: 3 },
+        durationSec: 7,
+      },
+      {
+        id: 'smoke_fish',
+        label: '🐠 煙燻魚乾',
+        inputs: [
+          { resource: 'fish', amount: 2 },
+          { resource: 'log', amount: 1 },
+        ],
+        output: { resource: 'smoked_fish', amount: 3 },
+        durationSec: 7,
+      },
+    ],
     fireRisk: 1.3,
     icon: '🍖',
   },
@@ -1450,7 +1476,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     type: 'brewery',
     category: 'craft',
     name: '釀酒廠',
-    shortDesc: '2 小麥 + 1 清水 + 1 原木(煮麥燃料) → 8秒釀造 2 麥酒',
+    shortDesc: '優先用原木：2 小麥 + 1 清水 + 1 原木 → 8秒釀造 2 麥酒',
     width: 2,
     height: 2,
     cost: { plank: 6, stone: 4, gold: 28 },
@@ -1458,8 +1484,8 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     workersNeeded: 1,
     housingCapacity: 0,
     fatigueTier: 'medium',
-    inputMax: 6,
-    outputMax: 6,
+    inputMax: 12,
+    outputMax: 10,
     recipe: {
       inputs: [
         { resource: 'wheat', amount: 2 },
@@ -1596,7 +1622,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     type: 'trading_post',
     category: 'hub',
     name: '馬車驛站',
-    shortDesc: '商隊定期造訪並帶有限量買賣配額；賣貨須先備貨上架至驛站，支援多品項購物車試算與自動委託',
+    shortDesc: '交易時自動暫停並於關窗後派員自動送貨撥款；升級解鎖更大待運容量、最多 3 位同時進駐商人與自動委託',
     width: 2,
     height: 2,
     cost: { plank: 10, stone: 6, gold: 45 },

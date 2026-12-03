@@ -52,13 +52,16 @@ import { getToolsEfficiencyInfo, setTaxLevel, tickEconomy } from '../src/simulat
 import {
   executeManualTrade,
   executeTradeCart,
+  getPendingDeliveryQty,
   getTradingPostStagedAmount,
   getTradingPostStats,
+  isAutoTradeUnlocked,
   previewTradeCart,
   setAutoTradeRule,
-  setTradingPostStageTarget,
+  spawnVisitingCaravans,
   spawnVisitingMerchant,
   tickTradeDaily,
+  toggleAutoTradeRuleEnabled,
 } from '../src/simulation/TradeSystem';
 import { getCurrentTownTitle } from '../src/simulation/AlmanacSystem';
 import { exportStateJson, importStateJson } from '../src/storage/SaveManager';
@@ -875,14 +878,18 @@ describe('v2.0.0 Trading Post, Almanac, Hotspots, Auto/Manual Cap Memory & Save 
     const hub = getNearestFoodHub(state, 11, 11);
     assert.ok(hub?.type === 'town_hall' || hub?.type === 'warehouse');
 
-    // Manual & auto trade (v2.3.0 requires visiting merchant + physically staged goods at trading_post)
+    // Manual & auto trade (v2.4.0: Lv.2+ unlocks auto-trade; direct warehouse sell + buffered settle)
     const stats = getTradingPostStats(state);
     assert.equal(stats.mannedCount, 1);
+    assert.equal(isAutoTradeUnlocked(state), false, 'Lv.1 should not unlock auto-trade');
+    const post = state.buildings.find((b) => b.type === 'trading_post')!;
+    post.level = 2;
+    assert.equal(isAutoTradeUnlocked(state), true, 'Lv.2 unlocks auto-trade');
+
     const merchant = spawnVisitingMerchant(state, 'miner');
     if (!merchant.buying.some((b) => b.resource === 'plank')) {
       merchant.buying.push({ resource: 'plank', price: 10, quotaRemaining: 30, quotaMax: 30 });
     }
-    const post = state.buildings.find((b) => b.type === 'trading_post')!;
     post.inputBuffer.plank = 15;
     assert.equal(executeManualTrade(state, bus, 'plank', 'sell', 5), true);
     assert.equal(getTradingPostStagedAmount(state, 'plank'), 10);
@@ -890,7 +897,7 @@ describe('v2.0.0 Trading Post, Almanac, Hotspots, Auto/Manual Cap Memory & Save 
     state.resources.plank = 50;
     state.dayProgress = 0.99;
     tickEconomy(state, bus, 1.0);
-    assert.ok(getTradingPostStagedAmount(state, 'plank') < 10, 'Auto trade should sell staged planks when merchant visits');
+    assert.ok(state.resources.plank < 50, 'Auto trade should sell excess planks at Lv.2+');
     assert.ok(getCurrentTownTitle(state).id.length > 0);
 
     // Hotspot scanner
@@ -1158,45 +1165,46 @@ describe('v2.2.0 Build UI Categories, Dynamic Multi-Slot Recipes, 3-Layer Health
   });
 });
 
-describe('v2.3.0 Trade Overhaul (Staging, Periodic Merchants, Quotas & Cart Preview)', () => {
-  it('enforces periodic merchant visits, distinct archetypes, and finite quotas', () => {
+describe('v2.4.0 Trade Overhaul (Direct Sell + Auto-Haul, Lv1-3 Upgrades, Multi-Trade & Anti-Stuck)', () => {
+  it('supports Lv.1-3 capacity & 1/2/3 simultaneous merchants, per-item auto toggle, and anti-stuck grace departure', () => {
     const state = makeTestState();
     const bus = new EventBus();
-
-    // Day 1 starts with NO active merchant; scheduled for day 2
-    assert.equal(state.trade.activeMerchant, null);
-    assert.equal(state.trade.nextArrivalDay, 2);
 
     assert.equal(placeBuilding(state, bus, 'trading_post', 17, 17), true);
     const post = state.buildings.find((b) => b.type === 'trading_post')!;
     completeBuildingConstruction(state, bus, post);
+    post.assignedWorkerIds.push(state.townies[0].id);
+    state.townies[0].workBuildingId = post.id;
 
-    // Day 2 -> merchant arrives for a 2-day stay (leaves on day 4)
-    state.day = 2;
-    tickTradeDaily(state, bus);
-    assert.ok(state.trade.activeMerchant !== null, 'Merchant arrives on scheduled day 2');
-    assert.equal(state.trade.activeMerchant!.departureDay, 4);
+    // Lv.1 -> capacity 50, max 1 merchant, auto-trade locked
+    assert.equal(getTradingPostStats(state).stagingCapacity, 50);
+    assert.equal(getTradingPostStats(state).maxMerchants, 1);
+    assert.equal(isAutoTradeUnlocked(state), false);
+    assert.equal(spawnVisitingCaravans(state).length, 1);
 
-    // Day 3 -> still present
-    state.day = 3;
-    tickTradeDaily(state, bus);
-    assert.ok(state.trade.activeMerchant !== null);
+    // Lv.2 -> capacity 110, max 2 merchants, auto-trade unlocked
+    post.level = 2;
+    assert.equal(getTradingPostStats(state).stagingCapacity, 110);
+    assert.equal(getTradingPostStats(state).maxMerchants, 2);
+    assert.equal(isAutoTradeUnlocked(state), true);
+    assert.equal(spawnVisitingCaravans(state).length, 2);
 
-    // Day 4 -> merchant departs with travel gap before next visit
-    state.day = 4;
-    tickTradeDaily(state, bus);
-    assert.equal(state.trade.activeMerchant, null);
-    assert.ok(state.trade.nextArrivalDay >= 5);
+    // Lv.3 -> capacity 200, max 3 distinct merchants
+    post.level = 3;
+    assert.equal(getTradingPostStats(state).stagingCapacity, 200);
+    assert.equal(getTradingPostStats(state).maxMerchants, 3);
+    const three = spawnVisitingCaravans(state);
+    assert.equal(three.length, 3);
+    assert.equal(new Set(three.map((m) => m.archetype)).size, 3);
 
-    // Archetype diversity check
-    const miner = spawnVisitingMerchant(state, 'miner');
-    const agri = spawnVisitingMerchant(state, 'agri');
-    assert.notEqual(miner.name, agri.name);
-    assert.ok(miner.buying.every((b) => b.quotaRemaining === b.quotaMax && b.quotaMax > 0));
-    assert.ok(agri.selling.every((s) => s.stock === s.maxStock && s.maxStock > 0));
+    // Per-item auto-trade toggle preserves thresholds while pausing execution
+    setAutoTradeRule(state, bus, 'plank', { sellAbove: 20 });
+    assert.equal(toggleAutoTradeRuleEnabled(state, bus, 'plank'), false);
+    assert.equal(state.trade.rules.plank?.sellAbove, 20);
+    assert.equal(state.trade.rules.plank?.enabled, false);
   });
 
-  it('requires physical Trading Post staging before selling and executes atomic multi-item TradeCart', () => {
+  it('sells warehouse stock directly, allows multiple trades, hauls & pays on arrival, and departs on buyout or grace timeout', () => {
     const state = makeTestState();
     const bus = new EventBus();
 
@@ -1210,56 +1218,113 @@ describe('v2.3.0 Trade Overhaul (Staging, Periodic Merchants, Quotas & Cart Prev
     state.resources.plank = 40;
 
     const merchant = spawnVisitingMerchant(state, 'quartermaster');
-    merchant.buying = [{ resource: 'plank', price: 12, quotaRemaining: 8, quotaMax: 8, hot: true }];
+    merchant.buying = [{ resource: 'plank', price: 12, quotaRemaining: 12, quotaMax: 12, hot: true }];
     merchant.selling = [{ resource: 'iron_ore', price: 15, stock: 5, maxStock: 5, discount: true }];
 
-    // 1. Warehouse planks alone cannot be sold without staging!
-    const blockedPreview = previewTradeCart(state, { sell: { plank: 5 }, buy: {} });
-    assert.equal(blockedPreview.canConfirm, false);
-    assert.match(blockedPreview.blockReason ?? '', /驛站現貨不足/);
-    assert.equal(executeTradeCart(state, bus, { sell: { plank: 5 }, buy: {} }), false);
-
-    // 2. Hauler physically stages planks to trading_post when target > 0
-    setTradingPostStageTarget(state, bus, 'plank', 10);
-    for (let i = 0; i < 400; i++) {
-      tickTownies(state, bus, 0.15);
-      if (getTradingPostStagedAmount(state, 'plank') >= 6) break;
-    }
-    assert.ok(getTradingPostStagedAmount(state, 'plank') >= 6, 'Townie should haul staged planks to Trading Post');
-
-    // 3. Combined cart preview & quota validation
-    const overQuota = previewTradeCart(state, { sell: { plank: 9 }, buy: { iron_ore: 2 } });
-    assert.equal(overQuota.canConfirm, false);
-
-    const buyBefore = state.resources.iron_ore;
-    const validCart = { sell: { plank: 5 }, buy: { iron_ore: 2 } };
-    const pv = previewTradeCart(state, validCart);
-    assert.equal(pv.canConfirm, true);
-    assert.equal(pv.goldIncome, 60);
-    assert.equal(pv.goldExpense, 30);
-    assert.equal(pv.netGold, 30);
-
-    const stagedBefore = getTradingPostStagedAmount(state, 'plank');
-    const goldBefore = state.resources.gold;
-    assert.equal(executeTradeCart(state, bus, validCart), true);
-    assert.equal(state.resources.gold, goldBefore + 30);
-    assert.equal(getTradingPostStagedAmount(state, 'plank'), stagedBefore - 5);
-    assert.equal(state.resources.iron_ore, buyBefore + 2);
-    assert.equal(merchant.buying[0].quotaRemaining, 3);
+    // 1. Direct sell from warehouse without pre-staging!
+    const pv1 = previewTradeCart(state, { sell: { plank: 4 }, buy: { iron_ore: 2 } }, merchant.id);
+    assert.equal(pv1.canConfirm, true);
+    assert.equal(executeTradeCart(state, bus, { sell: { plank: 4 }, buy: { iron_ore: 2 } }, merchant.id), true);
+    assert.equal(getPendingDeliveryQty(state, 'plank'), 4);
+    // Merchant does NOT leave immediately because stock > 0!
+    assert.equal(state.trade.activeMerchants?.length, 1);
     assert.equal(merchant.selling[0].stock, 3);
 
-    // 4. Lowering stage target below staged stock spawns return-to-warehouse haul job
-    setTradingPostStageTarget(state, bus, 'plank', 0);
-    const wh = state.buildings.find((b) => b.type === 'warehouse')!;
-    const returnJob = findBestHaulJob(state, state.townies[0]);
-    assert.ok(
-      returnJob &&
-        returnJob.sourceBuildingId === post.id &&
-        returnJob.targetBuildingId === wh.id &&
-        returnJob.resource === 'plank'
-    );
+    // 2. Second trade with same merchant works; buying out remaining stock marks awaitingDeparture
+    assert.equal(executeTradeCart(state, bus, { sell: { plank: 2 }, buy: { iron_ore: 3 } }, merchant.id), true);
+    assert.equal(getPendingDeliveryQty(state, 'plank'), 6);
+    assert.equal(merchant.awaitingDeparture, true);
+    assert.equal(state.trade.activeMerchants?.length, 1, 'Waits for pending plank delivery before leaving');
+
+    // 3. Townies haul pending planks -> paid on arrival -> merchant departs when last batch arrives
+    const goldBeforeHaul = state.resources.gold;
+    for (let i = 0; i < 450; i++) {
+      tickTownies(state, bus, 0.15);
+      if ((state.trade.activeMerchants?.length ?? 0) === 0) break;
+    }
+    assert.equal(getPendingDeliveryQty(state, 'plank'), 0);
+    assert.equal(state.resources.gold, goldBeforeHaul + 72);
+    assert.equal(state.trade.activeMerchants?.length, 0, 'Merchant departs cleanly once all pending deliveries arrive');
+
+    // 4. Anti-stuck grace deadline cancels stalled deliveries
+    const stalledMerchant = spawnVisitingMerchant(state, 'miner');
+    stalledMerchant.buying = [{ resource: 'plank', price: 10, quotaRemaining: 10, quotaMax: 10 }];
+    stalledMerchant.selling = [{ resource: 'stone', price: 10, stock: 5, maxStock: 5 }];
+    assert.equal(executeTradeCart(state, bus, { sell: { plank: 5 }, buy: {} }, stalledMerchant.id), true);
+    state.day = stalledMerchant.departureDay;
+    tickTradeDaily(state, bus);
+    assert.equal(stalledMerchant.awaitingDeparture, true, 'Enters 1-day grace period on departureDay');
+    state.day = stalledMerchant.departureDay + 1;
+    tickTradeDaily(state, bus);
+    assert.equal(state.trade.activeMerchants?.length, 0, 'Force departs after 1-day grace deadline');
+    assert.equal(getPendingDeliveryQty(state), 0);
   });
 });
+
+describe('v2.4.0 Food Log Priority, Smoked Fish, Depleted Mine Worker Release & Household Fuel', () => {
+  it('prioritizes logs for food buildings, smokes fish into non-perishable smoked_fish, auto-releases depleted mine workers, and self-hauls household fuel', () => {
+    const state = makeTestState();
+    const bus = new EventBus();
+
+    // 1. Food building log priority when logs <= 12
+    assert.equal(placeBuilding(state, bus, 'sawmill', 17, 17), true);
+    assert.equal(placeBuilding(state, bus, 'bakery', 11, 11), true);
+    const sawmill = state.buildings.find((b) => b.type === 'sawmill')!;
+    const bakery = state.buildings.find((b) => b.type === 'bakery')!;
+    completeBuildingConstruction(state, bus, sawmill);
+    completeBuildingConstruction(state, bus, bakery);
+    bakery.inputBuffer.flour = 4;
+    state.resources.log = 8;
+    const job = findBestHaulJob(state, state.townies[0]);
+    assert.ok(job && job.targetBuildingId === bakery.id && job.resource === 'log', 'Scarce logs must go to bakery before sawmill');
+
+    // 2. Smokehouse dual recipe (fish -> smoked_fish) & non-perishable check
+    assert.equal(placeBuilding(state, bus, 'smokehouse', 11, 17), true);
+    const smoke = state.buildings.find((b) => b.type === 'smokehouse')!;
+    completeBuildingConstruction(state, bus, smoke);
+    setBuildingRecipe(state, bus, smoke.id, 'smoke_fish');
+    assert.equal(getActiveRecipe(smoke)?.output?.resource, 'smoked_fish');
+    state.resources.smoked_fish = 20;
+    state.dayProgress = 0.99;
+    tickEconomy(state, bus, 1.0);
+    assert.equal(state.resources.smoked_fish, 20, 'smoked_fish should never spoil');
+
+    // 3. Depleted mine auto-releases workers & sets targetWorkers = 0
+    const vein = getTile(state, 10, 14)!;
+    vein.terrain = 'stone';
+    vein.depositType = 'stone';
+    vein.depositAmount = 1;
+    vein.depositMax = 100;
+    assert.equal(placeBuilding(state, bus, 'quarry', 11, 14), true);
+    const quarry = state.buildings.find((b) => b.type === 'quarry')!;
+    completeBuildingConstruction(state, bus, quarry);
+    quarry.assignedWorkerIds.push(state.townies[1].id);
+    state.townies[1].workBuildingId = quarry.id;
+    vein.terrain = 'grass';
+    vein.depositType = undefined;
+    vein.depositAmount = 0;
+    for (let i = 0; i < 40; i++) {
+      tickTownies(state, bus, 0.1);
+      if (quarry.targetWorkers === 0) break;
+    }
+    assert.equal(quarry.targetWorkers, 0, 'Depleted mine should zero out targetWorkers');
+    assert.equal(quarry.assignedWorkerIds.length, 0, 'Depleted mine should release all workers');
+    assert.equal(state.townies[1].workBuildingId, null, 'Released worker should become free');
+
+    // 4. Homemaker self-hauls charcoal to townhouse inputBuffer & winter heating consumes it
+    state.season = 'winter';
+    const house = state.buildings.find((b) => b.type === 'townhouse')!;
+    const homemaker = state.townies.find((t) => (t.roleType ?? 'worker') === 'homemaker')!;
+    homemaker.homeBuildingId = house.id;
+    state.resources.charcoal = 10;
+    for (let i = 0; i < 300; i++) {
+      tickTownies(state, bus, 0.15);
+      if ((house.inputBuffer.charcoal ?? 0) > 0) break;
+    }
+    assert.ok((house.inputBuffer.charcoal ?? 0) > 0, 'Homemaker should self-haul charcoal into townhouse inputBuffer');
+  });
+});
+
 
 
 

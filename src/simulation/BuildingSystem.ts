@@ -736,6 +736,13 @@ export function demolishAt(
     const stillHasPost = state.buildings.some((b) => b.type === 'trading_post');
     if (!stillHasPost) {
       state.trade.stagedTargets = {};
+      state.trade.pendingDeliveries = [];
+      for (const m of state.trade.activeMerchants ?? []) {
+        m.awaitingDeparture = false;
+      }
+      if (state.trade.activeMerchant) {
+        state.trade.activeMerchant.awaitingDeparture = false;
+      }
     }
   }
 

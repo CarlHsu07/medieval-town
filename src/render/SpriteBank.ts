@@ -1930,6 +1930,11 @@ function bakeCarryBundle(res: ResourceType): BakedSprite {
     ctx.fillRect(3, 3, 8, 4);
     ctx.fillStyle = '#d97706';
     ctx.fillRect(4, 4, 5, 2);
+  } else if (res === 'smoked_fish') {
+    ctx.fillStyle = '#d97706';
+    ctx.fillRect(3, 4, 7, 3);
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(10, 3, 2, 5);
   } else if (res === 'ale') {
     ctx.fillStyle = '#d97706';
     ctx.fillRect(3, 3, 8, 4);

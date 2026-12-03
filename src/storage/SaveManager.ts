@@ -311,14 +311,19 @@ function sanitizeLoadedState(state: GameState): GameState {
   state.economy.totalTradeGold ??= 0;
   state.trade ??= createDefaultTradeState(state.day ?? 1);
   state.trade.nextArrivalDay ??= (state.day ?? 1) + 1;
-  if (state.trade.activeMerchant === undefined) {
-    state.trade.activeMerchant = null;
+  if (!state.trade.activeMerchants) {
+    state.trade.activeMerchants = state.trade.activeMerchant ? [state.trade.activeMerchant] : [];
   }
+  state.trade.activeMerchant = state.trade.activeMerchants[0] ?? null;
+  state.trade.pendingDeliveries ??= [];
   state.trade.stagedTargets ??= {};
   state.trade.autoStageExcess ??= true;
   state.trade.rules ??= {};
   state.trade.offers ??= [];
   state.trade.dailyUnitsUsed ??= 0;
+  for (const r of RESOURCE_LIST) {
+    state.resources[r] ??= 0;
+  }
   state.almanac ??= createDefaultAlmanacState(state.townies?.length ?? 6);
   state.almanac.unlockedMilestones ??= ['hamlet'];
   state.almanac.unlockedAchievements ??= [];

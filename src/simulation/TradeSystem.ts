@@ -6,6 +6,7 @@ import {
   MerchantArchetypeId,
   MerchantBuyDemand,
   MerchantSellOffer,
+  PendingTradeDelivery,
   ResourceType,
   SeasonType,
   TradeCart,
@@ -40,10 +41,10 @@ const MERCHANT_ARCHETYPES: MerchantArchetypeSpec[] = [
     id: 'agri',
     name: '艾琳',
     title: '🌾 河谷農酒大盤商',
-    desc: '高價收購麵包、香腸、燻肉與麥酒，並帶來種豬、小麥與草藥補給',
+    desc: '高價收購麵包、香腸、燻肉、煙燻魚乾與麥酒，並帶來種豬、小麥與草藥補給',
     seasonPref: ['summer', 'autumn'],
     sellPool: ['wheat', 'flour', 'fish', 'pig', 'herbs', 'ale', 'bread'],
-    buyPool: ['bread', 'sausage', 'cured_meat', 'ale', 'pottery', 'flour', 'raw_meat'],
+    buyPool: ['bread', 'sausage', 'cured_meat', 'smoked_fish', 'ale', 'pottery', 'flour', 'raw_meat'],
   },
   {
     id: 'artisan',
@@ -58,10 +59,10 @@ const MERCHANT_ARCHETYPES: MerchantArchetypeSpec[] = [
     id: 'quartermaster',
     name: '奧德里奇',
     title: '⚔️ 皇家軍需採購官',
-    desc: '向領地大量收購箭矢、刀劍、防具與耐用軍糧靴甲，偶爾釋出鐵錠炭料',
+    desc: '向領地大量收購箭矢、刀劍、防具與耐儲燻肉燻魚，偶爾釋出鐵錠炭料',
     seasonPref: ['summer', 'winter'],
     sellPool: ['arrows', 'iron_ingot', 'leather', 'charcoal', 'bread', 'tools'],
-    buyPool: ['arrows', 'sword', 'armor', 'boots', 'cured_meat', 'sausage', 'tools', 'iron_goods'],
+    buyPool: ['arrows', 'sword', 'armor', 'boots', 'cured_meat', 'smoked_fish', 'sausage', 'tools'],
   },
   {
     id: 'peddler',
@@ -70,7 +71,7 @@ const MERCHANT_ARCHETYPES: MerchantArchetypeSpec[] = [
     desc: '四方走動的雜貨旅商，補缺多種基礎物資並平穩收購城鎮過剩產品',
     seasonPref: ['spring'],
     sellPool: ['log', 'plank', 'stone', 'herbs', 'wheat', 'wool', 'fish'],
-    buyPool: ['plank', 'pottery', 'tools', 'clothes', 'ale', 'sausage', 'charcoal', 'hide', 'bread'],
+    buyPool: ['plank', 'pottery', 'tools', 'clothes', 'ale', 'sausage', 'smoked_fish', 'charcoal', 'bread'],
   },
 ];
 
@@ -80,8 +81,10 @@ export interface TradingPostStats {
   maxLevel: number;
   dailyQuota: number;
   sellBonusMult: number;
-  stagingCapacity: number;
-  stagedTotal: number;
+  stagingCapacity: number; // max pending dispatch capacity across all operational trading posts
+  stagedTotal: number; // total currently pending + buffered units
+  maxMerchants: number;
+  autoTradeUnlocked: boolean;
 }
 
 export function ensureTradeState(state: GameState) {
@@ -89,9 +92,11 @@ export function ensureTradeState(state: GameState) {
     state.trade = createDefaultTradeState(state.day);
   }
   state.trade.nextArrivalDay ??= state.day + 1;
-  if (state.trade.activeMerchant === undefined) {
-    state.trade.activeMerchant = null;
+  if (!state.trade.activeMerchants) {
+    state.trade.activeMerchants = state.trade.activeMerchant ? [state.trade.activeMerchant] : [];
   }
+  state.trade.activeMerchant = state.trade.activeMerchants[0] ?? null;
+  state.trade.pendingDeliveries ??= [];
   state.trade.stagedTargets ??= {};
   state.trade.autoStageExcess ??= true;
   state.trade.offers ??= [];
@@ -108,7 +113,16 @@ export function getOperationalTradingPosts(state: GameState): BuildingInstance[]
 
 export function getSingleTradingPostStagingCap(post: BuildingInstance): number {
   const lvl = post.level ?? 1;
-  return lvl >= 3 ? 140 : lvl === 2 ? 80 : 40;
+  return lvl >= 3 ? 200 : lvl === 2 ? 110 : 50;
+}
+
+export function getMaxSimultaneousMerchants(maxLevel: number): number {
+  return maxLevel >= 3 ? 3 : maxLevel === 2 ? 2 : 1;
+}
+
+export function getVisitingMerchants(state: GameState): VisitingMerchant[] {
+  const trade = ensureTradeState(state);
+  return trade.activeMerchants ?? [];
 }
 
 export function getTradingPostStagedAmount(state: GameState, res: ResourceType): number {
@@ -127,8 +141,27 @@ export function getTradingPostPendingIn(state: GameState, res: ResourceType): nu
   return sum;
 }
 
-export function getTradingPostStagedTotal(state: GameState): number {
+export function getPendingDeliveryQty(state: GameState, res?: ResourceType): number {
+  const trade = ensureTradeState(state);
   let sum = 0;
+  for (const d of trade.pendingDeliveries ?? []) {
+    if (!res || d.resource === res) {
+      sum += Math.max(0, d.qtyRemaining);
+    }
+  }
+  return sum;
+}
+
+export function getAvailableSellStock(state: GameState, res: ResourceType): number {
+  if (RESOURCES[res].nonWarehouse) return 0;
+  const wh = state.resources[res] ?? 0;
+  const staged = getTradingPostStagedAmount(state, res);
+  const committed = getPendingDeliveryQty(state, res);
+  return Math.max(0, wh + staged - committed);
+}
+
+export function getTradingPostStagedTotal(state: GameState): number {
+  let sum = getPendingDeliveryQty(state);
   for (const post of getOperationalTradingPosts(state)) {
     for (const val of Object.values(post.inputBuffer)) {
       sum += val ?? 0;
@@ -151,7 +184,9 @@ export function getTradingPostStats(state: GameState): TradingPostStats {
   }
   for (const p of manned) {
     const lvl = p.level ?? 1;
-    dailyQuota += lvl >= 3 ? 35 : lvl === 2 ? 20 : 12;
+    if (lvl >= 2) {
+      dailyQuota += lvl >= 3 ? 50 : 25;
+    }
   }
 
   const sellBonusMult = maxLevel >= 3 ? 1.16 : maxLevel === 2 ? 1.08 : 1.0;
@@ -163,7 +198,13 @@ export function getTradingPostStats(state: GameState): TradingPostStats {
     sellBonusMult,
     stagingCapacity,
     stagedTotal: getTradingPostStagedTotal(state),
+    maxMerchants: posts.length > 0 ? getMaxSimultaneousMerchants(maxLevel) : 0,
+    autoTradeUnlocked: maxLevel >= 2,
   };
+}
+
+export function isAutoTradeUnlocked(state: GameState): boolean {
+  return getTradingPostStats(state).autoTradeUnlocked;
 }
 
 export function setTradingPostStageTarget(
@@ -174,21 +215,9 @@ export function setTradingPostStageTarget(
 ): number {
   if (RESOURCES[res].nonWarehouse) return 0;
   const trade = ensureTradeState(state);
-  const stats = getTradingPostStats(state);
-  const maxCap = Math.max(40, stats.stagingCapacity);
-
-  let otherTargets = 0;
-  for (const [k, v] of Object.entries(trade.stagedTargets)) {
-    if (k !== res && v && v > 0) otherTargets += v;
-  }
-  const headroom = Math.max(0, maxCap - otherTargets);
-  const clamped = Math.max(0, Math.min(headroom, Math.floor(nextTarget)));
-
-  if (clamped <= 0) {
-    delete trade.stagedTargets[res];
-  } else {
-    trade.stagedTargets[res] = clamped;
-  }
+  const clamped = Math.max(0, Math.floor(nextTarget));
+  if (clamped <= 0) delete trade.stagedTargets[res];
+  else trade.stagedTargets[res] = clamped;
   bus.emit('hud:update');
   return clamped;
 }
@@ -229,70 +258,62 @@ function deductStagedFromTradingPosts(
   return deducted;
 }
 
-function getBaseQuotaForResource(res: ResourceType): { buyQuota: number; sellStock: number } {
-  const basePrice = RESOURCES[res].basePrice ?? 5;
-  if (basePrice >= 20) return { buyQuota: 6, sellStock: 6 };
-  if (basePrice >= 10) return { buyQuota: 10, sellStock: 10 };
-  return { buyQuota: 16, sellStock: 15 };
+function getBaseQuotaForResource(res: ResourceType): { sellStock: number; buyQuota: number } {
+  const base = RESOURCES[res].basePrice ?? 5;
+  if (base >= 18) return { sellStock: 8, buyQuota: 8 };
+  if (base >= 10) return { sellStock: 12, buyQuota: 14 };
+  if (base >= 5) return { sellStock: 18, buyQuota: 20 };
+  return { sellStock: 26, buyQuota: 28 };
 }
 
 function syncLegacyOffers(state: GameState): void {
   const trade = ensureTradeState(state);
-  const m = trade.activeMerchant;
-  if (!m) {
+  const primary = trade.activeMerchants?.[0] ?? null;
+  trade.activeMerchant = primary;
+  if (!primary) {
     trade.offers = [];
     return;
   }
   const offers: CaravanOffer[] = [];
-  for (const b of m.buying) {
-    const base = RESOURCES[b.resource].basePrice ?? 5;
-    offers.push({
-      resource: b.resource,
-      sellMult: Number((b.price / Math.max(1, base)).toFixed(2)),
-      buyMult: 1.45,
-      tag: b.hot ? 'hot' : 'discount',
-    });
-  }
-  for (const s of m.selling) {
-    if (offers.some((o) => o.resource === s.resource)) continue;
-    const base = RESOURCES[s.resource].basePrice ?? 5;
-    offers.push({
-      resource: s.resource,
-      sellMult: 0.9,
-      buyMult: Number((s.price / Math.max(1, base)).toFixed(2)),
-      tag: s.discount ? 'discount' : 'hot',
-    });
+  for (const m of trade.activeMerchants ?? []) {
+    for (const b of m.buying) {
+      if (offers.some((o) => o.resource === b.resource)) continue;
+      const base = RESOURCES[b.resource].basePrice ?? 5;
+      offers.push({
+        resource: b.resource,
+        sellMult: Number((b.price / Math.max(1, base)).toFixed(2)),
+        buyMult: 1.45,
+        tag: b.hot ? 'hot' : 'discount',
+      });
+    }
+    for (const s of m.selling) {
+      if (offers.some((o) => o.resource === s.resource)) continue;
+      const base = RESOURCES[s.resource].basePrice ?? 5;
+      offers.push({
+        resource: s.resource,
+        sellMult: 0.9,
+        buyMult: Number((s.price / Math.max(1, base)).toFixed(2)),
+        tag: s.discount ? 'discount' : 'hot',
+      });
+    }
   }
   trade.offers = offers;
 }
 
-export function spawnVisitingMerchant(
+function buildMerchantInstance(
   state: GameState,
-  forcedArchetype?: MerchantArchetypeId
+  spec: MerchantArchetypeSpec,
+  lvl: number,
+  sellBonusMult: number,
+  slotIndex: number
 ): VisitingMerchant {
-  const trade = ensureTradeState(state);
-  const stats = getTradingPostStats(state);
-  const lvl = Math.max(1, stats.maxLevel);
   const scale = lvl >= 3 ? 2.0 : lvl === 2 ? 1.45 : 1.0;
-  const season = state.season ?? 'spring';
   const eventBonus = state.almanac?.activeEvent?.id === 'harvest_caravan' ? 1.2 : 1.0;
-
-  let spec: MerchantArchetypeSpec;
-  if (forcedArchetype) {
-    spec = MERCHANT_ARCHETYPES.find((a) => a.id === forcedArchetype) ?? MERCHANT_ARCHETYPES[0];
-  } else {
-    const prevId = trade.activeMerchant?.archetype;
-    const pool = MERCHANT_ARCHETYPES.filter((a) => a.id !== prevId);
-    const seasonal = pool.filter((a) => a.seasonPref?.includes(season));
-    const pickFrom = seasonal.length > 0 && (state.day % 3 !== 0) ? seasonal : pool;
-    const idx = (state.day * 7 + state.townies.length) % pickFrom.length;
-    spec = pickFrom[idx];
-  }
 
   const sellCount = Math.min(spec.sellPool.length, lvl >= 3 ? 6 : lvl === 2 ? 5 : 4);
   const buyCount = Math.min(spec.buyPool.length, lvl >= 3 ? 8 : lvl === 2 ? 6 : 5);
-  const sellShift = state.day % spec.sellPool.length;
-  const buyShift = (state.day + 1) % spec.buyPool.length;
+  const sellShift = (state.day + slotIndex * 2) % spec.sellPool.length;
+  const buyShift = (state.day + 1 + slotIndex * 2) % spec.buyPool.length;
 
   const selling: MerchantSellOffer[] = [];
   for (let i = 0; i < sellCount; i++) {
@@ -316,7 +337,7 @@ export function spawnVisitingMerchant(
     const res = spec.buyPool[(buyShift + i) % spec.buyPool.length];
     const base = RESOURCES[res].basePrice ?? 5;
     const isHot = i < 2;
-    const mult = (isHot ? 1.45 : 1.15) * stats.sellBonusMult * eventBonus;
+    const mult = (isHot ? 1.45 : 1.15) * sellBonusMult * eventBonus;
     const price = Math.max(1, Math.round(base * mult));
     const { buyQuota } = getBaseQuotaForResource(res);
     const quotaMax = Math.max(4, Math.round(buyQuota * scale));
@@ -330,26 +351,78 @@ export function spawnVisitingMerchant(
   }
 
   const stayDays = 2;
-  const merchant: VisitingMerchant = {
-    id: `m_${spec.id}_${state.day}`,
+  return {
+    id: `m_${spec.id}_${state.day}_${slotIndex}`,
     archetype: spec.id,
     name: spec.name,
     title: spec.title,
     desc: spec.desc,
     arrivalDay: state.day,
     departureDay: state.day + stayDays,
+    graceDepartureDay: state.day + stayDays + 1,
+    awaitingDeparture: false,
     selling,
     buying,
   };
+}
 
-  trade.activeMerchant = merchant;
+export function spawnVisitingCaravans(state: GameState): VisitingMerchant[] {
+  const trade = ensureTradeState(state);
+  const stats = getTradingPostStats(state);
+  const lvl = Math.max(1, stats.maxLevel);
+  const count = getMaxSimultaneousMerchants(lvl);
+  const season = state.season ?? 'spring';
+
+  const prevArchetypes = new Set((trade.activeMerchants ?? []).map((m) => m.archetype));
+  const used = new Set<MerchantArchetypeId>();
+  const spawned: VisitingMerchant[] = [];
+
+  for (let i = 0; i < count; i++) {
+    let pool = MERCHANT_ARCHETYPES.filter((a) => !used.has(a.id) && !prevArchetypes.has(a.id));
+    if (pool.length === 0) {
+      pool = MERCHANT_ARCHETYPES.filter((a) => !used.has(a.id));
+    }
+    const seasonal = pool.filter((a) => a.seasonPref?.includes(season));
+    const pickFrom = seasonal.length > 0 && ((state.day + i) % 3 !== 0) ? seasonal : pool;
+    const idx = (state.day * 7 + state.townies.length + i * 3) % pickFrom.length;
+    const spec = pickFrom[idx];
+    used.add(spec.id);
+    spawned.push(buildMerchantInstance(state, spec, lvl, stats.sellBonusMult, i));
+  }
+
+  trade.activeMerchants = spawned;
+  trade.lastRefreshDay = state.day;
+  syncLegacyOffers(state);
+  return spawned;
+}
+
+export function spawnVisitingMerchant(
+  state: GameState,
+  forcedArchetype?: MerchantArchetypeId
+): VisitingMerchant {
+  const trade = ensureTradeState(state);
+  const stats = getTradingPostStats(state);
+  const lvl = Math.max(1, stats.maxLevel);
+
+  let spec: MerchantArchetypeSpec;
+  if (forcedArchetype) {
+    spec = MERCHANT_ARCHETYPES.find((a) => a.id === forcedArchetype) ?? MERCHANT_ARCHETYPES[0];
+  } else {
+    const prevId = trade.activeMerchants?.[0]?.archetype;
+    const pool = MERCHANT_ARCHETYPES.filter((a) => a.id !== prevId);
+    const idx = (state.day * 7 + state.townies.length) % pool.length;
+    spec = pool[idx];
+  }
+
+  const merchant = buildMerchantInstance(state, spec, lvl, stats.sellBonusMult, 0);
+  trade.activeMerchants = [merchant];
   trade.lastRefreshDay = state.day;
   syncLegacyOffers(state);
   return merchant;
 }
 
 export function refreshCaravanOffers(state: GameState): void {
-  spawnVisitingMerchant(state);
+  spawnVisitingCaravans(state);
 }
 
 export function getTradeQuote(
@@ -358,18 +431,18 @@ export function getTradeQuote(
 ): { sellPrice: number; buyPrice: number; tag?: 'hot' | 'discount' } {
   const meta = RESOURCES[res];
   const base = meta.basePrice ?? 5;
-  const m = state.trade?.activeMerchant;
-  const demand = m?.buying.find((b) => b.resource === res);
-  const offer = m?.selling.find((s) => s.resource === res);
-
-  if (demand || offer) {
-    return {
-      sellPrice: demand?.price ?? Math.max(1, Math.round(base * 0.9)),
-      buyPrice: offer?.price ?? Math.max(2, Math.round(base * 1.45)),
-      tag: demand?.hot ? 'hot' : offer?.discount ? 'discount' : undefined,
-    };
+  const merchants = getVisitingMerchants(state);
+  for (const m of merchants) {
+    const demand = m.buying.find((b) => b.resource === res);
+    const offer = m.selling.find((s) => s.resource === res);
+    if (demand || offer) {
+      return {
+        sellPrice: demand?.price ?? Math.max(1, Math.round(base * 0.9)),
+        buyPrice: offer?.price ?? Math.max(2, Math.round(base * 1.45)),
+        tag: demand?.hot ? 'hot' : offer?.discount ? 'discount' : undefined,
+      };
+    }
   }
-
   return {
     sellPrice: Math.max(1, Math.round(base * 0.9)),
     buyPrice: Math.max(2, Math.round(base * 1.45)),
@@ -396,10 +469,23 @@ export interface TradeCartPreview {
   unitsMoved: number;
 }
 
-export function previewTradeCart(state: GameState, cart: TradeCart): TradeCartPreview {
+function resolveTargetMerchant(state: GameState, merchantId?: string): VisitingMerchant | null {
+  const list = getVisitingMerchants(state);
+  if (list.length === 0) return null;
+  if (merchantId) {
+    return list.find((m) => m.id === merchantId) ?? list[0];
+  }
+  return list[0];
+}
+
+export function previewTradeCart(
+  state: GameState,
+  cart: TradeCart,
+  merchantId?: string
+): TradeCartPreview {
   const trade = ensureTradeState(state);
   const stats = getTradingPostStats(state);
-  const merchant = trade.activeMerchant;
+  const merchant = resolveTargetMerchant(state, merchantId);
 
   const sellLines: TradeCartLine[] = [];
   const buyLines: TradeCartLine[] = [];
@@ -420,12 +506,12 @@ export function previewTradeCart(state: GameState, cart: TradeCart): TradeCartPr
       issues.push(`${RESOURCES[res].name} 不在此商隊收購清單`);
       continue;
     }
-    const staged = getTradingPostStagedAmount(state, res);
-    if (qty > staged) {
-      issues.push(`${RESOURCES[res].name} 驛站現貨不足 (${staged}/${qty})`);
+    const avail = getAvailableSellStock(state, res);
+    if (qty > avail) {
+      issues.push(`${RESOURCES[res].name} 可賣庫存不足 (${avail}/${qty})`);
     }
     if (qty > demand.quotaRemaining) {
-      issues.push(`${RESOURCES[res].name} 超過商人買取額度 (${demand.quotaRemaining})`);
+      issues.push(`${RESOURCES[res].name} 超過商人收購額度 (${demand.quotaRemaining})`);
     }
     const subtotal = qty * demand.price;
     goldIncome += subtotal;
@@ -456,6 +542,8 @@ export function previewTradeCart(state: GameState, cart: TradeCart): TradeCartPr
   const netGold = goldIncome - goldExpense;
   const goldAfter = state.resources.gold + netGold;
   const whSpace = Math.max(0, getWarehouseCapacity(state) - getTotalStoredResources(state));
+  const pendingTotal = getPendingDeliveryQty(state);
+  const dispatchSpaceLeft = Math.max(0, stats.stagingCapacity - pendingTotal);
 
   let blockReason: string | undefined;
   if (stats.builtCount <= 0) {
@@ -464,12 +552,16 @@ export function previewTradeCart(state: GameState, cart: TradeCart): TradeCartPr
     blockReason = '請為「🐎 馬車驛站」指派人員';
   } else if (!merchant) {
     blockReason = `目前無商隊駐留（下班預計第 ${trade.nextArrivalDay} 天抵達）`;
+  } else if (merchant.awaitingDeparture) {
+    blockReason = `「${merchant.name}」正在等待最後交貨啟程，無法新增訂單`;
   } else if (totalSellUnits + totalBuyUnits <= 0) {
     blockReason = '請先挑選買賣品項與數量';
   } else if (issues.length > 0) {
     blockReason = issues[0];
-  } else if (goldAfter < 0) {
-    blockReason = `金幣不足（還缺 ${Math.ceil(-goldAfter)} 💰）`;
+  } else if (goldExpense > state.resources.gold) {
+    blockReason = `現有金幣不足以支付採購（還缺 ${Math.ceil(goldExpense - state.resources.gold)} 💰）`;
+  } else if (totalSellUnits > dispatchSpaceLeft) {
+    blockReason = `驛站待運容量不足（剩餘 ${dispatchSpaceLeft} 格，可升級驛站擴容）`;
   } else if (totalBuyUnits > whSpace) {
     blockReason = `倉庫剩餘空間不足（剩餘 ${whSpace} 格）`;
   }
@@ -483,17 +575,44 @@ export function previewTradeCart(state: GameState, cart: TradeCart): TradeCartPr
     goldExpense,
     netGold,
     goldAfter,
-    netWarehouseDelta: totalBuyUnits,
+    netWarehouseDelta: totalBuyUnits - totalSellUnits,
     unitsMoved: totalSellUnits + totalBuyUnits,
   };
+}
+
+function finalizeMerchantDepartureIfReady(
+  state: GameState,
+  bus: EventBus,
+  merchant: VisitingMerchant,
+  reason: string
+): boolean {
+  const trade = ensureTradeState(state);
+  const hasPending = (trade.pendingDeliveries ?? []).some(
+    (d) => d.merchantId === merchant.id && d.qtyRemaining > 0
+  );
+  if (hasPending) return false;
+
+  trade.activeMerchants = (trade.activeMerchants ?? []).filter((m) => m.id !== merchant.id);
+  syncLegacyOffers(state);
+  if ((trade.activeMerchants?.length ?? 0) === 0) {
+    const stats = getTradingPostStats(state);
+    const waitDays = stats.maxLevel >= 3 ? 1 : 2;
+    trade.nextArrivalDay = Math.max(trade.nextArrivalDay, state.day + waitDays);
+  }
+  bus.emit('log:message', {
+    message: reason,
+    category: 'info',
+  });
+  return true;
 }
 
 export function executeTradeCart(
   state: GameState,
   bus: EventBus,
-  cart: TradeCart
+  cart: TradeCart,
+  merchantId?: string
 ): boolean {
-  const preview = previewTradeCart(state, cart);
+  const preview = previewTradeCart(state, cart, merchantId);
   if (!preview.canConfirm) {
     if (preview.blockReason) {
       bus.emit('log:message', { message: `🐎 無法成交：${preview.blockReason}`, category: 'alert' });
@@ -502,16 +621,41 @@ export function executeTradeCart(
   }
 
   const trade = ensureTradeState(state);
-  const merchant = trade.activeMerchant!;
+  const merchant = resolveTargetMerchant(state, merchantId)!;
+  trade.pendingDeliveries ??= [];
+
+  let immediateIncome = 0;
+  let queuedUnits = 0;
 
   for (const line of preview.sellLines) {
     const demand = merchant.buying.find((b) => b.resource === line.resource)!;
-    const taken = deductStagedFromTradingPosts(state, line.resource, line.qty);
-    demand.quotaRemaining = Math.max(0, demand.quotaRemaining - taken);
-    if (trade.stagedTargets[line.resource] !== undefined) {
-      const nextTarget = Math.max(0, (trade.stagedTargets[line.resource] ?? 0) - taken);
-      if (nextTarget <= 0) delete trade.stagedTargets[line.resource];
-      else trade.stagedTargets[line.resource] = nextTarget;
+    demand.quotaRemaining = Math.max(0, demand.quotaRemaining - line.qty);
+
+    // If any leftover stock is already in trading_post.inputBuffer, settle it immediately
+    const instantTaken = deductStagedFromTradingPosts(state, line.resource, line.qty);
+    if (instantTaken > 0) {
+      const earned = instantTaken * demand.price;
+      immediateIncome += earned;
+      state.resources.gold += earned;
+      state.economy.totalTradeGold = (state.economy.totalTradeGold ?? 0) + earned;
+    }
+
+    const toHaul = line.qty - instantTaken;
+    if (toHaul > 0) {
+      queuedUnits += toHaul;
+      const existing = trade.pendingDeliveries.find(
+        (d) => d.merchantId === merchant.id && d.resource === line.resource && d.unitPrice === demand.price
+      );
+      if (existing) {
+        existing.qtyRemaining += toHaul;
+      } else {
+        trade.pendingDeliveries.push({
+          merchantId: merchant.id,
+          resource: line.resource,
+          qtyRemaining: toHaul,
+          unitPrice: demand.price,
+        });
+      }
     }
   }
 
@@ -521,21 +665,83 @@ export function executeTradeCart(
     state.resources[line.resource] = (state.resources[line.resource] ?? 0) + line.qty;
   }
 
-  state.resources.gold += preview.netGold;
-  state.economy.totalTradeGold =
-    (state.economy.totalTradeGold ?? 0) + preview.goldIncome + preview.goldExpense;
+  if (preview.goldExpense > 0) {
+    state.resources.gold -= preview.goldExpense;
+    state.economy.totalTradeGold = (state.economy.totalTradeGold ?? 0) + preview.goldExpense;
+  }
 
   const parts: string[] = [];
-  if (preview.sellLines.length > 0) parts.push(`售出 +${preview.goldIncome}💰`);
-  if (preview.buyLines.length > 0) parts.push(`購入 -${preview.goldExpense}💰`);
+  if (preview.buyLines.length > 0) parts.push(`買入入庫 -${preview.goldExpense}💰`);
+  if (immediateIncome > 0) parts.push(`現貨入帳 +${immediateIncome}💰`);
+  if (queuedUnits > 0) parts.push(`已排程自動送貨 ${queuedUnits} 件（送達驛站即撥款）`);
 
   bus.emit('sound:play', 'coin');
   bus.emit('log:message', {
-    message: `🐎 與「${merchant.name}」成交：${parts.join(' ｜ ')}（淨變動 ${preview.netGold >= 0 ? `+${preview.netGold}` : preview.netGold}💰）`,
+    message: `🐎 與「${merchant.name}」成立交易：${parts.join(' ｜ ')}`,
     category: 'economy',
   });
+
+  // Only depart if ALL items sold by this merchant have been bought out
+  const allBoughtOut =
+    merchant.selling.length > 0 && merchant.selling.every((s) => s.stock <= 0);
+  if (allBoughtOut) {
+    merchant.awaitingDeparture = true;
+    finalizeMerchantDepartureIfReady(
+      state,
+      bus,
+      merchant,
+      `🐎 「${merchant.name}」商品已被掃購一空，滿載啟程離開！`
+    );
+  }
+
   bus.emit('hud:update');
   return true;
+}
+
+export function onTradingPostDeliveryArrived(
+  state: GameState,
+  bus: EventBus,
+  res: ResourceType,
+  amount: number
+): void {
+  const trade = ensureTradeState(state);
+  const deliveries = trade.pendingDeliveries ?? [];
+  let left = Math.max(0, Math.floor(amount));
+  let paid = 0;
+
+  for (const d of deliveries) {
+    if (left <= 0) break;
+    if (d.resource !== res || d.qtyRemaining <= 0) continue;
+    const settled = Math.min(d.qtyRemaining, left);
+    d.qtyRemaining -= settled;
+    left -= settled;
+    paid += settled * d.unitPrice;
+  }
+
+  trade.pendingDeliveries = deliveries.filter((d) => d.qtyRemaining > 0);
+
+  if (paid > 0) {
+    state.resources.gold += paid;
+    state.economy.totalTradeGold = (state.economy.totalTradeGold ?? 0) + paid;
+    bus.emit('sound:play', 'coin');
+    bus.emit('log:message', {
+      message: `🐎 貨物 ${RESOURCES[res].name}×${amount - left} 送抵驛站，商隊撥款 +${paid}💰`,
+      category: 'economy',
+    });
+  }
+
+  // Check if any awaiting-departure merchant has now completed all deliveries
+  for (const m of [...(trade.activeMerchants ?? [])]) {
+    if (m.awaitingDeparture) {
+      finalizeMerchantDepartureIfReady(
+        state,
+        bus,
+        m,
+        `🐎 最後一批貨物已裝車，「${m.name}」商隊滿載啟程！`
+      );
+    }
+  }
+  bus.emit('hud:update');
 }
 
 export function executeManualTrade(
@@ -563,7 +769,9 @@ export function setAutoTradeRule(
   if (!rule || (!rule.sellAbove && !rule.buyBelow)) {
     delete trade.rules[res];
   } else {
+    const prev = trade.rules[res];
     trade.rules[res] = {
+      enabled: rule.enabled ?? prev?.enabled ?? true,
       sellAbove: rule.sellAbove && rule.sellAbove > 0 ? Math.round(rule.sellAbove) : undefined,
       buyBelow: rule.buyBelow && rule.buyBelow > 0 ? Math.round(rule.buyBelow) : undefined,
     };
@@ -571,55 +779,89 @@ export function setAutoTradeRule(
   bus.emit('hud:update');
 }
 
+export function toggleAutoTradeRuleEnabled(
+  state: GameState,
+  bus: EventBus,
+  res: ResourceType
+): boolean {
+  const trade = ensureTradeState(state);
+  const existing = trade.rules[res];
+  if (!existing) {
+    trade.rules[res] = { enabled: true };
+    bus.emit('hud:update');
+    return true;
+  }
+  const next = existing.enabled === false;
+  existing.enabled = next;
+  bus.emit('hud:update');
+  return next;
+}
+
 export function tickTradeDaily(state: GameState, bus: EventBus): void {
   const trade = ensureTradeState(state);
   trade.dailyUnitsUsed = 0;
   const stats = getTradingPostStats(state);
 
-  // 1. Periodic merchant departure / arrival schedule
-  if (trade.activeMerchant && state.day >= trade.activeMerchant.departureDay) {
-    const departedName = trade.activeMerchant.name;
-    const waitDays = stats.maxLevel >= 3 ? 1 : 2;
-    trade.activeMerchant = null;
-    trade.nextArrivalDay = state.day + waitDays;
-    trade.offers = [];
-    if (stats.builtCount > 0) {
-      bus.emit('log:message', {
-        message: `🐎 「${departedName}」商隊已滿載啟程，下班商隊預計第 ${trade.nextArrivalDay} 天抵達`,
-        category: 'info',
-      });
+  // 1. Periodic merchant departure / anti-stuck grace period
+  for (const m of [...(trade.activeMerchants ?? [])]) {
+    if (state.day < m.departureDay && !m.awaitingDeparture) continue;
+    const graceCap = m.graceDepartureDay ?? m.departureDay + 1;
+    const pendingForM = (trade.pendingDeliveries ?? []).filter(
+      (d) => d.merchantId === m.id && d.qtyRemaining > 0
+    );
+
+    if (pendingForM.length === 0) {
+      finalizeMerchantDepartureIfReady(
+        state,
+        bus,
+        m,
+        `🐎 「${m.name}」商隊任期屆滿啟程，下班商隊預計第 ${Math.max(trade.nextArrivalDay, state.day + (stats.maxLevel >= 3 ? 1 : 2))} 天抵達`
+      );
+    } else if (state.day < graceCap) {
+      if (!m.awaitingDeparture) {
+        m.awaitingDeparture = true;
+        if (stats.builtCount > 0) {
+          bus.emit('log:message', {
+            message: `⏳ 「${m.name}」正寬限等待待運貨物送抵驛站（最遲第 ${graceCap} 天啟程）`,
+            category: 'info',
+          });
+        }
+      }
+    } else {
+      // Anti-stuck hard deadline: cancel un-hauled deliveries & depart cleanly
+      for (const d of pendingForM) {
+        const dem = m.buying.find((b) => b.resource === d.resource);
+        if (dem) dem.quotaRemaining = Math.min(dem.quotaMax, dem.quotaRemaining + d.qtyRemaining);
+      }
+      trade.pendingDeliveries = (trade.pendingDeliveries ?? []).filter(
+        (d) => d.merchantId !== m.id
+      );
+      finalizeMerchantDepartureIfReady(
+        state,
+        bus,
+        m,
+        `🐎 「${m.name}」寬限期滿強制啟程，未及送達的待運貨單已自動取消`
+      );
     }
   }
 
-  if (!trade.activeMerchant && state.day >= trade.nextArrivalDay) {
-    const arrived = spawnVisitingMerchant(state);
+  // 2. Spawn new caravans if none are present and arrival day reached
+  if ((trade.activeMerchants?.length ?? 0) === 0 && state.day >= trade.nextArrivalDay) {
+    const arrived = spawnVisitingCaravans(state);
     if (stats.builtCount > 0) {
+      const names = arrived.map((m) => `${m.title}「${m.name}」`).join('、');
       bus.emit('log:message', {
-        message: `🐎 新商隊進駐！${arrived.title}「${arrived.name}」抵達馬車驛站（停留 2 天）`,
+        message: `🐎 新商隊進駐馬車驛站：${names}（停留 2 天）`,
         category: 'economy',
       });
     }
   }
 
-  // 2. Auto-stage excess goods if player enabled autoStageExcess for sellAbove rules
-  if (trade.autoStageExcess && stats.stagingCapacity > 0) {
-    for (const res of RESOURCE_LIST) {
-      if (RESOURCES[res].nonWarehouse) continue;
-      const rule = trade.rules[res];
-      if (!rule?.sellAbove) continue;
-      const whCur = state.resources[res] ?? 0;
-      const excess = Math.max(0, whCur - rule.sellAbove);
-      const staged = getTradingPostStagedAmount(state, res);
-      const desired = Math.min(20, staged + excess);
-      if (excess > 0 && (trade.stagedTargets[res] ?? 0) < desired) {
-        setTradingPostStageTarget(state, bus, res, desired);
-      }
-    }
+  // 3. Automated trades run ONLY when Trading Post >= Lv.2, manned, and merchants are present
+  const merchants = trade.activeMerchants ?? [];
+  if (!stats.autoTradeUnlocked || merchants.length === 0 || stats.mannedCount <= 0 || stats.dailyQuota <= 0) {
+    return;
   }
-
-  // 3. Automated trades run ONLY while a visiting merchant is present & station is manned
-  const merchant = trade.activeMerchant;
-  if (!merchant || stats.mannedCount <= 0 || stats.dailyQuota <= 0) return;
 
   let remainingQuota = stats.dailyQuota;
   let soldGold = 0;
@@ -628,54 +870,56 @@ export function tickTradeDaily(state: GameState, bus: EventBus): void {
   for (const res of RESOURCE_LIST) {
     if (remainingQuota <= 0 || RESOURCES[res].nonWarehouse) continue;
     const rule = trade.rules[res];
-    if (!rule) continue;
+    if (!rule || rule.enabled === false) continue;
 
-    // Auto-sell: strictly consumes physically staged goods at trading_post AND respects merchant demand quota
+    // Auto-sell: sells available warehouse stock above sellAbove threshold into active merchant demands
     if (rule.sellAbove !== undefined) {
-      const demand = merchant.buying.find((b) => b.resource === res);
-      if (demand && demand.quotaRemaining > 0) {
-        const staged = getTradingPostStagedAmount(state, res);
-        const whCur = state.resources[res] ?? 0;
-        const maxCanKeepReserve = whCur >= rule.sellAbove ? staged : Math.max(0, staged - (rule.sellAbove - whCur));
-        const qty = Math.min(remainingQuota, demand.quotaRemaining, maxCanKeepReserve);
+      for (const merchant of merchants) {
+        if (merchant.awaitingDeparture || remainingQuota <= 0) continue;
+        const demand = merchant.buying.find((b) => b.resource === res);
+        if (!demand || demand.quotaRemaining <= 0) continue;
+
+        const avail = getAvailableSellStock(state, res);
+        const excess = Math.max(0, avail - rule.sellAbove);
+        const qty = Math.min(remainingQuota, demand.quotaRemaining, excess);
         if (qty > 0) {
-          const taken = deductStagedFromTradingPosts(state, res, qty);
-          const earned = taken * demand.price;
-          demand.quotaRemaining = Math.max(0, demand.quotaRemaining - taken);
+          const whTake = Math.min(state.resources[res] ?? 0, qty);
+          state.resources[res] = Math.max(0, (state.resources[res] ?? 0) - whTake);
+          const bufTake = qty - whTake;
+          if (bufTake > 0) deductStagedFromTradingPosts(state, res, bufTake);
+
+          const earned = qty * demand.price;
+          demand.quotaRemaining = Math.max(0, demand.quotaRemaining - qty);
           state.resources.gold += earned;
           soldGold += earned;
-          remainingQuota -= taken;
-          trade.dailyUnitsUsed += taken;
+          remainingQuota -= qty;
+          trade.dailyUnitsUsed += qty;
           state.economy.totalTradeGold = (state.economy.totalTradeGold ?? 0) + earned;
         }
       }
     }
 
-    // Auto-buy: only from merchant's selling offers & limited by merchant stock
+    // Auto-buy: buys from active merchant offers when stock < buyBelow
     if (rule.buyBelow !== undefined && remainingQuota > 0) {
-      const cur = state.resources[res] ?? 0;
-      if (cur < rule.buyBelow) {
+      for (const merchant of merchants) {
+        if (merchant.awaitingDeparture || remainingQuota <= 0) continue;
+        const cur = state.resources[res] ?? 0;
+        if (cur >= rule.buyBelow) break;
         const offer = merchant.selling.find((s) => s.resource === res);
-        if (offer && offer.stock > 0) {
-          const space = Math.max(0, getWarehouseCapacity(state) - getTotalStoredResources(state));
-          const maxAfford = Math.floor(state.resources.gold / offer.price);
-          const qty = Math.min(
-            remainingQuota,
-            offer.stock,
-            rule.buyBelow - cur,
-            space,
-            maxAfford
-          );
-          if (qty > 0) {
-            const spent = qty * offer.price;
-            offer.stock = Math.max(0, offer.stock - qty);
-            state.resources.gold -= spent;
-            state.resources[res] = cur + qty;
-            boughtGold += spent;
-            remainingQuota -= qty;
-            trade.dailyUnitsUsed += qty;
-            state.economy.totalTradeGold = (state.economy.totalTradeGold ?? 0) + spent;
-          }
+        if (!offer || offer.stock <= 0) continue;
+
+        const space = Math.max(0, getWarehouseCapacity(state) - getTotalStoredResources(state));
+        const maxAfford = Math.floor(state.resources.gold / offer.price);
+        const qty = Math.min(remainingQuota, offer.stock, rule.buyBelow - cur, space, maxAfford);
+        if (qty > 0) {
+          const spent = qty * offer.price;
+          offer.stock = Math.max(0, offer.stock - qty);
+          state.resources.gold -= spent;
+          state.resources[res] = cur + qty;
+          boughtGold += spent;
+          remainingQuota -= qty;
+          trade.dailyUnitsUsed += qty;
+          state.economy.totalTradeGold = (state.economy.totalTradeGold ?? 0) + spent;
         }
       }
     }
@@ -683,7 +927,7 @@ export function tickTradeDaily(state: GameState, bus: EventBus): void {
 
   if (soldGold > 0 || boughtGold > 0) {
     bus.emit('log:message', {
-      message: `🐎 與「${merchant.name}」自動委託結算：售出 +${soldGold}💰 / 採購 -${boughtGold}💰`,
+      message: `🐎 馬車驛站自動委託結算：售出 +${soldGold}💰 / 採購 -${boughtGold}💰`,
       category: 'economy',
     });
   }

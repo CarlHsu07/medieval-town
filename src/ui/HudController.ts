@@ -94,10 +94,9 @@ export interface HudCallbacks {
   onToggleResourceCapAuto: (res: ResourceType) => void;
   onSetManualResourceCap: (res: ResourceType, cap: number) => void;
   onManualTrade: (res: ResourceType, side: 'buy' | 'sell', amount: number) => void;
-  onExecuteTradeCart: (cart: TradeCart) => boolean;
-  onSetStageTarget: (res: ResourceType, nextTarget: number) => void;
-  onSetAutoStageExcess: (enabled: boolean) => void;
+  onExecuteTradeCart: (cart: TradeCart, merchantId?: string) => boolean;
   onSetAutoTradeRule: (res: ResourceType, sellAbove?: number, buyBelow?: number) => void;
+  onToggleAutoTradeRuleEnabled: (res: ResourceType) => boolean;
   onRepairBuilding: (buildingId: string) => void;
   getSelection: () => {
     buildingId: string | null;
@@ -146,7 +145,9 @@ export class HudController {
   private logFilter: LogCategory | 'all' = 'all';
   private resourceFilter: 'all' | ResourceCategory = 'all';
   private tradeTab: TradeModalTab = 'market';
-  private tradeCart: TradeCart = { sell: {}, buy: {} };
+  private selectedMerchantId: string | null = null;
+  private tradeCarts: Record<string, TradeCart> = {};
+  private preTradeSpeed: number | null = null;
   private settingsTab: 'general' | 'guide' | 'changelog' = 'general';
   private volumeSliderLocked = true;
   private selectedMapSize: MapSizePreset = 48;
@@ -581,7 +582,8 @@ export class HudController {
         (state.resources.fish ?? 0) +
         (state.resources.raw_meat ?? 0) +
         (state.resources.sausage ?? 0) +
-        (state.resources.cured_meat ?? 0)
+        (state.resources.cured_meat ?? 0) +
+        (state.resources.smoked_fish ?? 0)
     );
     const sm = getSeasonModifiers(state.season);
     const festTag = (state.festivalBuffDays ?? 0) > 0 ? ` 🎪` : '';
@@ -641,13 +643,21 @@ export class HudController {
       !this.el('modal-backdrop').classList.contains('hidden')
     ) {
       const content = this.el('modal-content');
-      const curMerchantKey = state.trade?.activeMerchant?.id ?? 'none';
+      const merchants = state.trade?.activeMerchants ?? (state.trade?.activeMerchant ? [state.trade.activeMerchant] : []);
+      const curM =
+        (this.selectedMerchantId ? merchants.find((m) => m.id === this.selectedMerchantId) : null) ??
+        merchants[0] ??
+        null;
+      const curMerchantKey = curM?.id ?? 'none';
       const domKey =
         content.querySelector('#trade-merchant-banner')?.getAttribute('data-merchant-key') ?? 'none';
       if (this.tradeTab === 'market' && curMerchantKey !== domKey) {
         this.renderActiveModal();
       } else {
-        refreshTradeModalLive(content, state, this.tradeCart, this.tradeTab);
+        const activeCart = curM
+          ? (this.tradeCarts[curM.id] ??= { sell: {}, buy: {} })
+          : { sell: {}, buy: {} };
+        refreshTradeModalLive(content, state, activeCart, this.tradeTab, curM?.id ?? null);
       }
     }
   }
@@ -872,6 +882,14 @@ export class HudController {
           const estTax = Math.max(1, Math.round(resCount * 3 * taxCfg.multiplier * ageInfo.taxMult));
           detailsHtml += `<div class="insp-row"><span>入住居民</span><strong>${resCount} / ${cap}</strong></div>`;
           detailsHtml += `<div class="insp-row"><span>每日自動稅收</span><strong>+${estTax} 💰</strong></div>`;
+          if (b.type === 'townhouse') {
+            const fuelCap = 4 + Math.max(0, lvl - 1) * 2;
+            const cFuel = getBufferAmount(b.inputBuffer, 'charcoal');
+            const lFuel = getBufferAmount(b.inputBuffer, 'log');
+            const totalFuel = cFuel + lFuel;
+            const seasonTag = getSeasonModifiers(state.season).winterHeating ? '❄️ 冬季取暖消耗中' : '☀️ 非冬季備儲';
+            detailsHtml += `<div class="insp-row"><span>🔥 暖爐燃料 (${seasonTag})</span><strong style="color:${totalFuel > 0 ? '#fde68a' : '#fca5a5'}">⚫${cFuel} 🪵${lFuel} / ${fuelCap}</strong></div>`;
+          }
         }
         if (def.happinessBonus) {
           const bonus = Math.round(def.happinessBonus * (1 + (lvl - 1) * 0.5));
@@ -889,13 +907,17 @@ export class HudController {
           detailsHtml += `<div class="insp-row"><span>宗教庇護</span><strong style="color:#bae6fd">🕍 減半建築老化扣心 · 全鎮抗病賜福</strong></div>`;
         } else if (b.type === 'trading_post') {
           const postCap = getSingleTradingPostStagingCap(b);
-          const postUsed = Object.values(b.inputBuffer).reduce((acc, v) => acc + (v ?? 0), 0);
-          const m = state.trade?.activeMerchant ?? null;
-          const mText = m
-            ? `${m.title}「${m.name}」(第 ${m.departureDay} 天啟程)`
-            : `暫無（第 ${state.trade?.nextArrivalDay ?? state.day + 1} 天抵達）`;
+          const pendingTotal = (state.trade?.pendingDeliveries ?? []).reduce(
+            (acc, d) => acc + Math.max(0, d.qtyRemaining),
+            0
+          );
+          const merchants = state.trade?.activeMerchants ?? (state.trade?.activeMerchant ? [state.trade.activeMerchant] : []);
+          const mText =
+            merchants.length > 0
+              ? `${merchants.length} 位駐留（${merchants.map((m) => m.name).join('、')}）`
+              : `暫無（第 ${state.trade?.nextArrivalDay ?? state.day + 1} 天抵達）`;
           detailsHtml += `<div class="insp-row"><span>駐留商隊</span><strong>${mText}</strong></div>`;
-          detailsHtml += `<div class="insp-row"><span>驛站備貨</span><strong>📦 ${postUsed} / ${postCap} 格</strong></div>`;
+          detailsHtml += `<div class="insp-row"><span>待運容量 / 自動委託</span><strong>📦 ${pendingTotal}/${postCap} 格 · ${lvl >= 2 ? '✅ Lv.2+已解鎖' : '🔒 Lv.2解鎖'}</strong></div>`;
         }
         const aggInputs = getBuildingRequiredInputs(b);
         if (aggInputs.primary.length > 0) {
@@ -1276,6 +1298,18 @@ export class HudController {
   }
 
   private openModal(kind: ModalKind): void {
+    if (kind === 'trade' && this.preTradeSpeed === null) {
+      const curSpeed = this.cb.getSpeed();
+      if (curSpeed > 0) {
+        this.preTradeSpeed = curSpeed;
+        this.cb.setSpeed(0);
+        this.refreshSpeedButtons();
+      }
+    } else if (kind !== 'trade' && this.preTradeSpeed !== null) {
+      this.cb.setSpeed(this.preTradeSpeed);
+      this.preTradeSpeed = null;
+      this.refreshSpeedButtons();
+    }
     this.activeModal = kind;
     this.el('modal-backdrop').classList.remove('hidden');
     this.renderActiveModal();
@@ -1395,16 +1429,19 @@ export class HudController {
         setTab: (t) => {
           this.tradeTab = t;
         },
-        getCart: () => this.tradeCart,
-        setCart: (next) => {
-          this.tradeCart = next;
+        getSelectedMerchantId: () => this.selectedMerchantId,
+        setSelectedMerchantId: (id) => {
+          this.selectedMerchantId = id;
+        },
+        getCart: (merchantId) => (this.tradeCarts[merchantId] ??= { sell: {}, buy: {} }),
+        setCart: (merchantId, next) => {
+          this.tradeCarts[merchantId] = next;
         },
         onClose: () => this.closeModal(),
         onPlayClick: () => this.sound.playClick(),
         onExecuteCart: this.cb.onExecuteTradeCart,
-        onSetStageTarget: this.cb.onSetStageTarget,
-        onSetAutoStageExcess: this.cb.onSetAutoStageExcess,
         onSetAutoRule: this.cb.onSetAutoTradeRule,
+        onToggleAutoRuleEnabled: this.cb.onToggleAutoTradeRuleEnabled,
       });
     } else if (this.activeModal === 'almanac') {
       renderAlmanacModal(content, this.cb.getState(), () => this.closeModal());
@@ -1436,5 +1473,10 @@ export class HudController {
   closeModal(): void {
     this.activeModal = null;
     this.el('modal-backdrop').classList.add('hidden');
+    if (this.preTradeSpeed !== null) {
+      this.cb.setSpeed(this.preTradeSpeed);
+      this.preTradeSpeed = null;
+      this.refreshSpeedButtons();
+    }
   }
 }

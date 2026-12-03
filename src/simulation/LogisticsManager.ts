@@ -13,7 +13,6 @@ import {
   getOperationalTradingPosts,
   getSingleTradingPostStagingCap,
   getTradingPostPendingIn,
-  getTradingPostStagedAmount,
 } from './TradeSystem';
 
 export function getBufferAmount(
@@ -61,7 +60,7 @@ export function rebalanceWorkers(state: GameState): void {
       const t = townieMap.get(removedId);
       if (t) t.workBuildingId = null;
     }
-    if (BUILDINGS[b.type].workersNeeded > 0 && target === 0) {
+    if (BUILDINGS[b.type].workersNeeded > 0 && target === 0 && !b.statusText.includes('枯竭')) {
       b.statusText = '已停工（未指派人力）';
     }
   }
@@ -249,7 +248,6 @@ export function findTradingPostStagingJob(
     (p) => !p.isUpgrading && p.unreachableCooldown <= 0
   );
   if (posts.length === 0) return null;
-  const targets = state.trade?.stagedTargets ?? {};
   const warehouse = getNearestWarehouse(state, townie.x, townie.y);
   if (!warehouse) return null;
 
@@ -257,42 +255,17 @@ export function findTradingPostStagingJob(
     ? [preferredPost, ...posts.filter((p) => p.id !== preferredPost.id)]
     : posts;
 
-  // A. Return excess goods back to Warehouse if staged stock exceeds player target (e.g. target lowered/cleared)
-  for (const post of orderedPosts) {
-    for (const [k, rawAmt] of Object.entries(post.inputBuffer)) {
-      const res = k as ResourceType;
-      if (RESOURCES[res].nonWarehouse) continue;
-      const amt = rawAmt ?? 0;
-      const avail = amt - getBufferAmount(post.reservedOut, res);
-      if (avail <= 0) continue;
-      const target = targets[res] ?? 0;
-      const totalStaged = getTradingPostStagedAmount(state, res);
-      if (totalStaged > target && canStoreResource(state, res)) {
-        const dropAmt = Math.min(4, avail, totalStaged - target);
-        if (dropAmt > 0) {
-          addBufferAmount(post.reservedOut, res, dropAmt);
-          addBufferAmount(warehouse.reservedIn, res, dropAmt);
-          return {
-            kind: 'haul',
-            sourceBuildingId: post.id,
-            targetBuildingId: warehouse.id,
-            resource: res,
-            amount: dropAmt,
-          };
-        }
-      }
-    }
+  // A. Dispatch pending sell deliveries from Warehouse/Producers to Trading Post
+  const deliveries = state.trade?.pendingDeliveries ?? [];
+  const remainingByRes = new Map<ResourceType, number>();
+  for (const d of deliveries) {
+    if (d.qtyRemaining <= 0 || RESOURCES[d.resource].nonWarehouse) continue;
+    remainingByRes.set(d.resource, (remainingByRes.get(d.resource) ?? 0) + d.qtyRemaining);
   }
 
-  // B. Supply goods from Warehouse/Producers to Trading Post up to configured stagedTargets
-  for (const [k, rawTarget] of Object.entries(targets)) {
-    const res = k as ResourceType;
-    const target = Math.floor(rawTarget ?? 0);
-    if (target <= 0 || RESOURCES[res].nonWarehouse) continue;
-
-    const currentAndPending =
-      getTradingPostStagedAmount(state, res) + getTradingPostPendingIn(state, res);
-    const missing = target - currentAndPending;
+  for (const [res, totalNeeded] of remainingByRes.entries()) {
+    const inFlight = getTradingPostPendingIn(state, res);
+    const missing = totalNeeded - inFlight;
     if (missing <= 0) continue;
 
     for (const dst of orderedPosts) {
@@ -308,9 +281,34 @@ export function findTradingPostStagingJob(
         warehouse,
         dst,
         res,
-        Math.min(4, missing, spaceLeft)
+        Math.min(6, missing, spaceLeft)
       );
       if (job) return job;
+    }
+  }
+
+  // B. Return any leftover legacy staged goods back to Warehouse if no pending deliveries need them
+  for (const post of orderedPosts) {
+    for (const [k, rawAmt] of Object.entries(post.inputBuffer)) {
+      const res = k as ResourceType;
+      if (RESOURCES[res].nonWarehouse) continue;
+      const amt = rawAmt ?? 0;
+      const avail = amt - getBufferAmount(post.reservedOut, res);
+      if (avail <= 0) continue;
+      if ((remainingByRes.get(res) ?? 0) <= 0 && canStoreResource(state, res)) {
+        const dropAmt = Math.min(4, avail);
+        if (dropAmt > 0) {
+          addBufferAmount(post.reservedOut, res, dropAmt);
+          addBufferAmount(warehouse.reservedIn, res, dropAmt);
+          return {
+            kind: 'haul',
+            sourceBuildingId: post.id,
+            targetBuildingId: warehouse.id,
+            resource: res,
+            amount: dropAmt,
+          };
+        }
+      }
     }
   }
 
@@ -374,9 +372,32 @@ export function findBestHaulJob(
     ) ||
       (hasSickResident && (state.resources.herbs ?? 0) < 8));
 
-  const supplyTargets = [...state.buildings].sort(
-    (a, b) => (a.type === 'infirmary' ? 0 : 1) - (b.type === 'infirmary' ? 0 : 1)
+  const FOOD_FUEL_BUILDINGS = new Set(['bakery', 'smokehouse']);
+  const operationalFoodFuelNeed = state.buildings.some(
+    (b) =>
+      FOOD_FUEL_BUILDINGS.has(b.type) &&
+      b.isConstructed &&
+      !b.isOnFire &&
+      !b.isDamaged &&
+      b.unreachableCooldown <= 0 &&
+      (b.targetWorkers ?? BUILDINGS[b.type].workersNeeded) > 0 &&
+      getBufferAmount(b.inputBuffer, 'log') + getBufferAmount(b.reservedIn, 'log') < 2
   );
+  const reserveLogsForFood = operationalFoodFuelNeed && (state.resources.log ?? 0) <= 6;
+
+  const supplyTargets = [...state.buildings].sort((a, b) => {
+    const tier = (bld: BuildingInstance) => {
+      if (bld.type === 'infirmary') return 0;
+      if (
+        FOOD_FUEL_BUILDINGS.has(bld.type) &&
+        getBufferAmount(bld.inputBuffer, 'log') + getBufferAmount(bld.reservedIn, 'log') < 2
+      ) {
+        return 1;
+      }
+      return 2;
+    };
+    return tier(a) - tier(b);
+  });
 
   for (const dst of supplyTargets) {
     if (!dst.isConstructed || dst.isOnFire || dst.isDamaged || dst.isUpgrading || dst.unreachableCooldown > 0) {
@@ -417,13 +438,17 @@ export function findBestHaulJob(
       if (cur < ingCap) {
         const blockHerbTransfer =
           ing.resource === 'herbs' && reserveHerbsForInfirmary && dst.type !== 'infirmary';
-        if (!blockHerbTransfer) {
+        const blockLogTransfer =
+          ing.resource === 'log' && reserveLogsForFood && !FOOD_FUEL_BUILDINGS.has(dst.type);
+        if (!blockHerbTransfer && !blockLogTransfer) {
+          const batchSize =
+            ing.resource === 'log' && FOOD_FUEL_BUILDINGS.has(dst.type) ? 4 : 2;
           const job = tryCreateSupplyJob(
             state,
             warehouse,
             dst,
             ing.resource,
-            Math.min(2, spaceLeft, ingCap - cur)
+            Math.min(batchSize, spaceLeft, ingCap - cur)
           );
           if (job) return job;
         }

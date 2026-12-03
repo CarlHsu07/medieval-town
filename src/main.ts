@@ -28,9 +28,8 @@ import {
 import {
   executeManualTrade,
   executeTradeCart,
-  setAutoStageExcess,
   setAutoTradeRule,
-  setTradingPostStageTarget,
+  toggleAutoTradeRuleEnabled,
 } from './simulation/TradeSystem';
 import { cancelTownieJob, tickTownies } from './simulation/TownieAI';
 import { tickEconomy } from './simulation/EconomySystem';
@@ -545,16 +544,11 @@ function bootstrap(): void {
     onManualTrade: (res, side, amount) => {
       executeManualTrade(state, bus, res, side, amount);
     },
-    onExecuteTradeCart: (cart) => executeTradeCart(state, bus, cart),
-    onSetStageTarget: (res, nextTarget) => {
-      setTradingPostStageTarget(state, bus, res, nextTarget);
-    },
-    onSetAutoStageExcess: (enabled) => {
-      setAutoStageExcess(state, bus, enabled);
-    },
+    onExecuteTradeCart: (cart, merchantId) => executeTradeCart(state, bus, cart, merchantId),
     onSetAutoTradeRule: (res, sellAbove, buyBelow) => {
       setAutoTradeRule(state, bus, res, { sellAbove, buyBelow });
     },
+    onToggleAutoTradeRuleEnabled: (res) => toggleAutoTradeRuleEnabled(state, bus, res),
     onRepairBuilding: (buildingId) => {
       repairDamagedBuilding(state, bus, buildingId);
     },

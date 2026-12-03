@@ -41,6 +41,7 @@ export type ResourceType =
   | 'fish'
   | 'raw_meat'
   | 'cured_meat'
+  | 'smoked_fish'
   | 'sausage'
   | 'pig'
   | 'herbs'
@@ -391,6 +392,7 @@ export interface EconomyState {
 }
 
 export interface AutoTradeRule {
+  enabled?: boolean;
   sellAbove?: number;
   buyBelow?: number;
 }
@@ -425,9 +427,18 @@ export interface VisitingMerchant {
   title: string;
   desc: string;
   arrivalDay: number;
-  departureDay: number; // merchant leaves when state.day >= departureDay
+  departureDay: number; // merchant leaves when state.day >= departureDay (if no pending deliveries)
+  graceDepartureDay?: number; // hard cap = departureDay + 1 to prevent deadlocks
+  awaitingDeparture?: boolean; // true when sold out or departureDay reached and waiting for deliveries
   selling: MerchantSellOffer[];
   buying: MerchantBuyDemand[];
+}
+
+export interface PendingTradeDelivery {
+  merchantId: string;
+  resource: ResourceType;
+  qtyRemaining: number;
+  unitPrice: number;
 }
 
 export interface TradeCart {
@@ -445,7 +456,9 @@ export interface CaravanOffer {
 export interface TradeState {
   lastRefreshDay: number;
   nextArrivalDay: number;
-  activeMerchant: VisitingMerchant | null;
+  activeMerchant: VisitingMerchant | null; // primary / backwards-compatible pointer to activeMerchants[0]
+  activeMerchants?: VisitingMerchant[];
+  pendingDeliveries?: PendingTradeDelivery[];
   stagedTargets: Partial<Record<ResourceType, number>>;
   autoStageExcess?: boolean;
   offers: CaravanOffer[];

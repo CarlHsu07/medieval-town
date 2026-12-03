@@ -259,7 +259,7 @@ export function renderManualModal(
           <ul class="manual-ul">
             <li><strong>免稅與課稅範圍：</strong>僅針對<strong>民宅居民稅</strong>與指定營業場所（<strong>市集、酒館、大廣場、競技場</strong>）課稅／收費；<strong>所有農林漁牧、礦場與手工工坊一律免稅</strong>！</li>
             <li><strong>升級優先自用：</strong>建築預約升級後若自身產出剛好包含該材料，會直接於現場優先保留使用，避免被搬運工搬空卡升級。</li>
-            <li><strong>商隊巡迴與驛站備貨：</strong>興建 <code>🐎 馬車驛站</code> 後，5 位不同行商會輪流進駐（每次停留 2 天，並有各自庫存與買取配額）。欲賣給商隊的貨物須先透過「📦 驛站備貨」讓搬運工上架至驛站，再於購物車試算淨收支後按下「✅ 確認成交」；買入的貨物則直接進入鎮庫倉庫。</li>
+            <li><strong>商隊貿易與驛站升級：</strong>開啟 <code>🐎 馬車驛站</code> 貿易視窗會自動暫停時間，關窗後恢復並自動派員運送已賣出物資（送達即撥款）。驛站升至 <strong>Lv.2 / Lv.3</strong> 可同時吸引 2～3 位行商並解鎖「⚙️ 自動貿易」。</li>
           </ul>
         </div>
       </div>

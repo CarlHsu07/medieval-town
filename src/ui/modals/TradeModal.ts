@@ -1,61 +1,99 @@
-import { GameState, ResourceType, TradeCart } from '../../core/types';
+import { GameState, ResourceType, TradeCart, VisitingMerchant } from '../../core/types';
 import { RESOURCES, RESOURCE_LIST } from '../../simulation/ResourceDef';
 import { getTotalStoredResources, getWarehouseCapacity } from '../../simulation/BuildingSystem';
 import {
+  getAvailableSellStock,
+  getPendingDeliveryQty,
   getTradeQuote,
-  getTradingPostPendingIn,
-  getTradingPostStagedAmount,
   getTradingPostStats,
+  getVisitingMerchants,
   previewTradeCart,
 } from '../../simulation/TradeSystem';
 
-export type TradeModalTab = 'market' | 'staging' | 'auto';
+export type TradeModalTab = 'market' | 'auto';
 
 export interface TradeModalDeps {
   getState: () => GameState;
   getTab: () => TradeModalTab;
   setTab: (t: TradeModalTab) => void;
-  getCart: () => TradeCart;
-  setCart: (next: TradeCart) => void;
+  getSelectedMerchantId: () => string | null;
+  setSelectedMerchantId: (id: string | null) => void;
+  getCart: (merchantId: string) => TradeCart;
+  setCart: (merchantId: string, next: TradeCart) => void;
   onClose: () => void;
   onPlayClick: () => void;
-  onExecuteCart: (cart: TradeCart) => boolean;
-  onSetStageTarget: (res: ResourceType, nextTarget: number) => void;
-  onSetAutoStageExcess: (enabled: boolean) => void;
+  onExecuteCart: (cart: TradeCart, merchantId: string) => boolean;
   onSetAutoRule: (res: ResourceType, sellAbove?: number, buyBelow?: number) => void;
+  onToggleAutoRuleEnabled: (res: ResourceType) => boolean;
 }
 
 const TRADEABLE_RESOURCES: ResourceType[] = RESOURCE_LIST.filter(
   (r) => !RESOURCES[r].nonWarehouse
 );
 
-function buildMerchantBannerHtml(state: GameState): string {
+function resolveActiveMerchant(
+  state: GameState,
+  selectedId: string | null
+): VisitingMerchant | null {
+  const list = getVisitingMerchants(state);
+  if (list.length === 0) return null;
+  if (selectedId) {
+    const found = list.find((m) => m.id === selectedId);
+    if (found) return found;
+  }
+  return list[0];
+}
+
+function buildPendingSummaryHtml(state: GameState): string {
+  const deliveries = (state.trade?.pendingDeliveries ?? []).filter((d) => d.qtyRemaining > 0);
+  if (deliveries.length === 0) return '';
+  const items = deliveries
+    .map((d) => `${RESOURCES[d.resource].icon}${RESOURCES[d.resource].name}×${d.qtyRemaining}`)
+    .join('、');
+  return `<div class="mb-pending">🚚 待運交貨（關窗後自動搬往驛站撥款）：<strong>${items}</strong></div>`;
+}
+
+function buildMerchantBannerHtml(state: GameState, selectedId: string | null): string {
   const trade = state.trade;
   const stats = getTradingPostStats(state);
-  const merchant = trade?.activeMerchant ?? null;
+  const merchants = getVisitingMerchants(state);
+  const merchant = resolveActiveMerchant(state, selectedId);
 
   if (stats.builtCount <= 0) {
     return `
       <div class="merchant-banner away">
         <div class="mb-top">
           <strong>🐎 尚未興建馬車驛站</strong>
-          <span class="quota-badge warn">需先建驛站並指派人員</span>
+          <span class="quota-badge warn">⏸️ 交易暫停計時中</span>
         </div>
-        <div class="mb-desc">興建「🐎 馬車驛站」並派員值守後，即可開放備貨上架與商隊貿易。</div>
+        <div class="mb-desc">興建「🐎 馬車驛站」並指派人員後，即可接待商隊；升級至 Lv.2 / Lv.3 可解鎖自動貿易與更多同時來訪商人。</div>
       </div>
     `;
   }
 
   if (merchant) {
     const daysLeft = Math.max(0, merchant.departureDay - state.day);
-    const leaveText =
-      daysLeft <= 1
-        ? `今天（第 ${merchant.departureDay} 天收攤啟程）`
+    const leaveText = merchant.awaitingDeparture
+      ? `⏳ 等待最後交貨後啟程`
+      : daysLeft <= 1
+        ? `第 ${merchant.departureDay} 天啟程`
         : `第 ${merchant.departureDay} 天啟程（剩 ${daysLeft} 天）`;
     const staffedBadge =
       stats.mannedCount > 0
-        ? `<span class="quota-badge ok">✅ 值守 ${stats.mannedCount} 座 · 溢價 ×${stats.sellBonusMult.toFixed(2)}</span>`
-        : `<span class="quota-badge warn">⚠️ 請先指派驛站人力</span>`;
+        ? `<span class="quota-badge ok">⏸️ 暫停中 · Lv.${stats.maxLevel} (容量 ${stats.stagingCapacity})</span>`
+        : `<span class="quota-badge warn">⚠️ 請指派驛站人力</span>`;
+
+    const switcherHtml =
+      merchants.length > 1
+        ? `<div class="merchant-switcher">${merchants
+            .map(
+              (m) => `
+            <button class="merchant-chip ${m.id === merchant.id ? 'active' : ''}" data-pick-merchant="${m.id}">
+              ${m.title.split(' ')[0]} ${m.name}${m.awaitingDeparture ? ' (待發)' : ''}
+            </button>`
+            )
+            .join('')}</div>`
+        : '';
 
     return `
       <div class="merchant-banner visiting">
@@ -65,10 +103,13 @@ function buildMerchantBannerHtml(state: GameState): string {
         </div>
         <div class="mb-desc">${merchant.desc}</div>
         <div class="mb-meta">
-          <span>⏳ ${leaveText}</span>
-          <span>📦 驛站現貨 <strong>${stats.stagedTotal}/${stats.stagingCapacity}</strong></span>
+          <span>${leaveText}</span>
+          <span>📦 待運 ${getPendingDeliveryQty(state)}/${stats.stagingCapacity}</span>
+          <span>🏛️ 倉庫 ${getTotalStoredResources(state)}/${getWarehouseCapacity(state)}</span>
           <span>💰 鎮庫 <strong>${Math.floor(state.resources.gold)}</strong></span>
         </div>
+        ${buildPendingSummaryHtml(state)}
+        ${switcherHtml}
       </div>
     `;
   }
@@ -79,53 +120,32 @@ function buildMerchantBannerHtml(state: GameState): string {
     <div class="merchant-banner away">
       <div class="mb-top">
         <strong>🛤️ 目前無商隊駐留</strong>
-        <span class="quota-badge">預計第 ${nextDay} 天抵達（還有 ${eta} 天）</span>
+        <span class="quota-badge">⏸️ 暫停中 · 預計第 ${nextDay} 天抵達（還有 ${eta} 天）</span>
       </div>
-      <div class="mb-desc">商隊在各地巡迴趕集，空檔期間可先於「📦 驛站備貨」搬運貨物上架待售。</div>
+      <div class="mb-desc">目前無商隊來訪，關窗後時間將繼續推進。升級驛站可同時吸引最多 3 位行商進駐。</div>
       <div class="mb-meta">
-        <span>📦 驛站現貨 <strong>${stats.stagedTotal}/${stats.stagingCapacity}</strong></span>
-        <span>🏛️ 倉庫 <strong>${getTotalStoredResources(state)}/${getWarehouseCapacity(state)}</strong></span>
+        <span>🐎 驛站 Lv.${stats.maxLevel}（上限 ${stats.maxMerchants} 商 / 容量 ${stats.stagingCapacity}）</span>
+        <span>🏛️ 倉庫 ${getTotalStoredResources(state)}/${getWarehouseCapacity(state)}</span>
         <span>💰 鎮庫 <strong>${Math.floor(state.resources.gold)}</strong></span>
       </div>
+      ${buildPendingSummaryHtml(state)}
     </div>
   `;
 }
 
-function renderCartFooterHtml(state: GameState, cart: TradeCart): string {
-  const pv = previewTradeCart(state, cart);
-  const netStr = pv.netGold >= 0 ? `+${pv.netGold}` : `${pv.netGold}`;
-  const netCls = pv.netGold > 0 ? 'pos' : pv.netGold < 0 ? 'neg' : '';
-  const whDeltaStr = pv.netWarehouseDelta > 0 ? `+${pv.netWarehouseDelta}` : `${pv.netWarehouseDelta}`;
-  const statusHtml =
-    pv.unitsMoved === 0
-      ? `<span class="cf-hint">選擇賣出／買入數量，下方將即時試算金額後再一鍵成交</span>`
-      : pv.canConfirm
-        ? `<span class="cf-hint ok">✅ 已選 ${pv.sellLines.length} 項賣出 / ${pv.buyLines.length} 項買入（共 ${pv.unitsMoved} 件）</span>`
-        : `<span class="cf-hint warn">⚠️ ${pv.blockReason ?? '無法成交'}</span>`;
-
-  return `
-    <div class="cf-numbers">
-      <div class="cf-stat"><span>售出進帳</span><strong class="pos">+${pv.goldIncome} 💰</strong></div>
-      <div class="cf-stat"><span>採購支出</span><strong class="neg">-${pv.goldExpense} 💰</strong></div>
-      <div class="cf-stat"><span>淨收支</span><strong class="${netCls}">${netStr} 💰</strong></div>
-      <div class="cf-stat"><span>成交後金幣</span><strong>${Math.floor(pv.goldAfter)} 💰</strong></div>
-      <div class="cf-stat"><span>倉庫變化</span><strong>${whDeltaStr} 格</strong></div>
-    </div>
-    <div class="cf-status">${statusHtml}</div>
-    <div class="cf-actions">
-      <button class="btn-small" id="trade-cart-clear" ${pv.unitsMoved === 0 ? 'disabled' : ''}>🔄 清空清單</button>
-      <button class="btn-small btn-primary cf-confirm" id="trade-cart-confirm" ${pv.canConfirm ? '' : 'disabled'}>✅ 確認成交</button>
-    </div>
-  `;
-}
-
-function patchFooterInPlace(content: HTMLElement, state: GameState, cart: TradeCart): void {
+function patchFooterInPlace(
+  content: HTMLElement,
+  state: GameState,
+  cart: TradeCart,
+  merchantId: string
+): void {
   const footer = content.querySelector<HTMLElement>('#trade-cart-footer');
   if (!footer) return;
-  const pv = previewTradeCart(state, cart);
+  const pv = previewTradeCart(state, cart, merchantId);
   const netStr = pv.netGold >= 0 ? `+${pv.netGold}` : `${pv.netGold}`;
   const netCls = pv.netGold > 0 ? 'pos' : pv.netGold < 0 ? 'neg' : '';
-  const whDeltaStr = pv.netWarehouseDelta > 0 ? `+${pv.netWarehouseDelta}` : `${pv.netWarehouseDelta}`;
+  const whDeltaStr =
+    pv.netWarehouseDelta > 0 ? `+${pv.netWarehouseDelta}` : `${pv.netWarehouseDelta}`;
 
   const incEl = footer.querySelector<HTMLElement>('[data-cf="income"]');
   const expEl = footer.querySelector<HTMLElement>('[data-cf="expense"]');
@@ -147,9 +167,9 @@ function patchFooterInPlace(content: HTMLElement, state: GameState, cart: TradeC
 
   if (statusEl) {
     if (pv.unitsMoved === 0) {
-      statusEl.innerHTML = `<span class="cf-hint">選擇賣出／買入數量，下方將即時試算金額後再一鍵成交</span>`;
+      statusEl.innerHTML = `<span class="cf-hint">選好數量後按確認（關窗後才恢復時間與自動派送賣出物資）</span>`;
     } else if (pv.canConfirm) {
-      statusEl.innerHTML = `<span class="cf-hint ok">✅ 已選 ${pv.sellLines.length} 項賣出 / ${pv.buyLines.length} 項買入（共 ${pv.unitsMoved} 件）</span>`;
+      statusEl.innerHTML = `<span class="cf-hint ok">✅ 已選 ${pv.sellLines.length} 項賣出 / ${pv.buyLines.length} 項買入（可多次成交）</span>`;
     } else {
       statusEl.innerHTML = `<span class="cf-hint warn">⚠️ ${pv.blockReason ?? '無法成交'}</span>`;
     }
@@ -158,47 +178,51 @@ function patchFooterInPlace(content: HTMLElement, state: GameState, cart: TradeC
   if (confirmBtn) confirmBtn.disabled = !pv.canConfirm;
 }
 
-function buildCartFooterShell(state: GameState, cart: TradeCart): string {
-  const pv = previewTradeCart(state, cart);
+function buildCartFooterShell(
+  state: GameState,
+  cart: TradeCart,
+  merchantId: string
+): string {
+  const pv = previewTradeCart(state, cart, merchantId);
   const netStr = pv.netGold >= 0 ? `+${pv.netGold}` : `${pv.netGold}`;
   const netCls = pv.netGold > 0 ? 'pos' : pv.netGold < 0 ? 'neg' : '';
-  const whDeltaStr = pv.netWarehouseDelta > 0 ? `+${pv.netWarehouseDelta}` : `${pv.netWarehouseDelta}`;
+  const whDeltaStr =
+    pv.netWarehouseDelta > 0 ? `+${pv.netWarehouseDelta}` : `${pv.netWarehouseDelta}`;
   const statusHtml =
     pv.unitsMoved === 0
-      ? `<span class="cf-hint">選擇賣出／買入數量，下方將即時試算金額後再一鍵成交</span>`
+      ? `<span class="cf-hint">選好數量後按確認（關窗後才恢復時間與自動派送賣出物資）</span>`
       : pv.canConfirm
-        ? `<span class="cf-hint ok">✅ 已選 ${pv.sellLines.length} 項賣出 / ${pv.buyLines.length} 項買入（共 ${pv.unitsMoved} 件）</span>`
+        ? `<span class="cf-hint ok">✅ 已選 ${pv.sellLines.length} 項賣出 / ${pv.buyLines.length} 項買入（可多次成交）</span>`
         : `<span class="cf-hint warn">⚠️ ${pv.blockReason ?? '無法成交'}</span>`;
 
   return `
     <div class="trade-cart-footer" id="trade-cart-footer">
       <div class="cf-numbers">
-        <div class="cf-stat"><span>售出進帳</span><strong class="pos" data-cf="income">+${pv.goldIncome} 💰</strong></div>
+        <div class="cf-stat"><span>預計進帳</span><strong class="pos" data-cf="income">+${pv.goldIncome} 💰</strong></div>
         <div class="cf-stat"><span>採購支出</span><strong class="neg" data-cf="expense">-${pv.goldExpense} 💰</strong></div>
         <div class="cf-stat"><span>淨收支</span><strong class="${netCls}" data-cf="net">${netStr} 💰</strong></div>
-        <div class="cf-stat"><span>成交後金幣</span><strong data-cf="after">${Math.floor(pv.goldAfter)} 💰</strong></div>
+        <div class="cf-stat"><span>結算後金幣</span><strong data-cf="after">${Math.floor(pv.goldAfter)} 💰</strong></div>
         <div class="cf-stat"><span>倉庫變化</span><strong data-cf="wh">${whDeltaStr} 格</strong></div>
       </div>
       <div class="cf-status" id="trade-cf-status">${statusHtml}</div>
       <div class="cf-actions">
-        <button class="btn-small" id="trade-cart-clear" ${pv.unitsMoved === 0 ? 'disabled' : ''}>🔄 清空清單</button>
+        <button class="btn-small" id="trade-cart-clear" ${pv.unitsMoved === 0 ? 'disabled' : ''}>🔄 清空</button>
         <button class="btn-small btn-primary cf-confirm" id="trade-cart-confirm" ${pv.canConfirm ? '' : 'disabled'}>✅ 確認成交</button>
       </div>
     </div>
   `;
 }
 
-// Keep unused warning clean if renderCartFooterHtml is superseded by shell+patch
-void renderCartFooterHtml;
-
 export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): void {
   const state = deps.getState();
   const tab = deps.getTab();
-  const cart = deps.getCart();
-  const trade = state.trade;
   const stats = getTradingPostStats(state);
-  const merchant = trade?.activeMerchant ?? null;
-  const merchantKey = merchant ? merchant.id : 'none';
+  const merchant = resolveActiveMerchant(state, deps.getSelectedMerchantId());
+  if (merchant && deps.getSelectedMerchantId() !== merchant.id) {
+    deps.setSelectedMerchantId(merchant.id);
+  }
+  const merchantId = merchant?.id ?? 'none';
+  const cart = merchant ? deps.getCart(merchant.id) : { sell: {}, buy: {} };
 
   let bodyHtml = '';
 
@@ -208,11 +232,10 @@ export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): vo
         <div class="trade-empty-box">
           <div style="font-size:28px;margin-bottom:6px">🐪</div>
           <div><strong>商隊目前正在趕集路上</strong></div>
-          <p style="font-size:11px;color:var(--parchment-dim);margin:6px 0 10px">
-            商人每次造訪停留 2 天，並有獨特的收購清單、收購配額與販售庫存。<br/>
-            趁商隊抵達前，可先將多餘貨物搬運至馬車驛站上架！
+          <p style="font-size:11px;color:var(--parchment-dim);margin:6px 0 0">
+            每次商隊進駐停留 2 天，關窗後時間會恢復推進。<br/>
+            升級馬車驛站至 Lv.2 / Lv.3 可同時吸引 2～3 位行商進駐並解鎖自動貿易！
           </p>
-          <button class="btn-small btn-primary" id="trade-goto-staging">📦 前往設定驛站備貨</button>
         </div>
       `;
     } else {
@@ -220,37 +243,33 @@ export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): vo
         .map((demand) => {
           const res = demand.resource;
           const m = RESOURCES[res];
-          const staged = getTradingPostStagedAmount(state, res);
-          const pendingIn = getTradingPostPendingIn(state, res);
-          const whQty = state.resources[res] ?? 0;
-          const qty = Math.min(cart.sell[res] ?? 0, Math.min(staged, demand.quotaRemaining));
+          const avail = getAvailableSellStock(state, res);
+          const qty = Math.min(cart.sell[res] ?? 0, Math.min(avail, demand.quotaRemaining));
           const sub = qty * demand.price;
-          const tag = demand.hot ? `<span class="trade-tag hot">🔥 高價收購</span>` : '';
+          const tag = demand.hot ? `<span class="trade-tag hot">🔥 高價</span>` : '';
           return `
             <div class="trade-row" data-trade-sell-row="${res}">
-              <div class="trade-res-col">
-                <div class="trade-name-line">
+              <div class="trade-row-head">
+                <div class="trade-title-part">
                   <span>${m.htmlIcon} <strong>${m.name}</strong></span>
                   ${tag}
-                  <span class="trade-unit-price pos">+${demand.price} 💰/個</span>
                 </div>
-                <div class="trade-badge-line">
-                  <span class="stage-badge ${staged > 0 ? 'ready' : 'empty'}" data-msell-staged="${res}">驛站現貨 ${staged}${pendingIn > 0 ? ` (+在途${pendingIn})` : ''}</span>
-                  <span class="stage-badge muted" data-msell-wh="${res}">倉庫 ${whQty}</span>
-                  <span class="quota-badge ${demand.quotaRemaining <= 0 ? 'warn' : ''}" data-msell-quota="${res}">收購額度 ${demand.quotaRemaining}/${demand.quotaMax}</span>
-                  <button class="btn-tiny" data-quick-stage="${res}" title="將此項備貨目標 +5（搬運工將從倉庫／工坊搬入驛站）">📦 +5 補貨</button>
+                <div class="trade-info-part">
+                  <span class="trade-unit-price pos">+${demand.price}💰</span>
+                  <span class="stage-badge ${avail > 0 ? 'ready' : 'empty'}" data-msell-avail="${res}">可賣 ${avail}</span>
+                  <span class="quota-badge ${demand.quotaRemaining <= 0 ? 'warn' : ''}" data-msell-quota="${res}">額度 ${demand.quotaRemaining}/${demand.quotaMax}</span>
                 </div>
               </div>
-              <div class="trade-cart-ctrl">
-                <div class="cart-stepper">
-                  <button class="res-step-btn" data-cart-sell="${res}" data-delta="-10">-10</button>
-                  <button class="res-step-btn" data-cart-sell="${res}" data-delta="-1">-1</button>
-                  <span class="res-step-val" data-cart-sell-val="${res}">${qty}</span>
-                  <button class="res-step-btn" data-cart-sell="${res}" data-delta="1">+1</button>
-                  <button class="res-step-btn" data-cart-sell="${res}" data-delta="10">+10</button>
-                  <button class="res-step-btn max-btn" data-cart-sell-max="${res}">全</button>
+              <div class="trade-row-ctrl">
+                <div class="trade-stepper">
+                  <button class="trade-step-btn" data-cart-sell="${res}" data-delta="-10">-10</button>
+                  <button class="trade-step-btn" data-cart-sell="${res}" data-delta="-1">-1</button>
+                  <span class="trade-step-val" data-cart-sell-val="${res}">${qty}</span>
+                  <button class="trade-step-btn" data-cart-sell="${res}" data-delta="1">+1</button>
+                  <button class="trade-step-btn" data-cart-sell="${res}" data-delta="10">+10</button>
+                  <button class="trade-step-btn max-btn" data-cart-sell-max="${res}">全</button>
                 </div>
-                <div class="cart-subtotal pos" data-cart-sell-sub="${res}">${qty > 0 ? `+${sub} 💰` : '—'}</div>
+                <div class="cart-subtotal pos" data-cart-sell-sub="${res}">${qty > 0 ? `+${sub}💰` : '—'}</div>
               </div>
             </div>
           `;
@@ -264,30 +283,30 @@ export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): vo
           const whQty = state.resources[res] ?? 0;
           const qty = Math.min(cart.buy[res] ?? 0, offer.stock);
           const sub = qty * offer.price;
-          const tag = offer.discount ? `<span class="trade-tag discount">🏷️ 商隊特惠</span>` : '';
+          const tag = offer.discount ? `<span class="trade-tag discount">🏷️ 特惠</span>` : '';
           return `
             <div class="trade-row" data-trade-buy-row="${res}">
-              <div class="trade-res-col">
-                <div class="trade-name-line">
+              <div class="trade-row-head">
+                <div class="trade-title-part">
                   <span>${m.htmlIcon} <strong>${m.name}</strong></span>
                   ${tag}
-                  <span class="trade-unit-price neg">-${offer.price} 💰/個</span>
                 </div>
-                <div class="trade-badge-line">
-                  <span class="quota-badge ${offer.stock <= 0 ? 'warn' : 'ok'}" data-mbuy-stock="${res}">商人庫存 ${offer.stock}/${offer.maxStock}</span>
-                  <span class="stage-badge muted" data-mbuy-wh="${res}">倉庫現有 ${whQty}</span>
+                <div class="trade-info-part">
+                  <span class="trade-unit-price neg">-${offer.price}💰</span>
+                  <span class="quota-badge ${offer.stock <= 0 ? 'warn' : 'ok'}" data-mbuy-stock="${res}">庫存 ${offer.stock}/${offer.maxStock}</span>
+                  <span class="stage-badge muted" data-mbuy-wh="${res}">倉庫 ${whQty}</span>
                 </div>
               </div>
-              <div class="trade-cart-ctrl">
-                <div class="cart-stepper">
-                  <button class="res-step-btn" data-cart-buy="${res}" data-delta="-10">-10</button>
-                  <button class="res-step-btn" data-cart-buy="${res}" data-delta="-1">-1</button>
-                  <span class="res-step-val" data-cart-buy-val="${res}">${qty}</span>
-                  <button class="res-step-btn" data-cart-buy="${res}" data-delta="1">+1</button>
-                  <button class="res-step-btn" data-cart-buy="${res}" data-delta="10">+10</button>
-                  <button class="res-step-btn max-btn" data-cart-buy-max="${res}">全</button>
+              <div class="trade-row-ctrl">
+                <div class="trade-stepper">
+                  <button class="trade-step-btn" data-cart-buy="${res}" data-delta="-10">-10</button>
+                  <button class="trade-step-btn" data-cart-buy="${res}" data-delta="-1">-1</button>
+                  <span class="trade-step-val" data-cart-buy-val="${res}">${qty}</span>
+                  <button class="trade-step-btn" data-cart-buy="${res}" data-delta="1">+1</button>
+                  <button class="trade-step-btn" data-cart-buy="${res}" data-delta="10">+10</button>
+                  <button class="trade-step-btn max-btn" data-cart-buy-max="${res}">全</button>
                 </div>
-                <div class="cart-subtotal neg" data-cart-buy-sub="${res}">${qty > 0 ? `-${sub} 💰` : '—'}</div>
+                <div class="cart-subtotal neg" data-cart-buy-sub="${res}">${qty > 0 ? `-${sub}💰` : '—'}</div>
               </div>
             </div>
           `;
@@ -295,127 +314,81 @@ export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): vo
         .join('');
 
       bodyHtml = `
-        <div class="trade-sec-title">💰 賣出給商隊 <small>（只扣「驛站現貨」，缺貨可按 📦 +5 補貨）</small></div>
+        <div class="trade-sec-title">💰 賣出給商隊 <small>（關窗後自動運送至驛站並撥款）</small></div>
         <div class="trade-list">${sellRows}</div>
-        <div class="trade-sec-title" style="margin-top:10px">🛒 向商隊採購 <small>（成交後直接進入鎮庫倉庫）</small></div>
+        <div class="trade-sec-title" style="margin-top:10px">🛒 向商隊採購 <small>（成交立即入庫）</small></div>
         <div class="trade-list">${buyRows}</div>
       `;
     }
-  } else if (tab === 'staging') {
-    const targets = trade?.stagedTargets ?? {};
-    const cap = Math.max(40, stats.stagingCapacity);
-    const totalTarget = Object.values(targets).reduce((acc, v) => acc + (v ?? 0), 0);
-    const autoStage = trade?.autoStageExcess ?? true;
-
-    const buyingSet = new Set(merchant?.buying.map((b) => b.resource) ?? []);
-    const sortedRes = [...TRADEABLE_RESOURCES].sort((a, b) => {
-      const aHot = buyingSet.has(a) ? 0 : 1;
-      const bHot = buyingSet.has(b) ? 0 : 1;
-      return aHot - bHot;
-    });
-
-    const stgRows = sortedRes
-      .map((r) => {
+  } else {
+    if (!stats.autoTradeUnlocked) {
+      bodyHtml = `
+        <div class="trade-empty-box">
+          <div style="font-size:28px;margin-bottom:6px">🔒</div>
+          <div><strong>自動貿易委託需驛站 Lv.2 解鎖</strong></div>
+          <p style="font-size:11px;color:var(--parchment-dim);margin:6px 0 0">
+            目前馬車驛站最高等級為 <strong>Lv.${stats.maxLevel}</strong>。<br/>
+            請於地圖選取「🐎 馬車驛站」並升級至 <strong>Lv.2</strong>（開放每日 25 件自動額度 ＋ 2 位商人進駐）或 <strong>Lv.3</strong>（每日 50 件 ＋ 3 位商人）！
+          </p>
+        </div>
+      `;
+    } else {
+      const trade = state.trade;
+      const autoRows = TRADEABLE_RESOURCES.map((r) => {
         const m = RESOURCES[r];
-        const staged = getTradingPostStagedAmount(state, r);
-        const pendingIn = getTradingPostPendingIn(state, r);
-        const whQty = state.resources[r] ?? 0;
-        const target = targets[r] ?? 0;
-        const wantBadge = buyingSet.has(r) ? `<span class="trade-tag hot">🔥 商人正收購</span>` : '';
+        const cur = state.resources[r] ?? 0;
+        const q = getTradeQuote(state, r);
+        const rule = trade?.rules?.[r];
+        const enabled = rule ? rule.enabled !== false : false;
+        const sellStr = rule?.sellAbove !== undefined ? String(rule.sellAbove) : '關';
+        const buyStr = rule?.buyBelow !== undefined ? String(rule.buyBelow) : '關';
 
         return `
-          <div class="trade-row" data-stg-row="${r}">
-            <div class="trade-res-col">
-              <div class="trade-name-line">
+          <div class="trade-row ${!enabled && rule ? 'auto-paused' : ''}" data-auto-row="${r}">
+            <div class="trade-row-head">
+              <div class="trade-title-part">
                 <span>${m.htmlIcon} <strong>${m.name}</strong></span>
-                ${wantBadge}
+                <span class="stage-badge muted" data-auto-inv="${r}">倉 ${cur}</span>
+                <span style="font-size:10px;color:var(--parchment-dim)" data-auto-quote="${r}">+${q.sellPrice}/-${q.buyPrice}💰</span>
               </div>
-              <div class="trade-badge-line">
-                <span class="stage-badge ${staged > 0 ? 'ready' : 'empty'}" data-stg-cur="${r}">驛站現貨 ${staged}</span>
-                <span class="stage-badge muted" data-stg-in="${r}">在途 +${pendingIn}</span>
-                <span class="stage-badge muted" data-stg-wh="${r}">倉庫 ${whQty}</span>
-              </div>
+              <button class="auto-toggle-btn ${enabled ? 'on' : 'off'}" data-auto-toggle="${r}">
+                ${enabled ? '🟢 啟用' : '⏸️ 停用'}
+              </button>
             </div>
-            <div class="trade-cart-ctrl">
-              <div class="cart-stepper">
-                <button class="res-step-btn" data-stg-zero="${r}">歸零</button>
-                <button class="res-step-btn" data-stg-res="${r}" data-delta="-5">-5</button>
-                <button class="res-step-btn" data-stg-res="${r}" data-delta="-1">-1</button>
-                <span class="res-step-val" data-stg-val="${r}">${target}</span>
-                <button class="res-step-btn" data-stg-res="${r}" data-delta="1">+1</button>
-                <button class="res-step-btn" data-stg-res="${r}" data-delta="5">+5</button>
-                <button class="res-step-btn" data-stg-res="${r}" data-delta="10">+10</button>
+            <div class="auto-rules-stack">
+              <div class="auto-rule-item">
+                <span class="auto-lbl">高於保留賣</span>
+                <div class="trade-stepper">
+                  <button class="trade-step-btn" data-auto-sell="${r}" data-delta="-10">-10</button>
+                  <button class="trade-step-btn" data-auto-sell="${r}" data-delta="-1">-1</button>
+                  <span class="trade-step-val" data-auto-sell-val="${r}">${sellStr}</span>
+                  <button class="trade-step-btn" data-auto-sell="${r}" data-delta="1">+1</button>
+                  <button class="trade-step-btn" data-auto-sell="${r}" data-delta="10">+10</button>
+                </div>
+              </div>
+              <div class="auto-rule-item">
+                <span class="auto-lbl">低於自動買</span>
+                <div class="trade-stepper">
+                  <button class="trade-step-btn" data-auto-buy="${r}" data-delta="-10">-10</button>
+                  <button class="trade-step-btn" data-auto-buy="${r}" data-delta="-1">-1</button>
+                  <span class="trade-step-val" data-auto-buy-val="${r}">${buyStr}</span>
+                  <button class="trade-step-btn" data-auto-buy="${r}" data-delta="1">+1</button>
+                  <button class="trade-step-btn" data-auto-buy="${r}" data-delta="10">+10</button>
+                </div>
               </div>
             </div>
           </div>
         `;
-      })
-      .join('');
+      }).join('');
 
-    bodyHtml = `
-      <div class="staging-top-box">
-        <div class="stg-cap-row">
-          <span id="stg-cap-summary">📦 貨架目標分配：<strong>${totalTarget} / ${cap}</strong> 格（實體現貨 ${stats.stagedTotal}）</span>
-          <button class="btn-tiny" id="stg-auto-excess-btn">${autoStage ? '🤖 自動上架超額品：開' : '⏸️ 自動上架超額品：關'}</button>
+      bodyHtml = `
+        <div class="staging-top-box">
+          <div style="font-size:11px">⚙️ <strong>自動貿易委託已解鎖（Lv.${stats.maxLevel}）：</strong>商隊駐留且有人值守時自動結算，每日額度 <strong>${stats.dailyQuota}</strong> 件。</div>
+          <div style="font-size:10px;color:var(--parchment-dim);margin-top:2px">可用右側單項開關隨時暫停／恢復各物資委託，保留設定數值不歸零。</div>
         </div>
-        <div style="font-size:10px;color:var(--parchment-dim)">設定目標數量後，驛站駐員與空閒搬運工會從倉庫／工坊將貨物搬上驛站貨架（或將多餘貨運回倉庫）。</div>
-      </div>
-      <div class="trade-list">${stgRows}</div>
-    `;
-  } else {
-    const autoRows = TRADEABLE_RESOURCES.map((r) => {
-      const m = RESOURCES[r];
-      const cur = state.resources[r] ?? 0;
-      const staged = getTradingPostStagedAmount(state, r);
-      const q = getTradeQuote(state, r);
-      const rule = trade?.rules?.[r] ?? {};
-      const sellStr = rule.sellAbove !== undefined ? String(rule.sellAbove) : '關';
-      const buyStr = rule.buyBelow !== undefined ? String(rule.buyBelow) : '關';
-
-      return `
-        <div class="trade-row" data-auto-row="${r}">
-          <div class="trade-res-col">
-            <div class="trade-name-line">
-              <span>${m.htmlIcon} <strong>${m.name}</strong></span>
-              <span class="stage-badge muted" data-auto-inv="${r}">倉${cur} · 驛${staged}</span>
-            </div>
-            <div style="font-size:10px;color:var(--parchment-dim)" data-auto-quote="${r}">
-              參考價：賣 +${q.sellPrice} / 買 -${q.buyPrice}
-            </div>
-          </div>
-          <div class="auto-rules-col">
-            <div class="auto-rule-item">
-              <span class="auto-lbl">高於賣(保留):</span>
-              <div class="cart-stepper">
-                <button class="res-step-btn" data-auto-sell="${r}" data-delta="-10">-10</button>
-                <button class="res-step-btn" data-auto-sell="${r}" data-delta="-1">-1</button>
-                <span class="res-step-val" data-auto-sell-val="${r}">${sellStr}</span>
-                <button class="res-step-btn" data-auto-sell="${r}" data-delta="1">+1</button>
-                <button class="res-step-btn" data-auto-sell="${r}" data-delta="10">+10</button>
-              </div>
-            </div>
-            <div class="auto-rule-item">
-              <span class="auto-lbl">低於自動買:</span>
-              <div class="cart-stepper">
-                <button class="res-step-btn" data-auto-buy="${r}" data-delta="-10">-10</button>
-                <button class="res-step-btn" data-auto-buy="${r}" data-delta="-1">-1</button>
-                <span class="res-step-val" data-auto-buy-val="${r}">${buyStr}</span>
-                <button class="res-step-btn" data-auto-buy="${r}" data-delta="1">+1</button>
-                <button class="res-step-btn" data-auto-buy="${r}" data-delta="10">+10</button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <div class="trade-list">${autoRows}</div>
       `;
-    }).join('');
-
-    bodyHtml = `
-      <div class="staging-top-box">
-        <div style="font-size:11px">⚙️ <strong>自動貿易說明：</strong>僅當有商隊駐留且驛站有人值守時自動結算，每座驛站每日總結算額度 <strong>${stats.dailyQuota}</strong> 件。</div>
-        <div style="font-size:10px;color:var(--parchment-dim);margin-top:3px">「高於賣」會保留倉庫指定底線，並賣出已上架至驛站且符合商人收購配額的貨物；「低於自動買」會向商人購入並直接入庫。</div>
-      </div>
-      <div class="trade-list">${autoRows}</div>
-    `;
+    }
   }
 
   content.innerHTML = `
@@ -424,19 +397,18 @@ export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): vo
       <button class="insp-close" id="modal-close-btn">✕</button>
     </div>
     <div class="modal-sticky-top">
-      <div id="trade-merchant-banner" data-merchant-key="${merchantKey}">
-        ${buildMerchantBannerHtml(state)}
+      <div id="trade-merchant-banner" data-merchant-key="${merchantId}">
+        ${buildMerchantBannerHtml(state, merchant?.id ?? null)}
       </div>
       <div class="modal-tabs" style="margin-top:6px">
         <button class="modal-tab ${tab === 'market' ? 'active' : ''}" data-trade-tab="market">🛒 商隊交易</button>
-        <button class="modal-tab ${tab === 'staging' ? 'active' : ''}" data-trade-tab="staging">📦 驛站備貨</button>
-        <button class="modal-tab ${tab === 'auto' ? 'active' : ''}" data-trade-tab="auto">⚙️ 自動貿易</button>
+        <button class="modal-tab ${tab === 'auto' ? 'active' : ''}" data-trade-tab="auto">⚙️ 自動貿易${stats.autoTradeUnlocked ? '' : ' 🔒'}</button>
       </div>
     </div>
     <div class="modal-scroll-body" id="trade-scroll-body">
       ${bodyHtml}
     </div>
-    ${tab === 'market' && merchant ? buildCartFooterShell(state, cart) : ''}
+    ${tab === 'market' && merchant ? buildCartFooterShell(state, cart, merchant.id) : ''}
   `;
 
   content.querySelector('#modal-close-btn')?.addEventListener('click', deps.onClose);
@@ -449,43 +421,41 @@ export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): vo
     });
   });
 
-  content.querySelector('#trade-goto-staging')?.addEventListener('click', () => {
-    deps.onPlayClick();
-    deps.setTab('staging');
-    renderTradeModal(content, deps);
+  content.querySelectorAll<HTMLButtonElement>('[data-pick-merchant]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      deps.onPlayClick();
+      deps.setSelectedMerchantId(btn.dataset.pickMerchant ?? null);
+      renderTradeModal(content, deps);
+    });
   });
 
   const updateMarketRowInPlace = (res: ResourceType, side: 'sell' | 'buy') => {
     const curState = deps.getState();
-    const curCart = deps.getCart();
-    const curM = curState.trade?.activeMerchant;
+    const curM = resolveActiveMerchant(curState, deps.getSelectedMerchantId());
     if (!curM) return;
+    const curCart = deps.getCart(curM.id);
 
     if (side === 'sell') {
       const demand = curM.buying.find((b) => b.resource === res);
       if (!demand) return;
-      const staged = getTradingPostStagedAmount(curState, res);
-      const pendingIn = getTradingPostPendingIn(curState, res);
-      const whQty = curState.resources[res] ?? 0;
-      const qty = Math.max(0, Math.min(curCart.sell[res] ?? 0, staged, demand.quotaRemaining));
+      const avail = getAvailableSellStock(curState, res);
+      const qty = Math.max(0, Math.min(curCart.sell[res] ?? 0, avail, demand.quotaRemaining));
       if (qty === 0) delete curCart.sell[res];
       else curCart.sell[res] = qty;
 
       const valEl = content.querySelector<HTMLElement>(`[data-cart-sell-val="${res}"]`);
       const subEl = content.querySelector<HTMLElement>(`[data-cart-sell-sub="${res}"]`);
-      const stgEl = content.querySelector<HTMLElement>(`[data-msell-staged="${res}"]`);
-      const whEl = content.querySelector<HTMLElement>(`[data-msell-wh="${res}"]`);
+      const avEl = content.querySelector<HTMLElement>(`[data-msell-avail="${res}"]`);
       const qEl = content.querySelector<HTMLElement>(`[data-msell-quota="${res}"]`);
 
       if (valEl) valEl.textContent = String(qty);
-      if (subEl) subEl.textContent = qty > 0 ? `+${qty * demand.price} 💰` : '—';
-      if (stgEl) {
-        stgEl.textContent = `驛站現貨 ${staged}${pendingIn > 0 ? ` (+在途${pendingIn})` : ''}`;
-        stgEl.className = `stage-badge ${staged > 0 ? 'ready' : 'empty'}`;
+      if (subEl) subEl.textContent = qty > 0 ? `+${qty * demand.price}💰` : '—';
+      if (avEl) {
+        avEl.textContent = `可賣 ${avail}`;
+        avEl.className = `stage-badge ${avail > 0 ? 'ready' : 'empty'}`;
       }
-      if (whEl) whEl.textContent = `倉庫 ${whQty}`;
       if (qEl) {
-        qEl.textContent = `收購額度 ${demand.quotaRemaining}/${demand.quotaMax}`;
+        qEl.textContent = `額度 ${demand.quotaRemaining}/${demand.quotaMax}`;
         qEl.className = `quota-badge ${demand.quotaRemaining <= 0 ? 'warn' : ''}`;
       }
     } else {
@@ -502,14 +472,14 @@ export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): vo
       const whEl = content.querySelector<HTMLElement>(`[data-mbuy-wh="${res}"]`);
 
       if (valEl) valEl.textContent = String(qty);
-      if (subEl) subEl.textContent = qty > 0 ? `-${qty * offer.price} 💰` : '—';
+      if (subEl) subEl.textContent = qty > 0 ? `-${qty * offer.price}💰` : '—';
       if (stkEl) {
-        stkEl.textContent = `商人庫存 ${offer.stock}/${offer.maxStock}`;
+        stkEl.textContent = `庫存 ${offer.stock}/${offer.maxStock}`;
         stkEl.className = `quota-badge ${offer.stock <= 0 ? 'warn' : 'ok'}`;
       }
-      if (whEl) whEl.textContent = `倉庫現有 ${whQty}`;
+      if (whEl) whEl.textContent = `倉庫 ${whQty}`;
     }
-    patchFooterInPlace(content, curState, curCart);
+    patchFooterInPlace(content, curState, curCart, curM.id);
   };
 
   // Market sell steppers
@@ -518,15 +488,16 @@ export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): vo
       const res = btn.dataset.cartSell as ResourceType;
       const delta = Number(btn.dataset.delta);
       const curState = deps.getState();
-      const curCart = deps.getCart();
-      const demand = curState.trade?.activeMerchant?.buying.find((b) => b.resource === res);
+      const curM = resolveActiveMerchant(curState, deps.getSelectedMerchantId());
+      if (!curM) return;
+      const curCart = deps.getCart(curM.id);
+      const demand = curM.buying.find((b) => b.resource === res);
       if (!demand) return;
-      const maxQty = Math.min(getTradingPostStagedAmount(curState, res), demand.quotaRemaining);
-      const curQty = curCart.sell[res] ?? 0;
-      const next = Math.max(0, Math.min(maxQty, curQty + delta));
+      const maxQty = Math.min(getAvailableSellStock(curState, res), demand.quotaRemaining);
+      const next = Math.max(0, Math.min(maxQty, (curCart.sell[res] ?? 0) + delta));
       if (next <= 0) delete curCart.sell[res];
       else curCart.sell[res] = next;
-      deps.setCart(curCart);
+      deps.setCart(curM.id, curCart);
       deps.onPlayClick();
       updateMarketRowInPlace(res, 'sell');
     });
@@ -536,13 +507,15 @@ export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): vo
     btn.addEventListener('click', () => {
       const res = btn.dataset.cartSellMax as ResourceType;
       const curState = deps.getState();
-      const curCart = deps.getCart();
-      const demand = curState.trade?.activeMerchant?.buying.find((b) => b.resource === res);
+      const curM = resolveActiveMerchant(curState, deps.getSelectedMerchantId());
+      if (!curM) return;
+      const curCart = deps.getCart(curM.id);
+      const demand = curM.buying.find((b) => b.resource === res);
       if (!demand) return;
-      const maxQty = Math.min(getTradingPostStagedAmount(curState, res), demand.quotaRemaining);
+      const maxQty = Math.min(getAvailableSellStock(curState, res), demand.quotaRemaining);
       if (maxQty <= 0) delete curCart.sell[res];
       else curCart.sell[res] = maxQty;
-      deps.setCart(curCart);
+      deps.setCart(curM.id, curCart);
       deps.onPlayClick();
       updateMarketRowInPlace(res, 'sell');
     });
@@ -554,16 +527,17 @@ export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): vo
       const res = btn.dataset.cartBuy as ResourceType;
       const delta = Number(btn.dataset.delta);
       const curState = deps.getState();
-      const curCart = deps.getCart();
-      const offer = curState.trade?.activeMerchant?.selling.find((s) => s.resource === res);
+      const curM = resolveActiveMerchant(curState, deps.getSelectedMerchantId());
+      if (!curM) return;
+      const curCart = deps.getCart(curM.id);
+      const offer = curM.selling.find((s) => s.resource === res);
       if (!offer) return;
       const whSpace = Math.max(0, getWarehouseCapacity(curState) - getTotalStoredResources(curState));
       const maxQty = Math.min(offer.stock, whSpace);
-      const curQty = curCart.buy[res] ?? 0;
-      const next = Math.max(0, Math.min(maxQty, curQty + delta));
+      const next = Math.max(0, Math.min(maxQty, (curCart.buy[res] ?? 0) + delta));
       if (next <= 0) delete curCart.buy[res];
       else curCart.buy[res] = next;
-      deps.setCart(curCart);
+      deps.setCart(curM.id, curCart);
       deps.onPlayClick();
       updateMarketRowInPlace(res, 'buy');
     });
@@ -573,104 +547,81 @@ export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): vo
     btn.addEventListener('click', () => {
       const res = btn.dataset.cartBuyMax as ResourceType;
       const curState = deps.getState();
-      const curCart = deps.getCart();
-      const offer = curState.trade?.activeMerchant?.selling.find((s) => s.resource === res);
+      const curM = resolveActiveMerchant(curState, deps.getSelectedMerchantId());
+      if (!curM) return;
+      const curCart = deps.getCart(curM.id);
+      const offer = curM.selling.find((s) => s.resource === res);
       if (!offer) return;
       const whSpace = Math.max(0, getWarehouseCapacity(curState) - getTotalStoredResources(curState));
-      const pv = previewTradeCart(curState, { sell: curCart.sell, buy: { ...curCart.buy, [res]: 0 } });
-      const afford = Math.max(0, Math.floor(pv.goldAfter / offer.price));
+      const otherExpense = Object.entries(curCart.buy).reduce((acc, [k, q]) => {
+        if (k === res || !q) return acc;
+        const o = curM.selling.find((s) => s.resource === k);
+        return acc + (o ? o.price * q : 0);
+      }, 0);
+      const afford = Math.max(0, Math.floor((curState.resources.gold - otherExpense) / offer.price));
       const maxQty = Math.max(0, Math.min(offer.stock, whSpace, afford));
       if (maxQty <= 0) delete curCart.buy[res];
       else curCart.buy[res] = maxQty;
-      deps.setCart(curCart);
+      deps.setCart(curM.id, curCart);
       deps.onPlayClick();
       updateMarketRowInPlace(res, 'buy');
     });
   });
 
-  // Quick "+5 補貨" in market tab
-  content.querySelectorAll<HTMLButtonElement>('[data-quick-stage]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const res = btn.dataset.quickStage as ResourceType;
-      const curState = deps.getState();
-      const curTarget = curState.trade?.stagedTargets?.[res] ?? getTradingPostStagedAmount(curState, res);
-      deps.onPlayClick();
-      deps.onSetStageTarget(res, curTarget + 5);
-      updateMarketRowInPlace(res, 'sell');
-    });
-  });
-
   // Cart clear & confirm buttons
   content.querySelector('#trade-cart-clear')?.addEventListener('click', () => {
+    const curM = resolveActiveMerchant(deps.getState(), deps.getSelectedMerchantId());
+    if (!curM) return;
     deps.onPlayClick();
     const empty: TradeCart = { sell: {}, buy: {} };
-    deps.setCart(empty);
-    refreshTradeModalLive(content, deps.getState(), empty, 'market');
+    deps.setCart(curM.id, empty);
+    refreshTradeModalLive(content, deps.getState(), empty, 'market', curM.id);
   });
 
   content.querySelector('#trade-cart-confirm')?.addEventListener('click', () => {
-    const ok = deps.onExecuteCart(deps.getCart());
+    const curM = resolveActiveMerchant(deps.getState(), deps.getSelectedMerchantId());
+    if (!curM) return;
+    const ok = deps.onExecuteCart(deps.getCart(curM.id), curM.id);
     if (ok) {
       const empty: TradeCart = { sell: {}, buy: {} };
-      deps.setCart(empty);
-      refreshTradeModalLive(content, deps.getState(), empty, 'market');
+      deps.setCart(curM.id, empty);
+      const nextState = deps.getState();
+      const stillThere = getVisitingMerchants(nextState).some((m) => m.id === curM.id);
+      if (!stillThere) {
+        deps.setSelectedMerchantId(null);
+        renderTradeModal(content, deps);
+      } else {
+        refreshTradeModalLive(content, nextState, empty, 'market', curM.id);
+      }
     }
-  });
-
-  // Staging tab handlers (in-place updates only)
-  const updateStagingHeaderAndRow = (res: ResourceType) => {
-    const curState = deps.getState();
-    const curStats = getTradingPostStats(curState);
-    const curTrade = curState.trade;
-    const cap = Math.max(40, curStats.stagingCapacity);
-    const targets = curTrade?.stagedTargets ?? {};
-    const totalTarget = Object.values(targets).reduce((acc, v) => acc + (v ?? 0), 0);
-    const sumEl = content.querySelector('#stg-cap-summary');
-    if (sumEl) {
-      sumEl.innerHTML = `📦 貨架目標分配：<strong>${totalTarget} / ${cap}</strong> 格（實體現貨 ${curStats.stagedTotal}）`;
-    }
-    const valEl = content.querySelector<HTMLElement>(`[data-stg-val="${res}"]`);
-    if (valEl) valEl.textContent = String(targets[res] ?? 0);
-  };
-
-  content.querySelector('#stg-auto-excess-btn')?.addEventListener('click', () => {
-    const curState = deps.getState();
-    const next = !(curState.trade?.autoStageExcess ?? true);
-    deps.onPlayClick();
-    deps.onSetAutoStageExcess(next);
-    const btn = content.querySelector<HTMLButtonElement>('#stg-auto-excess-btn');
-    if (btn) btn.textContent = next ? '🤖 自動上架超額品：開' : '⏸️ 自動上架超額品：關';
-  });
-
-  content.querySelectorAll<HTMLButtonElement>('[data-stg-zero]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const res = btn.dataset.stgZero as ResourceType;
-      deps.onPlayClick();
-      deps.onSetStageTarget(res, 0);
-      updateStagingHeaderAndRow(res);
-    });
-  });
-
-  content.querySelectorAll<HTMLButtonElement>('[data-stg-res]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const res = btn.dataset.stgRes as ResourceType;
-      const delta = Number(btn.dataset.delta);
-      const curTarget = deps.getState().trade?.stagedTargets?.[res] ?? 0;
-      deps.onPlayClick();
-      deps.onSetStageTarget(res, Math.max(0, curTarget + delta));
-      updateStagingHeaderAndRow(res);
-    });
   });
 
   // Auto-trade tab handlers (in-place updates only)
   const updateAutoRowInPlace = (res: ResourceType) => {
     const curState = deps.getState();
-    const rule = curState.trade?.rules?.[res] ?? {};
+    const rule = curState.trade?.rules?.[res];
+    const enabled = rule ? rule.enabled !== false : false;
+    const rowEl = content.querySelector<HTMLElement>(`[data-auto-row="${res}"]`);
+    const toggleBtn = content.querySelector<HTMLButtonElement>(`[data-auto-toggle="${res}"]`);
     const sellEl = content.querySelector<HTMLElement>(`[data-auto-sell-val="${res}"]`);
     const buyEl = content.querySelector<HTMLElement>(`[data-auto-buy-val="${res}"]`);
-    if (sellEl) sellEl.textContent = rule.sellAbove !== undefined ? String(rule.sellAbove) : '關';
-    if (buyEl) buyEl.textContent = rule.buyBelow !== undefined ? String(rule.buyBelow) : '關';
+    if (rowEl) rowEl.classList.toggle('auto-paused', Boolean(rule) && !enabled);
+    if (toggleBtn) {
+      toggleBtn.className = `auto-toggle-btn ${enabled ? 'on' : 'off'}`;
+      toggleBtn.textContent = enabled ? '🟢 啟用' : '⏸️ 停用';
+    }
+    if (sellEl) sellEl.textContent = rule?.sellAbove !== undefined ? String(rule.sellAbove) : '關';
+    if (buyEl) buyEl.textContent = rule?.buyBelow !== undefined ? String(rule.buyBelow) : '關';
   };
+
+  content.querySelectorAll<HTMLButtonElement>('[data-auto-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const res = btn.dataset.autoToggle as ResourceType;
+      deps.onPlayClick();
+      deps.onToggleAutoRuleEnabled(res);
+      updateAutoRowInPlace(res);
+    });
+  });
 
   content.querySelectorAll<HTMLButtonElement>('[data-auto-sell]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -706,38 +657,35 @@ export function refreshTradeModalLive(
   content: HTMLElement,
   state: GameState,
   cart: TradeCart,
-  tab: TradeModalTab
+  tab: TradeModalTab,
+  selectedMerchantId: string | null
 ): void {
   const banner = content.querySelector<HTMLElement>('#trade-merchant-banner');
-  const merchant = state.trade?.activeMerchant ?? null;
+  const merchant = resolveActiveMerchant(state, selectedMerchantId);
   if (banner) {
-    banner.innerHTML = buildMerchantBannerHtml(state);
+    banner.innerHTML = buildMerchantBannerHtml(state, merchant?.id ?? null);
   }
 
   if (tab === 'market' && merchant) {
     for (const demand of merchant.buying) {
       const res = demand.resource;
-      const staged = getTradingPostStagedAmount(state, res);
-      const pendingIn = getTradingPostPendingIn(state, res);
-      const whQty = state.resources[res] ?? 0;
-      const qty = Math.max(0, Math.min(cart.sell[res] ?? 0, staged, demand.quotaRemaining));
+      const avail = getAvailableSellStock(state, res);
+      const qty = Math.max(0, Math.min(cart.sell[res] ?? 0, avail, demand.quotaRemaining));
       if (qty === 0) delete cart.sell[res];
       else cart.sell[res] = qty;
 
       const valEl = content.querySelector<HTMLElement>(`[data-cart-sell-val="${res}"]`);
       const subEl = content.querySelector<HTMLElement>(`[data-cart-sell-sub="${res}"]`);
-      const stgEl = content.querySelector<HTMLElement>(`[data-msell-staged="${res}"]`);
-      const whEl = content.querySelector<HTMLElement>(`[data-msell-wh="${res}"]`);
+      const avEl = content.querySelector<HTMLElement>(`[data-msell-avail="${res}"]`);
       const qEl = content.querySelector<HTMLElement>(`[data-msell-quota="${res}"]`);
       if (valEl) valEl.textContent = String(qty);
-      if (subEl) subEl.textContent = qty > 0 ? `+${qty * demand.price} 💰` : '—';
-      if (stgEl) {
-        stgEl.textContent = `驛站現貨 ${staged}${pendingIn > 0 ? ` (+在途${pendingIn})` : ''}`;
-        stgEl.className = `stage-badge ${staged > 0 ? 'ready' : 'empty'}`;
+      if (subEl) subEl.textContent = qty > 0 ? `+${qty * demand.price}💰` : '—';
+      if (avEl) {
+        avEl.textContent = `可賣 ${avail}`;
+        avEl.className = `stage-badge ${avail > 0 ? 'ready' : 'empty'}`;
       }
-      if (whEl) whEl.textContent = `倉庫 ${whQty}`;
       if (qEl) {
-        qEl.textContent = `收購額度 ${demand.quotaRemaining}/${demand.quotaMax}`;
+        qEl.textContent = `額度 ${demand.quotaRemaining}/${demand.quotaMax}`;
         qEl.className = `quota-badge ${demand.quotaRemaining <= 0 ? 'warn' : ''}`;
       }
     }
@@ -754,47 +702,23 @@ export function refreshTradeModalLive(
       const stkEl = content.querySelector<HTMLElement>(`[data-mbuy-stock="${res}"]`);
       const whEl = content.querySelector<HTMLElement>(`[data-mbuy-wh="${res}"]`);
       if (valEl) valEl.textContent = String(qty);
-      if (subEl) subEl.textContent = qty > 0 ? `-${qty * offer.price} 💰` : '—';
+      if (subEl) subEl.textContent = qty > 0 ? `-${qty * offer.price}💰` : '—';
       if (stkEl) {
-        stkEl.textContent = `商人庫存 ${offer.stock}/${offer.maxStock}`;
+        stkEl.textContent = `庫存 ${offer.stock}/${offer.maxStock}`;
         stkEl.className = `quota-badge ${offer.stock <= 0 ? 'warn' : 'ok'}`;
       }
-      if (whEl) whEl.textContent = `倉庫現有 ${whQty}`;
+      if (whEl) whEl.textContent = `倉庫 ${whQty}`;
     }
 
-    patchFooterInPlace(content, state, cart);
-  } else if (tab === 'staging') {
-    const curStats = getTradingPostStats(state);
-    const targets = state.trade?.stagedTargets ?? {};
-    const cap = Math.max(40, curStats.stagingCapacity);
-    const totalTarget = Object.values(targets).reduce((acc, v) => acc + (v ?? 0), 0);
-    const sumEl = content.querySelector('#stg-cap-summary');
-    if (sumEl) {
-      sumEl.innerHTML = `📦 貨架目標分配：<strong>${totalTarget} / ${cap}</strong> 格（實體現貨 ${curStats.stagedTotal}）`;
-    }
-    for (const r of TRADEABLE_RESOURCES) {
-      const curEl = content.querySelector<HTMLElement>(`[data-stg-cur="${r}"]`);
-      const inEl = content.querySelector<HTMLElement>(`[data-stg-in="${r}"]`);
-      const whEl = content.querySelector<HTMLElement>(`[data-stg-wh="${r}"]`);
-      const valEl = content.querySelector<HTMLElement>(`[data-stg-val="${r}"]`);
-      const staged = getTradingPostStagedAmount(state, r);
-      const pendingIn = getTradingPostPendingIn(state, r);
-      if (curEl) {
-        curEl.textContent = `驛站現貨 ${staged}`;
-        curEl.className = `stage-badge ${staged > 0 ? 'ready' : 'empty'}`;
-      }
-      if (inEl) inEl.textContent = `在途 +${pendingIn}`;
-      if (whEl) whEl.textContent = `倉庫 ${state.resources[r] ?? 0}`;
-      if (valEl) valEl.textContent = String(targets[r] ?? 0);
-    }
+    patchFooterInPlace(content, state, cart, merchant.id);
   } else if (tab === 'auto') {
     for (const r of TRADEABLE_RESOURCES) {
       const invEl = content.querySelector<HTMLElement>(`[data-auto-inv="${r}"]`);
       const qEl = content.querySelector<HTMLElement>(`[data-auto-quote="${r}"]`);
-      if (invEl) invEl.textContent = `倉${state.resources[r] ?? 0} · 驛${getTradingPostStagedAmount(state, r)}`;
+      if (invEl) invEl.textContent = `倉 ${state.resources[r] ?? 0}`;
       if (qEl) {
         const q = getTradeQuote(state, r);
-        qEl.textContent = `參考價：賣 +${q.sellPrice} / 買 -${q.buyPrice}`;
+        qEl.textContent = `+${q.sellPrice}/-${q.buyPrice}💰`;
       }
     }
   }

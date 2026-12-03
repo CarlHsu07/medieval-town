@@ -165,6 +165,7 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
     (state.resources.fish ?? 0) +
     (state.resources.raw_meat ?? 0) +
     (state.resources.cured_meat ?? 0) +
+    (state.resources.smoked_fish ?? 0) +
     (state.resources.sausage ?? 0);
   const foodRatio = Math.min(1, totalFood / pop);
   const totalMeals = state.economy.fedCountThisDay + state.economy.hungryCountThisDay;
@@ -319,14 +320,27 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       if (state.festivalBuffDays === 0) state.festivalTheme = undefined;
     }
 
-    // Winter heating consumption (charcoal preferred, fallback to log)
+    // Winter heating consumption (per-house inputBuffer first: charcoal preferred -> log, then warehouse fallback)
     let winterHeated = true;
     if (getSeasonModifiers(state.season).winterHeating) {
       const extraCold = state.almanac?.activeEvent?.id === 'winter_coldsnap' ? 1 : 0;
       const heatNeeded = Math.max(1, Math.ceil(pop / 8)) + extraCold;
       let heated = 0;
-      if ((state.resources.charcoal ?? 0) > 0) {
-        const useC = Math.min(state.resources.charcoal, heatNeeded);
+
+      for (const h of state.buildings) {
+        if (heated >= heatNeeded) break;
+        if (h.type !== 'townhouse' || !h.isConstructed) continue;
+        if ((h.inputBuffer.charcoal ?? 0) > 0) {
+          h.inputBuffer.charcoal = Math.max(0, (h.inputBuffer.charcoal ?? 0) - 1);
+          heated += 1;
+        } else if ((h.inputBuffer.log ?? 0) > 0) {
+          h.inputBuffer.log = Math.max(0, (h.inputBuffer.log ?? 0) - 1);
+          heated += 1;
+        }
+      }
+
+      if (heated < heatNeeded && (state.resources.charcoal ?? 0) > 0) {
+        const useC = Math.min(state.resources.charcoal, heatNeeded - heated);
         state.resources.charcoal -= useC;
         heated += useC;
       }
@@ -358,6 +372,7 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       (state.resources.fish ?? 0) +
       (state.resources.raw_meat ?? 0) +
       (state.resources.cured_meat ?? 0) +
+      (state.resources.smoked_fish ?? 0) +
       (state.resources.sausage ?? 0);
     for (const t of state.townies) {
       const hasShield = (t.herbShieldDays ?? 0) > 0;
@@ -421,6 +436,7 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       (state.resources.fish ?? 0) +
       (state.resources.raw_meat ?? 0) +
       (state.resources.cured_meat ?? 0) +
+      (state.resources.smoked_fish ?? 0) +
       (state.resources.sausage ?? 0);
     if (state.economy.hungryCountThisDay > 0 && foodAfter === 0) {
       bus.emit('alert:critical', {

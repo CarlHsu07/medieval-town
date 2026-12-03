@@ -1,5 +1,20 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v2.4.0 (貿易簡化與升級制度、糧食燃料優先、煙燻魚乾、礦場自動釋人與民宅暖爐儲備)
+- **Simplified Trade Flow & Auto-Pause (`HudController.ts` / `TradeSystem.ts` / `TradeModal.ts`)**:
+  - 開啟貿易彈窗自動暫停時間（`preTradeSpeed`），關閉後自動恢復原本倍速。
+  - 取消 `📦 驛站備貨` 手動提前備貨分頁；買入立即入庫，賣出於確認成交後排程 `pendingDeliveries`，關窗後由搬運工與驛站駐員自動運送並即時撥款。
+  - 同一商隊可多次交易；僅於「商隊販售品全被買光」或「停留期滿」且待運單送達後啟程，並設有 `1` 天寬限期逾時強制解鎖與拆站保護防卡死。
+- **Trading Post Upgrade Progression & Per-Item Auto-Trade Toggle (`TradeSystem.ts` / `TradeModal.ts` / `style.css`)**:
+  - `Lv.1 / Lv.2 / Lv.3` 依序提供 `50 / 110 / 200` 格待運容量與 `1 / 2 / 3` 位同時進駐行商，且需 **`Lv.2+` 方解鎖 `⚙️ 自動貿易`**（`25 / 50` 每日額度）。
+  - 自動貿易新增單項 `[🟢 啟用 / ⏸️ 停用]` 開關（`AutoTradeRule.enabled`），停用時保留上下限設定；貨物卡片瘦身為 2 行並採用 `36×34px` 圓角方形大按鈕。
+- **Food Fuel Priority, Larger Workshop Storage & `smoked_fish` (`ResourceDef.ts` / `LogisticsManager.ts` / `EconomySystem.ts` / `TownieAI.ts`)**:
+  - 新增第 35 種物資 **🐠 煙燻魚乾 (`smoked_fish`)**（不過期、基礎價值 `8💰`）；`燻肉坊 (smokehouse)` 改為雙配方，支援燻製 `燻醃肉` 與 `煙燻魚乾`。
+  - `麵包坊 / 燻肉坊 / 釀酒廠` 優先取得倉庫原木（原木 `<= 12` 時保留給糧食建築），並全面加大糧食與主要工坊 `inputMax / outputMax`。
+- **Auto-Release Depleted Mine Workers & Household Heating Storage (`TownieAI.ts` / `EconomySystem.ts` / `HudController.ts`)**:
+  - 礦脈採盡時（`quarry / clay_pit / iron_mine / gold_mine`）自動將 `targetWorkers` 歸零並釋出工人。
+  - 民宅（`townhouse`）新增實體暖爐燃料槽（`4 + (Lv-1)*2` 格），由居家照料家眷自行至倉庫搬運木炭／原木（不佔用全域搬運工），並於民宅檢視窗顯示存量。
+
 ## v2.3.0 (馬車驛站貿易重構：零跳動購物車試算、實體備貨上架、定期五大行商與有限配額)
 - **Zero-Scroll-Jump Trade UI (`TradeModal.ts` / `HudController.ts` / `style.css`)**:
   - 徹底解決點擊加減／自動貿易按鈕時 `innerHTML` 重繪導致清單捲回頂部的問題：將購物車加減、`📦 +5 補貨`、備貨目標調整、自動貿易上下限與背景定時刷新全數改為 **就地 DOM 修補 (`patchFooterInPlace` / `refreshTradeModalLive`)**，保持 `.modal-scroll-body.scrollTop` 零位移。

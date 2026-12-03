@@ -23,9 +23,11 @@ import {
   findTradingPostStagingJob,
   getBufferAmount,
   getNearestFoodHub,
+  getNearestWarehouse,
   rebalanceWorkers,
   releaseJobReservations,
 } from './LogisticsManager';
+import { onTradingPostDeliveryArrived } from './TradeSystem';
 import { getProductivityMultiplier, getToolsEfficiencyInfo } from './EconomySystem';
 import {
   consumeNearbyDeposit,
@@ -149,10 +151,37 @@ function getTownieFatigueDrain(state: GameState, townie: TownieInstance): number
   return 2.0;
 }
 
-function assignNextTask(state: GameState, townie: TownieInstance): void {
+function releaseDepletedMineWorkers(
+  state: GameState,
+  wb: BuildingInstance,
+  bus?: EventBus
+): void {
+  const hadWorkers = (wb.targetWorkers ?? 0) > 0 || wb.assignedWorkerIds.length > 0;
+  wb.isWorking = false;
+  wb.targetWorkers = 0;
+  wb.statusText = '⛔ 周邊礦脈已枯竭（已自動釋出人力）';
+  for (const wid of wb.assignedWorkerIds) {
+    const worker = state.townies.find((t) => t.id === wid);
+    if (worker && worker.workBuildingId === wb.id) {
+      worker.workBuildingId = null;
+    }
+  }
+  wb.assignedWorkerIds = [];
+  if (hadWorkers && bus) {
+    bus.emit('log:message', {
+      message: `⛏️ 「${BUILDINGS[wb.type].name}」周邊礦脈已採盡，已自動釋出人力投入其他工作！`,
+      category: 'info',
+      gx: wb.x + wb.width * 0.5,
+      gy: wb.y + wb.height * 0.5,
+    });
+    bus.emit('hud:update');
+  }
+}
+
+function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus): void {
   const isWorker = (townie.roleType ?? 'worker') === 'worker';
 
-  // 1. Hunger check: eat most perishable food first (raw_meat -> fish -> bread -> sausage -> cured_meat)
+  // 1. Hunger check: eat most perishable food first (raw_meat -> fish -> bread -> sausage -> cured_meat -> smoked_fish)
   if (townie.hunger >= 80) {
     const hub = getNearestFoodHub(state, townie.x, townie.y);
     const hasFood =
@@ -160,7 +189,8 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
       (state.resources.fish ?? 0) > 0 ||
       (state.resources.bread ?? 0) > 0 ||
       (state.resources.sausage ?? 0) > 0 ||
-      (state.resources.cured_meat ?? 0) > 0;
+      (state.resources.cured_meat ?? 0) > 0 ||
+      (state.resources.smoked_fish ?? 0) > 0;
     if (hub && hasFood) {
       const access = getBuildingAccessTiles(state, hub);
       const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
@@ -174,7 +204,9 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
                 ? 'bread'
                 : (state.resources.sausage ?? 0) > 0
                   ? 'sausage'
-                  : 'cured_meat';
+                  : (state.resources.cured_meat ?? 0) > 0
+                    ? 'cured_meat'
+                    : 'smoked_fish';
         townie.job = { kind: 'eat', targetBuildingId: hub.id, resource: foodRes, amount: 1 };
         townie.path = path;
         townie.state = 'WALK_TO_EAT';
@@ -251,10 +283,49 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
     }
   }
 
-  // Homemakers stay around home / neighborhood & take leisure or home upkeep
+  // Homemakers stay around home / neighborhood & fetch household heating fuel (charcoal/log) directly from warehouse
   if (!isWorker) {
     const home = getBuildingById(state, townie.homeBuildingId);
-    if (home) {
+    if (home && home.isConstructed && !home.isDamaged && !home.isOnFire && home.unreachableCooldown <= 0) {
+      const fuelCap = 4 + Math.max(0, (home.level ?? 1) - 1) * 2;
+      const curFuel =
+        (home.inputBuffer.charcoal ?? 0) +
+        (home.inputBuffer.log ?? 0) +
+        (home.reservedIn.charcoal ?? 0) +
+        (home.reservedIn.log ?? 0);
+      if (curFuel < fuelCap) {
+        const isWinter = state.season === 'winter';
+        const fuelRes =
+          (state.resources.charcoal ?? 0) > (isWinter ? 0 : 8)
+            ? 'charcoal'
+            : (state.resources.log ?? 0) > (isWinter ? 10 : 18)
+              ? 'log'
+              : null;
+        if (fuelRes) {
+          const wh = getNearestWarehouse(state, townie.x, townie.y);
+          if (wh) {
+            const access = getBuildingAccessTiles(state, wh);
+            const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
+            if (path !== null) {
+              const takeAmt = Math.min(2, fuelCap - curFuel, state.resources[fuelRes] ?? 0);
+              if (takeAmt > 0) {
+                addBufferAmount(home.reservedIn, fuelRes, takeAmt);
+                townie.job = {
+                  kind: 'haul',
+                  sourceBuildingId: wh.id,
+                  targetBuildingId: home.id,
+                  resource: fuelRes,
+                  amount: takeAmt,
+                };
+                townie.path = path;
+                townie.state = 'WALK_TO_PICKUP';
+                return;
+              }
+            }
+          }
+        }
+      }
+
       const distHome = Math.hypot(home.x + 1 - townie.x, home.y + 1 - townie.y);
       if (distHome > 4) {
         const access = getBuildingAccessTiles(state, home);
@@ -467,7 +538,9 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
       const activeRecipe = getRecipeForSlot(wb, slotIdx);
       const levelOutMax = def.outputMax + Math.max(0, (wb.level ?? 1) - 1) * 3;
       if ((wb.targetWorkers ?? def.workersNeeded) === 0) {
-        wb.statusText = '已停工（未指派人力）';
+        if (!wb.statusText.includes('枯竭')) {
+          wb.statusText = '已停工（未指派人力）';
+        }
       } else if (def.isPassiveProducer) {
         if (wb.type === 'fire_tower') {
           const waterBuckets = wb.outputBuffer.water ?? 0;
@@ -492,10 +565,14 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
           }
           releaseJobReservations(state, { ...townie, job: tpJob });
         }
-        const m = state.trade?.activeMerchant;
-        if (m) {
+        const merchants = state.trade?.activeMerchants ?? (state.trade?.activeMerchant ? [state.trade.activeMerchant] : []);
+        if (merchants.length > 0) {
+          const m = merchants[0];
           const leftDays = Math.max(1, m.departureDay - state.day);
-          wb.statusText = `🐎 接待「${m.name}」商隊（剩 ${leftDays} 天）`;
+          wb.statusText =
+            merchants.length > 1
+              ? `🐎 接待 ${merchants.length} 支商隊（剩 ${leftDays} 天）`
+              : `🐎 接待「${m.name}」商隊（剩 ${leftDays} 天）`;
         } else {
           const wait = Math.max(1, (state.trade?.nextArrivalDay ?? state.day + 1) - state.day);
           wb.statusText = `🏕️ 驛站待命中（${wait} 天後商隊來訪）`;
@@ -664,8 +741,7 @@ function assignNextTask(state: GameState, townie: TownieInstance): void {
         }
 
         if (depositExhausted) {
-          wb.isWorking = false;
-          wb.statusText = '⛔ 周邊礦脈已枯竭';
+          releaseDepletedMineWorkers(state, wb, bus);
         } else if (!canStoreOut && out) {
           wb.statusText = '倉庫已滿，暫停生產';
         } else if (isCropBuilding && farmSeasonRate <= 0) {
@@ -763,7 +839,7 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
         if (townie.idleCooldown > 0) {
           townie.idleCooldown -= dt;
         } else {
-          assignNextTask(state, townie);
+          assignNextTask(state, townie, bus);
         }
         break;
       }
@@ -979,6 +1055,11 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
             bus.emit('hud:update');
           } else if ((state.resources.cured_meat ?? 0) > 0) {
             state.resources.cured_meat -= 1;
+            townie.hunger = 0;
+            state.economy.fedCountThisDay += 1;
+            bus.emit('hud:update');
+          } else if ((state.resources.smoked_fish ?? 0) > 0) {
+            state.resources.smoked_fish -= 1;
             townie.hunger = 0;
             state.economy.fedCountThisDay += 1;
             bus.emit('hud:update');
@@ -1333,7 +1414,7 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
                 3
               );
               if (!mined.ok) {
-                wb.statusText = '⛔ 周邊礦脈已枯竭';
+                releaseDepletedMineWorkers(state, wb, bus);
                 townie.job = null;
                 townie.state = 'IDLE';
                 townie.idleCooldown = 0.5;
@@ -1560,6 +1641,9 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
             state.resources[carrying.resource] += carrying.amount;
           }
           bus.emit('hud:update');
+        } else if (dst.type === 'trading_post') {
+          addBufferAmount(dst.reservedIn, carrying.resource, -carrying.amount);
+          onTradingPostDeliveryArrived(state, bus, carrying.resource, carrying.amount);
         } else {
           addBufferAmount(dst.reservedIn, carrying.resource, -carrying.amount);
           addBufferAmount(dst.inputBuffer, carrying.resource, carrying.amount);

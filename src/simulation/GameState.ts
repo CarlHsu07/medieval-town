@@ -32,6 +32,8 @@ export function createDefaultTradeState(day = 1): TradeState {
     lastRefreshDay: day,
     nextArrivalDay: day + 1,
     activeMerchant: null,
+    activeMerchants: [],
+    pendingDeliveries: [],
     stagedTargets: {},
     autoStageExcess: true,
     offers: [],
