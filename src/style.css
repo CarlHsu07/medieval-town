@@ -2307,3 +2307,91 @@ body {
 
 
 
+
+.cloud-sync-box {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(96, 165, 250, 0.45);
+  background: rgba(30, 58, 138, 0.25);
+  font-size: 12px;
+}
+
+.cloud-sync-box.connected {
+  border-color: rgba(74, 222, 128, 0.45);
+  background: rgba(20, 83, 45, 0.25);
+}
+
+.cloud-sync-box.muted {
+  border-color: rgba(180, 138, 86, 0.35);
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.cloud-sync-sub {
+  font-size: 11px;
+  color: var(--parchment-dim);
+  margin-top: 2px;
+}
+
+.cloud-user-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cloud-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--gold);
+}
+
+.cloud-user-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.sync-badge {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+
+.sync-badge.synced {
+  background: rgba(34, 197, 94, 0.2);
+  color: #86efac;
+  border: 1px solid rgba(34, 197, 94, 0.45);
+}
+
+.sync-badge.cloud {
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+}
+
+.sync-badge.pending {
+  background: rgba(250, 204, 21, 0.2);
+  color: #fde047;
+  border: 1px solid rgba(250, 204, 21, 0.45);
+}
+
+.sync-badge.warn {
+  background: rgba(251, 146, 60, 0.22);
+  color: #fdba74;
+  border: 1px solid rgba(251, 146, 60, 0.5);
+}
+
+.sync-badge.local {
+  background: rgba(148, 163, 184, 0.18);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}

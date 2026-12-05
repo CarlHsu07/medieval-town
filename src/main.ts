@@ -40,7 +40,8 @@ import { Camera2D } from './render/Camera2D';
 import { BuildPreviewState, IsoRenderer } from './render/IsoRenderer';
 import { MiniMap } from './render/MiniMap';
 import { PointerManager } from './input/PointerManager';
-import { AUTOSAVE_SLOT, saveToSlot } from './storage/SaveManager';
+import { AUTOSAVE_SLOT, initSaveStorage, saveToSlot } from './storage/SaveManager';
+import { initCloudSyncAdapter } from './storage/CloudSync';
 import { HudController } from './ui/HudController';
 
 const POWER_SAVER_KEY = 'medieval_town_power_saver_v1';
@@ -52,6 +53,8 @@ function bootstrap(): void {
   if (!ctx) throw new Error('HTML5 Canvas 2D context not available');
 
   const bus = new EventBus();
+  initCloudSyncAdapter();
+  void initSaveStorage();
   const messageLog = new MessageLog();
   const sound = new SoundSynth();
   const updater = new UpdateManager();

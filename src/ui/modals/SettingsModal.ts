@@ -200,8 +200,8 @@ export function renderSettingsModal(
       renderSettingsModal(content, deps);
     });
 
-    content.querySelector('#btn-back-home')?.addEventListener('click', () => {
-      saveToSlot(AUTOSAVE_SLOT, '自動存檔', deps.getState());
+    content.querySelector('#btn-back-home')?.addEventListener('click', async () => {
+      await saveToSlot(AUTOSAVE_SLOT, '自動存檔', deps.getState());
       deps.onClose();
       deps.showHome();
     });

@@ -67,7 +67,15 @@ import {
   toggleAutoTradeRuleEnabled,
 } from '../src/simulation/TradeSystem';
 import { getCurrentTownTitle } from '../src/simulation/AlmanacSystem';
-import { exportStateJson, importStateJson } from '../src/storage/SaveManager';
+import {
+  clearAllSaves,
+  exportStateJson,
+  importStateJson,
+  listAllSlotMeta,
+  loadFromSlot,
+  saveToSlot,
+} from '../src/storage/SaveManager';
+import { compressStringToBase64, decompressBase64ToString } from '../src/storage/Compression';
 
 // Use explicit 32x32 helper for coordinate-fixed mid-map integration tests
 const makeTestState = () => createInitialGameState({ mapSize: 32, terrain: 'valley' });
@@ -1459,4 +1467,28 @@ describe('v2.5.0 Auto-Bridges, Town Naming & Food Pre-Deduction', () => {
     assert.equal(eater.hunger, 0);
     assert.equal(state.resources.bread, 4, 'Completing EATING must not double-deduct pre-deducted food');
   });
+
+  it('compresses large save payloads with gzip and roundtrips async SaveManager slots', async () => {
+    const big = createInitialGameState({ mapSize: 64, terrain: 'valley', seed: 99, townName: '雲端測試鎮' });
+    const rawJson = exportStateJson(big);
+    const gz = await compressStringToBase64(rawJson);
+    assert.ok(gz.startsWith('gz:'), 'Should use gzip compression when CompressionStream is available');
+    assert.ok(gz.length < rawJson.length * 0.65, `Expected significant gzip compression (${gz.length} vs ${rawJson.length})`);
+
+    const restoredJson = await decompressBase64ToString(gz);
+    assert.equal(restoredJson, rawJson);
+
+    await clearAllSaves();
+    const ok = await saveToSlot('slot_1', '手動存檔 1', big);
+    assert.equal(ok, true);
+    const metas = await listAllSlotMeta();
+    assert.equal(metas.slot_1?.townName, '雲端測試鎮');
+    assert.equal(metas.slot_1?.syncStatus, 'local');
+    const loaded = await loadFromSlot('slot_1');
+    assert.ok(loaded !== null);
+    assert.equal(loaded?.townName, '雲端測試鎮');
+    assert.equal(loaded?.mapSize, 64);
+    await clearAllSaves();
+  });
 });
+

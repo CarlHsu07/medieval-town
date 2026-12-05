@@ -6,16 +6,37 @@ import {
   createDefaultAlmanacState,
   createDefaultTradeState,
 } from '../simulation/GameState';
+import { compressStringToBase64, decompressBase64ToString } from './Compression';
+import {
+  SaveSlotMeta,
+  StoredSaveRecord,
+  SyncStatus,
+  clearAllSaveRecords,
+  deleteSaveRecord,
+  getAllSaveRecords,
+  getSaveRecord,
+  migrateLegacyLocalStorage,
+  putSaveRecord,
+} from './LocalStore';
 
-export interface SaveSlotMeta {
-  slotId: string;
-  label: string;
-  townName?: string;
-  savedAt: string;
-  day: number;
-  population: number;
-  gold: number;
-  happiness: number;
+export type { SaveSlotMeta, SyncStatus };
+
+export interface CloudSyncAdapter {
+  isSignedIn: () => boolean;
+  pushSave: (record: StoredSaveRecord) => Promise<boolean>;
+  fetchMetas: () => Promise<Record<string, SaveSlotMeta>>;
+  pullSave: (slotId: string) => Promise<StoredSaveRecord | null>;
+  deleteSave: (slotId: string) => Promise<void>;
+}
+
+let cloudAdapter: CloudSyncAdapter | null = null;
+
+export function registerCloudSyncAdapter(adapter: CloudSyncAdapter | null): void {
+  cloudAdapter = adapter;
+}
+
+function isCloudSignedIn(): boolean {
+  return Boolean(cloudAdapter?.isSignedIn());
 }
 
 interface PackedTilesV3 {
@@ -31,12 +52,17 @@ export interface SavePayload {
   state: GameState;
 }
 
-const STORAGE_PREFIX = 'townsmen_mvp_save_';
+export interface MergedSlotMeta extends SaveSlotMeta {
+  cloudUpdatedAt?: number;
+  hasConflict?: boolean;
+  cloudIsNewer?: boolean;
+}
+
 export const MANUAL_SLOTS = ['slot_1', 'slot_2', 'slot_3', 'slot_4', 'slot_5'];
 export const AUTOSAVE_SLOT = 'autosave';
 
-function storageKey(slotId: string): string {
-  return `${STORAGE_PREFIX}${slotId}`;
+export async function initSaveStorage(): Promise<void> {
+  await migrateLegacyLocalStorage();
 }
 
 function encodeTileChar(t: TileData): string {
@@ -183,22 +209,54 @@ function unpackTiles(rawState: any): TileData[] | null {
   return tiles;
 }
 
-export function saveToSlot(slotId: string, label: string, state: GameState): boolean {
+async function decodeStoredRecord(record: StoredSaveRecord): Promise<GameState | null> {
+  const jsonStr = await decompressBase64ToString(record.payloadGz);
+  const parsed = JSON.parse(jsonStr) as any;
+  if (!parsed || !Array.isArray(parsed.buildings)) return null;
+  const tiles = unpackTiles(parsed);
+  if (!tiles) return null;
+  parsed.tiles = tiles;
+  delete parsed.packedTiles;
+  return sanitizeLoadedState(parsed as GameState);
+}
+
+export async function saveToSlot(
+  slotId: string,
+  label: string,
+  state: GameState
+): Promise<boolean> {
   try {
-    const payload = {
-      meta: {
-        slotId,
-        label,
-        townName: state.townName?.trim() || '橡木谷鎮',
-        savedAt: new Date().toLocaleString('zh-TW', { hour12: false }),
-        day: state.day,
-        population: state.townies.length,
-        gold: Math.floor(state.resources.gold),
-        happiness: Math.round(state.economy.happiness),
-      },
-      state: packStateForSave(state),
+    await migrateLegacyLocalStorage();
+    const packed = packStateForSave(state);
+    const payloadGz = await compressStringToBase64(JSON.stringify(packed));
+    const signedIn = isCloudSignedIn();
+    const meta: SaveSlotMeta = {
+      slotId,
+      label,
+      townName: state.townName?.trim() || '橡木谷鎮',
+      savedAt: new Date().toLocaleString('zh-TW', { hour12: false }),
+      updatedAt: Date.now(),
+      day: state.day,
+      population: state.townies.length,
+      gold: Math.floor(state.resources.gold),
+      happiness: Math.round(state.economy.happiness),
+      syncStatus: signedIn ? 'pending' : 'local',
+      byteSize: payloadGz.length,
     };
-    localStorage.setItem(storageKey(slotId), JSON.stringify(payload));
+    const record: StoredSaveRecord = { slotId, meta, payloadGz };
+    await putSaveRecord(record);
+
+    if (signedIn && cloudAdapter) {
+      try {
+        const pushed = await cloudAdapter.pushSave(record);
+        if (pushed) {
+          record.meta.syncStatus = 'synced';
+          await putSaveRecord(record);
+        }
+      } catch (cloudErr) {
+        console.warn('Cloud push deferred (offline or error):', cloudErr);
+      }
+    }
     return true;
   } catch (err) {
     console.error('Failed to save slot:', err);
@@ -206,67 +264,145 @@ export function saveToSlot(slotId: string, label: string, state: GameState): boo
   }
 }
 
-export function loadFromSlot(slotId: string): GameState | null {
+export async function loadFromSlot(slotId: string): Promise<GameState | null> {
   try {
-    const raw = localStorage.getItem(storageKey(slotId));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { meta?: SaveSlotMeta; state?: any };
-    if (!parsed?.state) return null;
-    const tiles = unpackTiles(parsed.state);
-    if (!tiles) return null;
-    parsed.state.tiles = tiles;
-    delete parsed.state.packedTiles;
-    return sanitizeLoadedState(parsed.state as GameState);
+    await migrateLegacyLocalStorage();
+    let record = await getSaveRecord(slotId);
+    if (!record && isCloudSignedIn() && cloudAdapter) {
+      record = await cloudAdapter.pullSave(slotId);
+      if (record) {
+        await putSaveRecord(record);
+      }
+    }
+    if (!record) return null;
+    return await decodeStoredRecord(record);
   } catch (err) {
     console.error('Failed to load slot:', err);
     return null;
   }
 }
 
-export function deleteSlot(slotId: string): void {
-  localStorage.removeItem(storageKey(slotId));
-}
-
-export function clearAllSaves(): void {
-  for (const id of [AUTOSAVE_SLOT, ...MANUAL_SLOTS]) {
-    localStorage.removeItem(storageKey(id));
-  }
-}
-
-export function hasRawSlot(slotId: string): boolean {
+export async function loadFromCloudSlot(slotId: string): Promise<GameState | null> {
   try {
-    return localStorage.getItem(storageKey(slotId)) !== null;
-  } catch {
-    return false;
+    if (!cloudAdapter) return null;
+    const record = await cloudAdapter.pullSave(slotId);
+    if (!record) return null;
+    await putSaveRecord(record);
+    return await decodeStoredRecord(record);
+  } catch (err) {
+    console.error('Failed to load cloud slot:', err);
+    return null;
   }
 }
 
-export function listAllSlotMeta(): Record<string, SaveSlotMeta | null> {
-  const result: Record<string, SaveSlotMeta | null> = {};
-  for (const id of [AUTOSAVE_SLOT, ...MANUAL_SLOTS]) {
+export async function pushLocalSlotToCloud(slotId: string): Promise<boolean> {
+  if (!isCloudSignedIn() || !cloudAdapter) return false;
+  const record = await getSaveRecord(slotId);
+  if (!record) return false;
+  const pushed = await cloudAdapter.pushSave(record);
+  if (pushed) {
+    record.meta.syncStatus = 'synced';
+    await putSaveRecord(record);
+  }
+  return pushed;
+}
+
+export async function syncAllPendingSlots(): Promise<{ uploaded: number; failed: number }> {
+  if (!isCloudSignedIn() || !cloudAdapter) return { uploaded: 0, failed: 0 };
+  await migrateLegacyLocalStorage();
+  const records = await getAllSaveRecords();
+  let uploaded = 0;
+  let failed = 0;
+  for (const rec of records) {
+    if (rec.meta.syncStatus === 'synced') continue;
     try {
-      const raw = localStorage.getItem(storageKey(id));
-      if (!raw) {
-        result[id] = null;
-      } else {
-        const parsed = JSON.parse(raw) as { meta?: SaveSlotMeta; state?: any };
-        if (
-          !parsed?.state ||
-          (!Array.isArray(parsed.state.tiles) && !parsed.state.packedTiles)
-        ) {
-          result[id] = null;
-        } else {
-          result[id] = parsed.meta
-            ? {
-                ...parsed.meta,
-                townName: parsed.meta.townName?.trim() || parsed.state?.townName?.trim() || '橡木谷鎮',
-              }
-            : null;
-        }
+      const ok = await cloudAdapter.pushSave(rec);
+      if (ok) {
+        rec.meta.syncStatus = 'synced';
+        await putSaveRecord(rec);
+        uploaded++;
       }
     } catch {
-      result[id] = null;
+      failed++;
     }
+  }
+  return { uploaded, failed };
+}
+
+export async function deleteSlot(slotId: string): Promise<void> {
+  await deleteSaveRecord(slotId);
+  if (isCloudSignedIn() && cloudAdapter) {
+    try {
+      await cloudAdapter.deleteSave(slotId);
+    } catch (err) {
+      console.warn('Cloud delete failed:', err);
+    }
+  }
+}
+
+export async function clearAllSaves(): Promise<void> {
+  await clearAllSaveRecords();
+  if (isCloudSignedIn() && cloudAdapter) {
+    for (const id of [AUTOSAVE_SLOT, ...MANUAL_SLOTS]) {
+      try {
+        await cloudAdapter.deleteSave(id);
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
+export async function listAllSlotMeta(): Promise<Record<string, MergedSlotMeta | null>> {
+  await migrateLegacyLocalStorage();
+  const localRecords = await getAllSaveRecords();
+  const localMap = new Map<string, StoredSaveRecord>();
+  for (const rec of localRecords) {
+    localMap.set(rec.slotId, rec);
+  }
+
+  let cloudMap: Record<string, SaveSlotMeta> = {};
+  if (isCloudSignedIn() && cloudAdapter) {
+    try {
+      cloudMap = await cloudAdapter.fetchMetas();
+    } catch (err) {
+      console.warn('Failed to fetch cloud metas:', err);
+    }
+  }
+
+  const result: Record<string, MergedSlotMeta | null> = {};
+  for (const id of [AUTOSAVE_SLOT, ...MANUAL_SLOTS]) {
+    const localRec = localMap.get(id);
+    const cloudMeta = cloudMap[id];
+
+    if (!localRec && !cloudMeta) {
+      result[id] = null;
+      continue;
+    }
+
+    if (!localRec && cloudMeta) {
+      result[id] = {
+        ...cloudMeta,
+        townName: cloudMeta.townName?.trim() || '橡木谷鎮',
+        syncStatus: 'cloud_only',
+        cloudUpdatedAt: cloudMeta.updatedAt,
+      };
+      continue;
+    }
+
+    const localMeta = localRec!.meta;
+    const localTs = localMeta.updatedAt ?? 0;
+    const cloudTs = cloudMeta?.updatedAt ?? 0;
+    const cloudIsNewer = Boolean(cloudMeta && cloudTs > localTs + 1500);
+    const hasConflict = Boolean(cloudMeta && Math.abs(cloudTs - localTs) > 1500);
+
+    result[id] = {
+      ...localMeta,
+      townName: localMeta.townName?.trim() || '橡木谷鎮',
+      cloudUpdatedAt: cloudMeta?.updatedAt,
+      hasConflict,
+      cloudIsNewer,
+    };
   }
   return result;
 }

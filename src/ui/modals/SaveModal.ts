@@ -1,15 +1,27 @@
 import { GameState } from '../../core/types';
 import {
+  getCurrentCloudUser,
+  signInWithGoogle,
+  signOutGoogle,
+} from '../../storage/CloudSync';
+import {
+  isCloudSyncConfigured,
+  isSingleFileOfflineProtocol,
+} from '../../storage/FirebaseConfig';
+import {
   AUTOSAVE_SLOT,
   MANUAL_SLOTS,
+  MergedSlotMeta,
   clearAllSaves,
   deleteSlot,
   exportStateJson,
-  hasRawSlot,
   importStateJson,
   listAllSlotMeta,
+  loadFromCloudSlot,
   loadFromSlot,
+  pushLocalSlotToCloud,
   saveToSlot,
+  syncAllPendingSlots,
 } from '../../storage/SaveManager';
 
 export interface SaveModalDeps {
@@ -36,29 +48,110 @@ export interface SaveModalDeps {
   }) => void;
 }
 
-export function renderSaveModal(content: HTMLElement, deps: SaveModalDeps): void {
-  const metas = listAllSlotMeta();
+function formatSyncBadge(m: MergedSlotMeta): string {
+  const sizeKb = m.byteSize ? ` · ${Math.max(1, Math.round(m.byteSize / 1024))}KB` : '';
+  if (m.syncStatus === 'cloud_only') {
+    return `<span class="sync-badge cloud">☁️ 僅雲端${sizeKb}</span>`;
+  }
+  if (m.cloudIsNewer) {
+    return `<span class="sync-badge warn">⚠️ 雲端較新${sizeKb}</span>`;
+  }
+  if (m.syncStatus === 'synced') {
+    return `<span class="sync-badge synced">☁️ 已同步${sizeKb}</span>`;
+  }
+  if (m.syncStatus === 'pending') {
+    return `<span class="sync-badge pending">⏳ 待上傳${sizeKb}</span>`;
+  }
+  return `<span class="sync-badge local">📱 本機${sizeKb}</span>`;
+}
+
+function renderCloudBannerHtml(): string {
+  if (isSingleFileOfflineProtocol()) {
+    return `
+      <div class="cloud-sync-box muted">
+        <div><strong>📴 離線單檔版模式</strong></div>
+        <div class="cloud-sync-sub">已啟用 IndexedDB + Gzip 大容量本機存檔；Google 帳號雲端同步僅支援線上版。</div>
+      </div>
+    `;
+  }
+  if (!isCloudSyncConfigured()) {
+    return `
+      <div class="cloud-sync-box muted">
+        <div><strong>☁️ 雲端同步準備就緒（待設定 Firebase 專案）</strong></div>
+        <div class="cloud-sync-sub">已啟用 IndexedDB + Gzip 大容量本機存檔；填入 Firebase 設定後即可綁定 Google 帳號跨裝置同步。</div>
+      </div>
+    `;
+  }
+  const user = getCurrentCloudUser();
+  if (!user) {
+    return `
+      <div class="cloud-sync-box">
+        <div>
+          <div><strong>☁️ Google 雲端存檔同步</strong></div>
+          <div class="cloud-sync-sub">綁定 Google 帳號，跨裝置同步城鎮進度並突破瀏覽器空間限制</div>
+        </div>
+        <button class="btn-small btn-primary" id="btn-cloud-signin">🔵 綁定 Google 帳號</button>
+      </div>
+    `;
+  }
+  return `
+    <div class="cloud-sync-box connected">
+      <div class="cloud-user-row">
+        ${user.photoURL ? `<img class="cloud-avatar" src="${user.photoURL}" alt="" referrerpolicy="no-referrer" />` : '<span style="font-size:20px">👤</span>'}
+        <div>
+          <div><strong>${user.displayName}</strong> <span class="sync-badge synced">已連線</span></div>
+          <div class="cloud-sync-sub">${user.email}</div>
+        </div>
+      </div>
+      <div class="cloud-user-actions">
+        <button class="btn-small btn-primary" id="btn-cloud-sync-all">🔄 立即同步</button>
+        <button class="btn-small" id="btn-cloud-signout">登出</button>
+      </div>
+    </div>
+  `;
+}
+
+export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps): Promise<void> {
+  content.innerHTML = `
+    <div class="modal-header">
+      <h3>💾 城鎮存檔管理</h3>
+      <button class="insp-close" id="modal-close-btn">✕</button>
+    </div>
+    <div class="modal-scroll-body" id="save-modal-body">
+      ${renderCloudBannerHtml()}
+      <div class="setting-sub" style="padding:12px 4px">讀取存檔清單中...</div>
+    </div>
+  `;
+  content.querySelector('#modal-close-btn')?.addEventListener('click', deps.onClose);
+
+  const metas = await listAllSlotMeta();
+  const bodyEl = content.querySelector('#save-modal-body');
+  if (!bodyEl) return;
+
   const canSaveCurrent = !deps.isOnHome();
+  const cloudUser = getCurrentCloudUser();
 
   const renderRow = (slotId: string, defaultLabel: string, allowOverwrite: boolean) => {
     const m = metas[slotId];
-    const rawExists = hasRawSlot(slotId);
     const info = m
       ? `第 ${m.day} 天 ｜ 人口 ${m.population} ｜ 💰${m.gold} ｜ ${m.savedAt}`
-      : rawExists
-        ? '⚠️ 舊版或損毀存檔（建議刪除）'
-        : '（空欄位）';
+      : '（空欄位）';
     const slotTitle = m ? `🏰 ${m.townName || '橡木谷鎮'} · ${defaultLabel}` : defaultLabel;
+    const badge = m ? formatSyncBadge(m) : '';
+    const canUploadLocal = Boolean(
+      cloudUser && m && (m.syncStatus === 'local' || m.syncStatus === 'pending')
+    );
     return `
       <div class="save-slot">
         <div class="save-slot-info">
-          <div class="save-slot-title">${slotTitle}</div>
+          <div class="save-slot-title">${slotTitle} ${badge}</div>
           <div class="save-slot-sub">${info}</div>
         </div>
         <div class="save-slot-btns">
           ${allowOverwrite && canSaveCurrent ? `<button class="btn-small" data-save-slot="${slotId}" data-label="${defaultLabel}">存檔</button>` : ''}
+          ${canUploadLocal ? `<button class="btn-small" data-upload-slot="${slotId}" title="上傳至 Google 雲端">☁️ 上傳</button>` : ''}
           ${m ? `<button class="btn-small btn-primary" data-load-slot="${slotId}">讀檔</button>` : ''}
-          ${m || rawExists ? `<button class="btn-small btn-danger" data-del-slot="${slotId}">刪除</button>` : ''}
+          ${m ? `<button class="btn-small btn-danger" data-del-slot="${slotId}">刪除</button>` : ''}
         </div>
       </div>
     `;
@@ -69,80 +162,130 @@ export function renderSaveModal(content: HTMLElement, deps: SaveModalDeps): void
     ...MANUAL_SLOTS.map((id, idx) => renderRow(id, `手動存檔 ${idx + 1}`, true)),
   ].join('');
 
-  const hasAnySave = [AUTOSAVE_SLOT, ...MANUAL_SLOTS].some((id) => hasRawSlot(id));
+  const hasAnySave = [AUTOSAVE_SLOT, ...MANUAL_SLOTS].some((id) => Boolean(metas[id]));
 
-  content.innerHTML = `
-    <div class="modal-header">
-      <h3>💾 城鎮存檔管理</h3>
-      <button class="insp-close" id="modal-close-btn">✕</button>
-    </div>
-    <div class="modal-scroll-body">
-      <div class="save-list">${rowsHtml}</div>
-      <div class="save-extra">
-        ${canSaveCurrent ? '<button class="btn-small" id="btn-export-json">匯出存檔碼</button>' : ''}
-        <button class="btn-small" id="btn-import-json">匯入存檔碼</button>
-        ${hasAnySave ? '<button class="btn-small btn-danger" id="btn-clear-all-saves">🗑️ 清除全部存檔</button>' : ''}
-      </div>
+  bodyEl.innerHTML = `
+    ${renderCloudBannerHtml()}
+    <div class="save-list">${rowsHtml}</div>
+    <div class="save-extra">
+      ${canSaveCurrent ? '<button class="btn-small" id="btn-export-json">匯出存檔碼</button>' : ''}
+      <button class="btn-small" id="btn-import-json">匯入存檔碼</button>
+      ${hasAnySave ? '<button class="btn-small btn-danger" id="btn-clear-all-saves">🗑️ 清除全部存檔</button>' : ''}
     </div>
   `;
 
-  content.querySelector('#modal-close-btn')?.addEventListener('click', deps.onClose);
+  bodyEl.querySelector('#btn-cloud-signin')?.addEventListener('click', async () => {
+    try {
+      const user = await signInWithGoogle();
+      if (user) {
+        deps.onLog('info', `☁️ 已綁定 Google 帳號「${user.displayName}」，正在同步存檔清單...`);
+        await renderSaveModal(content, deps);
+        deps.onRefreshHomeContinue();
+      }
+    } catch (err: any) {
+      deps.onLog('alert', `Google 登入失敗：${err?.message ?? '請稍後再試'}`);
+    }
+  });
 
-  content.querySelectorAll<HTMLButtonElement>('[data-save-slot]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const ok = saveToSlot(btn.dataset.saveSlot!, btn.dataset.label!, deps.getState());
+  bodyEl.querySelector('#btn-cloud-signout')?.addEventListener('click', async () => {
+    await signOutGoogle();
+    deps.onLog('info', '已登出 Google 雲端存檔帳號');
+    await renderSaveModal(content, deps);
+    deps.onRefreshHomeContinue();
+  });
+
+  bodyEl.querySelector('#btn-cloud-sync-all')?.addEventListener('click', async () => {
+    const res = await syncAllPendingSlots();
+    deps.onLog(
+      'info',
+      res.failed > 0
+        ? `☁️ 已上傳 ${res.uploaded} 筆存檔，${res.failed} 筆待重試`
+        : `☁️ 雲端同步完成（本次上傳 ${res.uploaded} 筆）`
+    );
+    await renderSaveModal(content, deps);
+    deps.onRefreshHomeContinue();
+  });
+
+  bodyEl.querySelectorAll<HTMLButtonElement>('[data-save-slot]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const ok = await saveToSlot(btn.dataset.saveSlot!, btn.dataset.label!, deps.getState());
       deps.onLog(ok ? 'info' : 'alert', ok ? `已儲存至「${btn.dataset.label}」` : '存檔失敗');
-      renderSaveModal(content, deps);
+      await renderSaveModal(content, deps);
       deps.onRefreshHomeContinue();
     });
   });
 
-  content.querySelectorAll<HTMLButtonElement>('[data-load-slot]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const loaded = loadFromSlot(btn.dataset.loadSlot!);
-      if (loaded) {
-        deps.setState(loaded);
-        if (deps.isOnHome()) deps.enterGame();
-        deps.onLog('info', '讀檔成功！城鎮已恢復運作');
-        deps.onClose();
-      } else {
-        deps.onLog('alert', '讀檔失敗：可能為舊版不相容存檔，請點擊「刪除」移除');
-      }
+  bodyEl.querySelectorAll<HTMLButtonElement>('[data-upload-slot]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const ok = await pushLocalSlotToCloud(btn.dataset.uploadSlot!);
+      deps.onLog(ok ? 'info' : 'alert', ok ? '☁️ 已上傳至 Google 雲端' : '☁️ 上傳失敗，請檢查網路');
+      await renderSaveModal(content, deps);
     });
   });
 
-  content.querySelectorAll<HTMLButtonElement>('[data-del-slot]').forEach((btn) => {
+  bodyEl.querySelectorAll<HTMLButtonElement>('[data-load-slot]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const slotId = btn.dataset.loadSlot!;
+      const meta = metas[slotId];
+      const finishLoad = (loaded: GameState | null) => {
+        if (loaded) {
+          deps.setState(loaded);
+          if (deps.isOnHome()) deps.enterGame();
+          deps.onLog('info', `讀檔成功！已載入「${loaded.townName || '橡木谷鎮'}」`);
+          deps.onClose();
+        } else {
+          deps.onLog('alert', '讀檔失敗：存檔資料異常');
+        }
+      };
+
+      if (meta?.cloudIsNewer) {
+        deps.openConfirmDialog({
+          title: '☁️ 偵測到較新的雲端存檔',
+          body: '雲端上的此欄位進度比本機更新，要下載並載入雲端存檔嗎？',
+          confirmLabel: '載入雲端進度',
+          onConfirm: async () => {
+            finishLoad(await loadFromCloudSlot(slotId));
+          },
+        });
+        return;
+      }
+
+      finishLoad(await loadFromSlot(slotId));
+    });
+  });
+
+  bodyEl.querySelectorAll<HTMLButtonElement>('[data-del-slot]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const slotId = btn.dataset.delSlot!;
       deps.openConfirmDialog({
         title: '🗑️ 刪除存檔',
-        body: '確定要永久刪除此存檔欄位嗎？此動作無法復原。',
+        body: '確定要永久刪除此存檔欄位（含雲端備份）嗎？此動作無法復原。',
         confirmLabel: '確認刪除',
         danger: true,
-        onConfirm: () => {
-          deleteSlot(slotId);
-          renderSaveModal(content, deps);
+        onConfirm: async () => {
+          await deleteSlot(slotId);
+          await renderSaveModal(content, deps);
           deps.onRefreshHomeContinue();
         },
       });
     });
   });
 
-  content.querySelector('#btn-clear-all-saves')?.addEventListener('click', () => {
+  bodyEl.querySelector('#btn-clear-all-saves')?.addEventListener('click', () => {
     deps.openConfirmDialog({
       title: '🗑️ 清除全部存檔',
-      body: '確定要清空所有自動與手動存檔嗎？舊版或損毀的存檔都會一併移除。',
+      body: '確定要清空所有自動與手動存檔（含雲端備份）嗎？此動作無法復原。',
       confirmLabel: '全部清除',
       danger: true,
-      onConfirm: () => {
-        clearAllSaves();
-        renderSaveModal(content, deps);
+      onConfirm: async () => {
+        await clearAllSaves();
+        await renderSaveModal(content, deps);
         deps.onRefreshHomeContinue();
       },
     });
   });
 
-  content.querySelector('#btn-export-json')?.addEventListener('click', () => {
+  bodyEl.querySelector('#btn-export-json')?.addEventListener('click', () => {
     const code = exportStateJson(deps.getState());
     navigator.clipboard?.writeText(code).then(
       () => {
@@ -160,7 +303,7 @@ export function renderSaveModal(content: HTMLElement, deps: SaveModalDeps): void
     );
   });
 
-  content.querySelector('#btn-import-json')?.addEventListener('click', () => {
+  bodyEl.querySelector('#btn-import-json')?.addEventListener('click', () => {
     deps.openInputDialog({
       title: '📥 匯入存檔碼',
       body: '請貼上之前匯出的 JSON 存檔碼：',

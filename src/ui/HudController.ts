@@ -52,6 +52,7 @@ import {
   getTile,
 } from '../world/WorldMap';
 import { AUTOSAVE_SLOT, MANUAL_SLOTS, listAllSlotMeta, loadFromSlot } from '../storage/SaveManager';
+import { subscribeCloudAuth } from '../storage/CloudSync';
 import { refreshResourcesModalLive, renderResourcesModal } from './modals/ResourcesModal';
 import {
   refreshTradeModalLive,
@@ -194,6 +195,12 @@ export class HudController {
     const plankIconEl = this.el('icon-plank');
     if (plankIconEl) plankIconEl.innerHTML = RESOURCES.plank.htmlIcon;
     this.refreshHomeContinueButton();
+    subscribeCloudAuth(() => {
+      void this.refreshHomeContinueButton();
+      if (this.activeModal === 'save') {
+        this.renderActiveModal();
+      }
+    });
     this.refresh();
   }
 
@@ -217,8 +224,8 @@ export class HudController {
     this.refresh();
   }
 
-  private refreshHomeContinueButton(): void {
-    const metas = listAllSlotMeta();
+  private async refreshHomeContinueButton(): Promise<void> {
+    const metas = await listAllSlotMeta();
     const hasAuto = Boolean(metas[AUTOSAVE_SLOT]);
     const hasAnyManual = MANUAL_SLOTS.some((id) => Boolean(metas[id]));
     const btn = this.el('btn-home-continue');
@@ -300,12 +307,15 @@ export class HudController {
         });
       });
 
-    this.el('btn-home-continue').addEventListener('click', () => {
+    this.el('btn-home-continue').addEventListener('click', async () => {
       this.sound.playClick();
-      const loaded =
-        loadFromSlot(AUTOSAVE_SLOT) ??
-        MANUAL_SLOTS.map((id) => loadFromSlot(id)).find((s) => s !== null) ??
-        null;
+      let loaded = await loadFromSlot(AUTOSAVE_SLOT);
+      if (!loaded) {
+        for (const id of MANUAL_SLOTS) {
+          loaded = await loadFromSlot(id);
+          if (loaded) break;
+        }
+      }
       if (loaded) {
         this.cb.setState(loaded);
         this.enterGame();
