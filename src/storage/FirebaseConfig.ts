@@ -6,12 +6,12 @@ const env: Record<string, string | undefined> =
   (typeof import.meta !== 'undefined' && (import.meta as any).env) || {};
 
 export const FIREBASE_CONFIG = {
-  apiKey: env.VITE_FIREBASE_API_KEY ?? '',
-  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN ?? '',
-  projectId: env.VITE_FIREBASE_PROJECT_ID ?? '',
-  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET ?? '',
-  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID ?? '',
-  appId: env.VITE_FIREBASE_APP_ID ?? '',
+  apiKey: env.VITE_FIREBASE_API_KEY || 'AIzaSyCOTIvROCuOfdjlmVi5ZwYlvIyiPlM7XdM',
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || 'medieval-town-96b7f.firebaseapp.com',
+  projectId: env.VITE_FIREBASE_PROJECT_ID || 'medieval-town-96b7f',
+  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET || 'medieval-town-96b7f.firebasestorage.app',
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID || '84628425707',
+  appId: env.VITE_FIREBASE_APP_ID || '1:84628425707:web:212ec814aa90c8a94aa7ae',
 };
 
 export function isSingleFileOfflineProtocol(): boolean {
