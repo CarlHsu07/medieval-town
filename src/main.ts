@@ -30,6 +30,7 @@ import {
   executeTradeCart,
   setAutoTradeRule,
   toggleAutoTradeRuleEnabled,
+  toggleRequestedResource,
 } from './simulation/TradeSystem';
 import { cancelTownieJob, tickTownies } from './simulation/TownieAI';
 import { tickEconomy } from './simulation/EconomySystem';
@@ -40,7 +41,7 @@ import { Camera2D } from './render/Camera2D';
 import { BuildPreviewState, IsoRenderer } from './render/IsoRenderer';
 import { MiniMap } from './render/MiniMap';
 import { PointerManager } from './input/PointerManager';
-import { AUTOSAVE_SLOT, initSaveStorage, saveToSlot } from './storage/SaveManager';
+import { AUTOSAVE_SLOT, initSaveStorage, saveToSlot, syncAllPendingSlots } from './storage/SaveManager';
 import { initCloudSyncAdapter } from './storage/CloudSync';
 import { HudController } from './ui/HudController';
 
@@ -53,7 +54,7 @@ function bootstrap(): void {
   if (!ctx) throw new Error('HTML5 Canvas 2D context not available');
 
   const bus = new EventBus();
-  initCloudSyncAdapter();
+  initCloudSyncAdapter(syncAllPendingSlots);
   void initSaveStorage();
   const messageLog = new MessageLog();
   const sound = new SoundSynth();
@@ -174,13 +175,8 @@ function bootstrap(): void {
       const tier = toolMode.buildingType === 'cobble_road' ? 2 : 1;
       if (!preview.roadStart && preview.roadCursor) {
         const t = getTile(state, preview.roadCursor.x, preview.roadCursor.y);
-        if (
-          !t ||
-          t.terrain === 'stone' ||
-          t.terrain === 'clay' ||
-          t.buildingId !== null
-        ) {
-          bus.emit('log:message', { message: '起點不可設在礦脈或建築上', category: 'alert' });
+        if (!t || t.buildingId !== null) {
+          bus.emit('log:message', { message: '起點不可設在建築上', category: 'alert' });
           sound.playAlert();
           return;
         }
@@ -354,13 +350,8 @@ function bootstrap(): void {
         if (isRoadBuildingType(toolMode.buildingType)) {
           if (!isInBounds(tile.x, tile.y, state.mapSize)) return;
           const t = getTile(state, tile.x, tile.y);
-          if (
-            !t ||
-            t.terrain === 'stone' ||
-            t.terrain === 'clay' ||
-            t.buildingId !== null
-          ) {
-            bus.emit('log:message', { message: '無法在礦脈或建築上鋪設道路／橋樑', category: 'alert' });
+          if (!t || t.buildingId !== null) {
+            bus.emit('log:message', { message: '無法在建築上鋪設道路／橋樑', category: 'alert' });
             sound.playAlert();
             return;
           }
@@ -550,6 +541,7 @@ function bootstrap(): void {
       setAutoTradeRule(state, bus, res, { sellAbove, buyBelow });
     },
     onToggleAutoTradeRuleEnabled: (res) => toggleAutoTradeRuleEnabled(state, bus, res),
+    onToggleRequestedResource: (res) => toggleRequestedResource(state, bus, res),
     onRepairBuilding: (buildingId) => {
       repairDamagedBuilding(state, bus, buildingId);
     },

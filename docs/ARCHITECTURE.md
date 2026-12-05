@@ -1,6 +1,6 @@
 # 《中世紀小鎮 Medieval Town》完整技術架構與開發指南 (Architecture & Developer Spec)
 
-> 本文件整併原設計文件與 `v1.0–v2.5.0` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
+> 本文件整併原設計文件與 `v1.0–v2.6.0` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
 
 ---
 
@@ -10,7 +10,7 @@
 | :--- | :--- |
 | **遊戲類型** | 2D 等角（2:1 Isometric）中世紀城鎮模擬經營遊戲 |
 | **技術架構** | Zero-Framework Vanilla **TypeScript** + **HTML5 Canvas 2D** + **Vite 5** |
-| **核心規模** | **48 種建築（7 大目錄分類）**、**35 種物資（含煙燻魚乾）**、**4 類有限礦脈**、馬車驛站 Lv1-3 多商人自動送貨、民宅暖爐儲備、動態多工位排程 |
+| **核心規模** | **54 種建築（7 大目錄分類）**、**43 種物資（含葡萄／葡萄酒／蜂蜜／蜂蠟／蠟燭／鮮奶／起司）**、**4 類地下不擋路礦脈**、Firebase Google 雲端存檔同步、馬車驛站多站協同與進口許願清單、公共建築服務容量機制 |
 | **部署模式** | 1) PWA 靜態站台（`dist/` + `sw.js` + `version.json`）<br/>2) 單檔離線版（`dist-single/index.html` via `vite-plugin-singlefile`） |
 | **品質把關** | 無頭模擬核心測試（`node:test`）、嚴格型別檢查（`tsc --noEmit`）、390×844 行動端實機 E2E 驗證 |
 

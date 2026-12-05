@@ -241,7 +241,6 @@ export function planRoadPath(
   const canPlaceOrTraverseRoad = (x: number, y: number): boolean => {
     const t = getTile(state, x, y);
     if (!t) return false;
-    if (t.terrain === 'stone' || t.terrain === 'clay') return false;
     if (t.buildingId !== null) return false;
     return true;
   };

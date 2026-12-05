@@ -47,6 +47,14 @@ export type ResourceType =
   | 'pig'
   | 'herbs'
   | 'ale'
+  | 'grapes'
+  | 'grape_juice'
+  | 'wine'
+  | 'honey'
+  | 'beeswax'
+  | 'candles'
+  | 'milk'
+  | 'cheese'
   | 'wool'
   | 'fabric'
   | 'clothes'
@@ -82,6 +90,9 @@ export type BuildingType =
   | 'hunter_lodge'
   | 'farm'
   | 'herb_garden'
+  | 'vineyard'
+  | 'apiary'
+  | 'dairy_farm'
   | 'sheep_farm'
   | 'pig_farm'
   | 'quarry'
@@ -98,6 +109,9 @@ export type BuildingType =
   | 'butcher'
   | 'smokehouse'
   | 'brewery'
+  | 'winery'
+  | 'chandler'
+  | 'cheese_dairy'
   | 'weaver'
   | 'tailor'
   | 'tannery'
@@ -215,6 +229,7 @@ export interface BuildingDef {
   requiresWaterAdjacent?: boolean;
   requiresDeposit?: DepositType | DepositType[];
   happinessBonus?: number;
+  serviceCapacity?: number;
   dailyCommerceGold?: number;
   icon: string;
 }
@@ -465,6 +480,7 @@ export interface TradeState {
   autoStageExcess?: boolean;
   offers: CaravanOffer[];
   rules: Partial<Record<ResourceType, AutoTradeRule>>;
+  requestedResources?: ResourceType[];
   dailyUnitsUsed: number;
 }
 

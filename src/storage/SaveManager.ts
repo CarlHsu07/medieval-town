@@ -5,6 +5,7 @@ import {
   CURRENT_SCHEMA_VERSION,
   createDefaultAlmanacState,
   createDefaultTradeState,
+  pickFallbackTownName,
 } from '../simulation/GameState';
 import { compressStringToBase64, decompressBase64ToString } from './Compression';
 import {
@@ -44,7 +45,7 @@ interface PackedTilesV3 {
   v: string; // variant 0..3
   r: string; // roadTier 0..2
   h: [number, number][]; // sparse [tileIdx, treeHealth] where forest & treeHealth < 100
-  d?: [number, number, number][]; // sparse [tileIdx, depositAmount, depositMax] for finite mineral deposits
+  d?: [number, number, number, DepositType?][]; // sparse [tileIdx, depositAmount, depositMax, depositType?]
 }
 
 export interface SavePayload {
@@ -102,7 +103,7 @@ function packStateForSave(state: GameState): Record<string, unknown> {
   const vChars: string[] = [];
   const rChars: string[] = [];
   const hSparse: [number, number][] = [];
-  const dSparse: [number, number, number][] = [];
+  const dSparse: [number, number, number, DepositType?][] = [];
 
   for (let i = 0; i < state.tiles.length; i++) {
     const tile = state.tiles[i];
@@ -116,7 +117,11 @@ function packStateForSave(state: GameState): Record<string, unknown> {
       const defAmt = defaultDepositReserve(tile.depositType, tile.variant);
       const amt = Math.max(0, Math.round(tile.depositAmount ?? defAmt));
       const maxAmt = Math.max(amt, Math.round(tile.depositMax ?? defAmt));
-      dSparse.push([i, amt, maxAmt]);
+      if (tile.terrain === 'forest') {
+        dSparse.push([i, amt, maxAmt, tile.depositType]);
+      } else {
+        dSparse.push([i, amt, maxAmt]);
+      }
     }
   }
 
@@ -155,14 +160,15 @@ function unpackTiles(rawState: any): TileData[] | null {
     }
   }
 
-  const depositMap = new Map<number, [number, number]>();
+  const depositMap = new Map<number, [number, number, DepositType?]>();
   if (Array.isArray(packed.d)) {
     for (const entry of packed.d) {
       if (Array.isArray(entry) && entry.length >= 2) {
         const idx = Number(entry[0]);
         const amt = Math.max(0, Number(entry[1]));
         const maxAmt = Math.max(amt, Number(entry[2] ?? amt));
-        depositMap.set(idx, [amt, maxAmt]);
+        const depOverride = typeof entry[3] === 'string' ? (entry[3] as DepositType) : undefined;
+        depositMap.set(idx, [amt, maxAmt, depOverride]);
       }
     }
   }
@@ -171,18 +177,21 @@ function unpackTiles(rawState: any): TileData[] | null {
   for (let i = 0; i < size * size; i++) {
     const x = i % size;
     const y = Math.floor(i / size);
-    const { terrain, depositType } = decodeTileChar(packed.t[i]);
+    const decoded = decodeTileChar(packed.t[i]);
+    const terrain: TerrainType =
+      decoded.terrain === 'stone' || decoded.terrain === 'clay' ? 'grass' : decoded.terrain;
     const roadTier = (Number(packed.r?.[i] ?? 0) as 0 | 1 | 2) || 0;
     const variant = Number(packed.v?.[i] ?? 0);
-    const depPair = depositType ? depositMap.get(i) : undefined;
+    const depEntry = depositMap.get(i);
+    const depositType = depEntry?.[2] ?? decoded.depositType;
     const defaultDep = depositType ? defaultDepositReserve(depositType, variant) : undefined;
     tiles[i] = {
       x,
       y,
       terrain,
       depositType,
-      depositAmount: depPair ? depPair[0] : defaultDep,
-      depositMax: depPair ? depPair[1] : defaultDep,
+      depositAmount: depEntry ? depEntry[0] : defaultDep,
+      depositMax: depEntry ? depEntry[1] : defaultDep,
       variant,
       treeHealth: terrain === 'forest' ? (healthMap.get(i) ?? 100) : 0,
       buildingId: null,
@@ -233,7 +242,9 @@ export async function saveToSlot(
     const meta: SaveSlotMeta = {
       slotId,
       label,
-      townName: state.townName?.trim() || '橡木谷鎮',
+      townName: state.townName?.trim() || pickFallbackTownName(slotId),
+      mapSize: state.mapSize,
+      difficulty: state.difficulty ?? 'normal',
       savedAt: new Date().toLocaleString('zh-TW', { hour12: false }),
       updatedAt: Date.now(),
       day: state.day,
@@ -383,7 +394,7 @@ export async function listAllSlotMeta(): Promise<Record<string, MergedSlotMeta |
     if (!localRec && cloudMeta) {
       result[id] = {
         ...cloudMeta,
-        townName: cloudMeta.townName?.trim() || '橡木谷鎮',
+        townName: cloudMeta.townName?.trim() || pickFallbackTownName(id),
         syncStatus: 'cloud_only',
         cloudUpdatedAt: cloudMeta.updatedAt,
       };
@@ -398,7 +409,7 @@ export async function listAllSlotMeta(): Promise<Record<string, MergedSlotMeta |
 
     result[id] = {
       ...localMeta,
-      townName: localMeta.townName?.trim() || '橡木谷鎮',
+      townName: localMeta.townName?.trim() || pickFallbackTownName(id),
       cloudUpdatedAt: cloudMeta?.updatedAt,
       hasConflict,
       cloudIsNewer,
@@ -432,7 +443,9 @@ export function importStateJson(jsonStr: string): GameState | null {
  */
 function sanitizeLoadedState(state: GameState): GameState {
   state.schemaVersion = CURRENT_SCHEMA_VERSION;
-  state.townName = state.townName?.trim() || '橡木谷鎮';
+  state.townName =
+    state.townName?.trim() ||
+    pickFallbackTownName(`${state.mapSize ?? 48}_${state.day ?? 1}_${state.buildings?.length ?? 0}`);
   state.wildlife ??= [];
   state.season ??= 'spring';
   state.year ??= 1;
@@ -463,12 +476,13 @@ function sanitizeLoadedState(state: GameState): GameState {
   state.trade.stagedTargets ??= {};
   state.trade.autoStageExcess ??= true;
   state.trade.rules ??= {};
+  state.trade.requestedResources ??= [];
   state.trade.offers ??= [];
   state.trade.dailyUnitsUsed ??= 0;
   for (const r of RESOURCE_LIST) {
     state.resources[r] ??= 0;
   }
-  state.almanac ??= createDefaultAlmanacState(state.townies?.length ?? 6);
+  state.almanac ??= createDefaultAlmanacState(state.townies?.length ?? 6, state.townName);
   state.almanac.unlockedMilestones ??= ['hamlet'];
   state.almanac.unlockedAchievements ??= [];
   state.almanac.eventsLog ??= [];
@@ -482,6 +496,9 @@ function sanitizeLoadedState(state: GameState): GameState {
     }
     if (tile.terrain === 'clay' && !tile.depositType) {
       tile.depositType = 'clay';
+    }
+    if (tile.terrain === 'stone' || tile.terrain === 'clay') {
+      tile.terrain = 'grass';
     }
     if (tile.depositType) {
       const defAmt = defaultDepositReserve(tile.depositType, tile.variant);

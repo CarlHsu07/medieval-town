@@ -42,18 +42,36 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-export function defaultDepositReserve(deposit: DepositType, variant = 0): number {
+export function defaultDepositReserve(
+  deposit: DepositType,
+  variant = 0,
+  richnessMult = 1
+): number {
   const step = variant & 3;
+  let base = 95 + step * 10;
   switch (deposit) {
     case 'stone':
-      return 95 + step * 10;
+      base = 100 + step * 12;
+      break;
     case 'clay':
-      return 80 + step * 10;
+      base = 85 + step * 10;
+      break;
     case 'iron':
-      return 70 + step * 8;
+      base = 75 + step * 10;
+      break;
     case 'gold':
-      return 48 + step * 7;
+      base = 52 + step * 8;
+      break;
   }
+  return Math.max(25, Math.round(base * richnessMult));
+}
+
+function rollClusterRichness(rand: () => number): number {
+  const r = rand();
+  if (r < 0.22) return 0.65; // 貧礦
+  if (r < 0.68) return 1.0; // 標準礦脈
+  if (r < 0.88) return 2.2; // 富礦
+  return 4.0; // 極富礦脈 (300–550+)
 }
 
 function stampDepositCluster(
@@ -63,23 +81,27 @@ function stampDepositCluster(
   cy: number,
   radius: number,
   deposit: DepositType,
-  rand: () => number
+  rand: () => number,
+  richnessMult?: number
 ): void {
   const center = size / 2;
   const centerClear = Math.max(5.5, size * 0.16);
+  const mult = richnessMult ?? rollClusterRichness(rand);
   let stamped = 0;
   const assignDep = (t: TileData) => {
-    t.terrain = deposit === 'clay' ? 'clay' : 'stone';
+    // Underground vein: keep surface terrain walkable/buildable (grass or forest)
+    if (t.terrain === 'stone' || t.terrain === 'clay') {
+      t.terrain = 'grass';
+    }
     t.depositType = deposit;
-    const amt = defaultDepositReserve(deposit, t.variant);
+    const amt = defaultDepositReserve(deposit, t.variant, mult);
     t.depositAmount = amt;
     t.depositMax = amt;
-    t.treeHealth = 0;
   };
   for (let y = Math.max(1, Math.floor(cy - radius)); y <= Math.min(size - 2, Math.ceil(cy + radius)); y++) {
     for (let x = Math.max(1, Math.floor(cx - radius)); x <= Math.min(size - 2, Math.ceil(cx + radius)); x++) {
       if (Math.hypot(x - center, y - center) <= centerClear) continue;
-      if (Math.hypot(x - cx, y - cy) <= radius + (rand() - 0.5) * 0.5) {
+      if (Math.hypot(x - cx, y - cy) <= radius + (rand() - 0.5) * 0.55) {
         const t = tiles[y * size + x];
         if (!t || t.terrain === 'water') continue;
         assignDep(t);
@@ -99,7 +121,7 @@ function stampDepositCluster(
 
 /**
  * Generates an isometric medieval landscape scaled proportionally across 32..80 map sizes
- * with stone, clay, iron, and gold mineral deposits.
+ * with underground stone, clay, iron, and gold mineral deposits distributed randomly across the map.
  */
 export function generateValleyTiles(
   size = MAP_SIZE,
@@ -122,16 +144,8 @@ export function generateValleyTiles(
 
       if (preset === 'plains') {
         const creek = x + y < Math.max(4.5, size * 0.13) + Math.sin(y * 0.35) * 1.2;
-        const s1 = Math.hypot(x - size * 0.78, y - size * 0.22) < Math.max(2.0, size * 0.06);
-        const s2 = Math.hypot(x - size * 0.22, y - size * 0.78) < Math.max(2.0, size * 0.06);
         if (creek) terrain = 'water';
-        else if (s1) {
-          terrain = 'stone';
-          depositType = 'stone';
-        } else if (s2) {
-          terrain = 'stone';
-          depositType = 'iron';
-        } else if (distCenter > size * 0.32 && rand() < 0.32) terrain = 'forest';
+        else if (distCenter > size * 0.32 && rand() < 0.32) terrain = 'forest';
       } else if (preset === 'archipelago') {
         const cw = Math.max(1.6, size * 0.05);
         const channel1 = Math.abs(x - size * 0.25 + Math.sin(y * 0.25) * 2.0) < cw;
@@ -139,47 +153,21 @@ export function generateValleyTiles(
         const edgeMargin = Math.max(1.6, size * 0.055);
         const edgeWater =
           x < edgeMargin || y < edgeMargin || x > size - edgeMargin - 1 || y > size - edgeMargin - 1;
-        const s1 = Math.hypot(x - size * 0.72, y - size * 0.25) < Math.max(1.9, size * 0.06);
         if ((channel1 || channel2 || edgeWater) && distCenter > centerClear) terrain = 'water';
-        else if (s1) {
-          terrain = 'stone';
-          depositType = 'stone';
-        } else if (distCenter > centerClear && rand() < 0.28) terrain = 'forest';
+        else if (distCenter > centerClear && rand() < 0.28) terrain = 'forest';
       } else if (preset === 'highlands') {
         const stream = x < Math.max(2.2, size * 0.075) + Math.sin(y * 0.28) * 1.2;
-        const sr = Math.max(2.4, size * 0.075);
-        const s1 = Math.hypot(x - size * 0.75, y - size * 0.22) < sr;
-        const s2 = Math.hypot(x - size * 0.24, y - size * 0.74) < sr;
-        const s3 = Math.hypot(x - size * 0.76, y - size * 0.76) < sr * 0.85;
         if (stream) terrain = 'water';
-        else if (s1) {
-          terrain = 'stone';
-          depositType = 'stone';
-        } else if (s2) {
-          terrain = 'stone';
-          depositType = 'iron';
-        } else if (s3) {
-          terrain = 'stone';
-          depositType = 'gold';
-        } else if (distCenter > centerClear && rand() < 0.45) terrain = 'forest';
+        else if (distCenter > centerClear && rand() < 0.45) terrain = 'forest';
       } else {
         // Classic 'valley'
         const riverCenter = Math.max(2.5, size * 0.085) + Math.sin(y * 0.24) * 1.4;
         const isRiver = x < riverCenter || (x === Math.floor(riverCenter) && rand() < 0.35);
         const pondDist = Math.hypot(x - size * 0.84, y - size * 0.82);
         const isPond = pondDist < Math.max(2.6, size * 0.082) + Math.sin(x * 0.7 + y * 0.5) * 0.5;
-        const sr = Math.max(2.2, size * 0.068);
-        const stoneNE = Math.hypot(x - size * 0.76, y - size * 0.2) < sr + (rand() - 0.5) * 0.7;
-        const stoneSW = Math.hypot(x - size * 0.26, y - size * 0.76) < sr + (rand() - 0.5) * 0.7;
 
         if (isRiver || isPond) {
           terrain = 'water';
-        } else if (stoneNE) {
-          terrain = 'stone';
-          depositType = 'stone';
-        } else if (stoneSW) {
-          terrain = 'stone';
-          depositType = 'iron';
         } else if (distCenter > centerClear) {
           const clusterWave =
             Math.sin(x * 0.42 + 0.5) * Math.cos(y * 0.42 - 0.3) +
@@ -193,14 +181,13 @@ export function generateValleyTiles(
       }
 
       const variant = Math.floor(rand() * 4);
-      const depAmt = depositType ? defaultDepositReserve(depositType, variant) : undefined;
       tiles.push({
         x,
         y,
         terrain,
         depositType,
-        depositAmount: depAmt,
-        depositMax: depAmt,
+        depositAmount: undefined,
+        depositMax: undefined,
         variant,
         treeHealth: terrain === 'forest' ? 100 : 0,
         buildingId: null,
@@ -210,7 +197,46 @@ export function generateValleyTiles(
     }
   }
 
-  // Ensure every preset & map size has reachable stone, iron, gold, and clay clusters
+  // Scatter random underground mineral clusters across the entire map
+  const clusterCountBase = Math.max(2, Math.floor(size / 16));
+  const depositCounts: Record<DepositType, number> = {
+    stone: clusterCountBase + (preset === 'highlands' ? 2 : 1),
+    clay: clusterCountBase,
+    iron: clusterCountBase + (preset === 'highlands' ? 2 : 0),
+    gold: Math.max(2, Math.floor(clusterCountBase * 0.75) + (preset === 'highlands' ? 1 : 0)),
+  };
+
+  for (const dep of ['stone', 'clay', 'iron', 'gold'] as DepositType[]) {
+    const count = depositCounts[dep];
+    for (let i = 0; i < count; i++) {
+      for (let attempt = 0; attempt < 25; attempt++) {
+        const rx = 2 + Math.floor(rand() * (size - 4));
+        const ry = 2 + Math.floor(rand() * (size - 4));
+        if (Math.hypot(rx - center, ry - center) <= centerClear) continue;
+        const t = tiles[ry * size + rx];
+        if (!t || t.terrain === 'water') continue;
+        if (dep === 'clay' && attempt < 15) {
+          // Slight preference for riverbanks on early attempts, otherwise anywhere
+          let nearWater = false;
+          for (let oy = -2; oy <= 2 && !nearWater; oy++) {
+            for (let ox = -2; ox <= 2; ox++) {
+              const nt = tiles[(ry + oy) * size + (rx + ox)];
+              if (nt && nt.terrain === 'water') {
+                nearWater = true;
+                break;
+              }
+            }
+          }
+          if (!nearWater) continue;
+        }
+        const radius = dep === 'gold' ? 1.15 + rand() * 0.65 : 1.35 + rand() * 0.9;
+        stampDepositCluster(tiles, size, rx, ry, radius, dep, rand);
+        break;
+      }
+    }
+  }
+
+  // Guarantee every preset & map size has at least 1 reachable cluster of each deposit type
   const hasDep = (d: DepositType) => tiles.some((t) => t.depositType === d);
   const ensureDeposit = (
     d: DepositType,
@@ -223,7 +249,7 @@ export function generateValleyTiles(
     if (preferWaterBank) {
       const bank = tiles.find((t) => {
         if (t.x < 2 || t.y < 2 || t.x > size - 3 || t.y > size - 3) return false;
-        if (t.terrain !== 'grass' && t.terrain !== 'forest') return false;
+        if (t.terrain === 'water') return false;
         if (Math.hypot(t.x - center, t.y - center) <= centerClear) return false;
         for (let oy = -1; oy <= 1; oy++) {
           for (let ox = -1; ox <= 1; ox++) {
@@ -238,15 +264,11 @@ export function generateValleyTiles(
       }
     }
     if (!hasDep(d)) {
-      stampDepositCluster(tiles, size, prefX, prefY, radius, d, rand);
-    }
-    if (!hasDep(d)) {
-      // Scan interior grass/forest tiles closest to preferred coordinates outside centerClear
       let bestTile: TileData | null = null;
       let bestDist = Infinity;
       for (const t of tiles) {
         if (t.x < 2 || t.y < 2 || t.x > size - 3 || t.y > size - 3) continue;
-        if (t.terrain !== 'grass' && t.terrain !== 'forest') continue;
+        if (t.terrain === 'water') continue;
         if (Math.hypot(t.x - center, t.y - center) <= centerClear) continue;
         const dist = Math.hypot(t.x - prefX, t.y - prefY);
         if (dist < bestDist) {
@@ -263,12 +285,7 @@ export function generateValleyTiles(
   const rSmall = Math.max(1.3, size * 0.036);
   ensureDeposit('stone', size * 0.72, size * 0.24, rSmall);
   ensureDeposit('iron', size * 0.26, size * 0.72, rSmall);
-  ensureDeposit(
-    'gold',
-    preset === 'archipelago' ? size * 0.68 : size * 0.82,
-    preset === 'archipelago' ? size * 0.62 : size * 0.52,
-    Math.max(1.2, size * 0.03)
-  );
+  ensureDeposit('gold', size * 0.76, size * 0.56, Math.max(1.2, size * 0.03));
   ensureDeposit('clay', Math.floor(size * 0.22), Math.floor(size * 0.34), Math.max(1.3, size * 0.034), true);
 
   return tiles;
@@ -278,7 +295,6 @@ export function isTileWalkable(state: GameState, x: number, y: number): boolean 
   const tile = getTile(state, x, y);
   if (!tile) return false;
   if (tile.terrain === 'water' && getTileRoadTier(tile) === 0) return false;
-  if (tile.terrain === 'stone' || tile.terrain === 'clay') return false;
   if (tile.buildingId !== null) return false;
   return true;
 }
@@ -414,7 +430,9 @@ export function consumeNearbyDeposit(
   if (next <= 0) {
     bestTile.depositAmount = 0;
     bestTile.depositType = undefined;
-    bestTile.terrain = 'grass';
+    if (bestTile.terrain === 'stone' || bestTile.terrain === 'clay') {
+      bestTile.terrain = 'grass';
+    }
     depleted = true;
   }
   return { ok: true, depleted };

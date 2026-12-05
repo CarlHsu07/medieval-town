@@ -52,7 +52,13 @@ import {
   getTile,
 } from '../world/WorldMap';
 import { AUTOSAVE_SLOT, MANUAL_SLOTS, listAllSlotMeta, loadFromSlot } from '../storage/SaveManager';
-import { subscribeCloudAuth } from '../storage/CloudSync';
+import {
+  getCurrentCloudUser,
+  signInWithGoogle,
+  signOutGoogle,
+  subscribeCloudAuth,
+} from '../storage/CloudSync';
+import { isCloudSyncAvailable } from '../storage/FirebaseConfig';
 import { refreshResourcesModalLive, renderResourcesModal } from './modals/ResourcesModal';
 import {
   refreshTradeModalLive,
@@ -99,6 +105,7 @@ export interface HudCallbacks {
   onExecuteTradeCart: (cart: TradeCart, merchantId?: string) => boolean;
   onSetAutoTradeRule: (res: ResourceType, sellAbove?: number, buyBelow?: number) => void;
   onToggleAutoTradeRuleEnabled: (res: ResourceType) => boolean;
+  onToggleRequestedResource: (res: ResourceType) => boolean;
   onRepairBuilding: (buildingId: string) => void;
   getSelection: () => {
     buildingId: string | null;
@@ -195,7 +202,9 @@ export class HudController {
     const plankIconEl = this.el('icon-plank');
     if (plankIconEl) plankIconEl.innerHTML = RESOURCES.plank.htmlIcon;
     this.refreshHomeContinueButton();
+    this.refreshHomeCloudBar();
     subscribeCloudAuth(() => {
+      this.refreshHomeCloudBar();
       void this.refreshHomeContinueButton();
       if (this.activeModal === 'save') {
         this.renderActiveModal();
@@ -213,7 +222,49 @@ export class HudController {
     this.el('home-screen').classList.remove('hidden');
     this.el('hud-root').classList.add('hidden');
     this.refreshHomeContinueButton();
+    this.refreshHomeCloudBar();
     this.cb.onExitToHome();
+  }
+
+  private refreshHomeCloudBar(): void {
+    const bar = document.getElementById('home-cloud-bar');
+    if (!bar) return;
+    if (!isCloudSyncAvailable()) {
+      bar.className = 'home-cloud-bar hidden';
+      bar.innerHTML = '';
+      return;
+    }
+    const user = getCurrentCloudUser();
+    if (!user) {
+      bar.className = 'home-cloud-bar';
+      bar.innerHTML = `
+        <span>☁️ 尚未綁定 Google 雲端存檔</span>
+        <button id="btn-home-cloud-signin" class="btn-small btn-primary">🔵 Google 登入同步</button>
+      `;
+      bar.querySelector('#btn-home-cloud-signin')?.addEventListener('click', async () => {
+        this.sound.playClick();
+        try {
+          await signInWithGoogle();
+        } catch (err: any) {
+          this.openConfirmDialog({
+            title: '⚠️ Google 登入失敗',
+            body: err?.message ?? '無法完成登入，請稍後再試。',
+            confirmLabel: '確定',
+            onConfirm: () => {},
+          });
+        }
+      });
+      return;
+    }
+    bar.className = 'home-cloud-bar connected';
+    bar.innerHTML = `
+      <span>☁️ 已登入 <strong>${user.displayName}</strong>（自動同步）</span>
+      <button id="btn-home-cloud-signout" class="btn-small">登出</button>
+    `;
+    bar.querySelector('#btn-home-cloud-signout')?.addEventListener('click', async () => {
+      this.sound.playClick();
+      await signOutGoogle();
+    });
   }
 
   enterGame(): void {
@@ -1135,6 +1186,10 @@ export class HudController {
         const healthPct = Math.round(t.treeHealth);
         const estLogs = t.treeHealth >= 50 ? Math.floor(t.treeHealth / 50) * 2 : 0;
         const woodSum = getForestWoodSummary(state, t.x, t.y, 1, 1, 4);
+        const extraDep =
+          t.depositType && (t.depositAmount ?? 0) > 0
+            ? `<div class="insp-row" style="margin-top:4px"><span>⛏️ 地下礦脈 (${t.depositType})</span><strong style="color:#fde047">${Math.round(t.depositAmount ?? 0)} / ${Math.round(t.depositMax ?? t.depositAmount ?? 0)}</strong></div>`
+            : '';
         panel.classList.remove('hidden');
         panel.innerHTML = `
           <div class="insp-header">
@@ -1146,6 +1201,7 @@ export class HudController {
           <div class="insp-progress"><div class="insp-progress-fill" style="width:${healthPct}%;background:#4ade80"></div></div>
           <div class="insp-row" style="margin-top:6px"><span>單格估計可採原木</span><strong>🪵 約 ${estLogs} 根</strong></div>
           <div class="insp-row"><span>鄰近林區合計 (${woodSum.matureTrees} 成熟/${woodSum.regrowingTrees} 再生)</span><strong>🪵 約 ${woodSum.harvestableLogs} 根</strong></div>
+          ${extraDep}
         `;
         this.el('insp-close-btn').addEventListener('click', () => this.cb.clearSelection());
         return;
@@ -1154,23 +1210,25 @@ export class HudController {
       if (t && t.depositType && (t.depositAmount ?? 0) > 0) {
         const depTitle =
           t.depositType === 'stone'
-            ? '⛰️ 岩石礦脈'
+            ? '⛰️ 地下岩石礦脈'
             : t.depositType === 'clay'
-              ? '🟤 河岸陶土礦床'
+              ? '🟤 地下陶土礦床'
               : t.depositType === 'iron'
-                ? '🔩 鐵礦脈'
-                : '🪙 金礦脈';
-        const mineHint =
+                ? '🔩 地下鐵礦脈'
+                : '🪙 地下金礦脈';
+        const mineName =
           t.depositType === 'stone'
-            ? '請於 3 格內空地興建「⛏️ 採石場」或「⚒️ 鐵礦場（副採石）」開採'
+            ? '「⛏️ 採石場」或「⚒️ 鐵礦場（副採石）」'
             : t.depositType === 'clay'
-              ? '請於 3 格內空地興建「🏺 採陶場」開採陶土'
+              ? '「🏺 採陶場」'
               : t.depositType === 'iron'
-                ? '請於 3 格內空地興建「⚒️ 鐵礦場」開採鐵礦'
-                : '請於 3 格內空地興建「🪙 金礦場」開採金礦';
+                ? '「⚒️ 鐵礦場」'
+                : '「🪙 金礦場」';
         const curAmt = Math.round(t.depositAmount ?? 0);
         const maxAmt = Math.max(curAmt, Math.round(t.depositMax ?? curAmt));
         const pct = maxAmt > 0 ? Math.round((curAmt / maxAmt) * 100) : 0;
+        const richnessLabel =
+          maxAmt >= 260 ? '💎 極富礦脈' : maxAmt >= 160 ? '✨ 富礦' : maxAmt <= 75 ? '🔸 貧礦' : '🔹 標準礦脈';
         const cluster = getConnectedDepositCluster(state, t.x, t.y);
         panel.classList.remove('hidden');
         panel.innerHTML = `
@@ -1178,7 +1236,8 @@ export class HudController {
             <span>${depTitle} <small style="color:var(--parchment-dim)">(${t.x}, ${t.y})</small></span>
             <button class="insp-close" id="insp-close-btn">✕</button>
           </div>
-          <div class="insp-desc">${mineHint}；礦脈為有限資源，採盡後地塊會轉為草地。</div>
+          <div class="insp-desc">地下礦脈不阻擋建築或道路！將 ${mineName} 覆蓋於上方或 3 格範圍內即可開採。</div>
+          <div class="insp-row"><span>礦脈潛量等級</span><strong style="color:#fde047">${richnessLabel}</strong></div>
           <div class="insp-row"><span>單格剩餘蘊藏</span><strong style="color:${pct < 25 ? '#fca5a5' : '#fde047'}">${curAmt} / ${maxAmt} (${pct}%)</strong></div>
           <div class="insp-progress"><div class="insp-progress-fill" style="width:${pct}%"></div></div>
           <div class="insp-row" style="margin-top:6px"><span>相連礦區總藏量 (${cluster.tiles} 格)</span><strong>${cluster.total} / ${cluster.max}</strong></div>
@@ -1395,6 +1454,7 @@ export class HudController {
         getState: this.cb.getState,
         setState: this.cb.setState,
         isOnHome: () => this.isOnHome,
+        allowDelete: this.isOnHome,
         enterGame: () => this.enterGame(),
         onClose: () => this.closeModal(),
         onRefreshHomeContinue: () => this.refreshHomeContinueButton(),
@@ -1421,6 +1481,7 @@ export class HudController {
         },
         isOnHome: () => this.isOnHome,
         showHome: () => this.showHome(),
+        onOpenSaveModal: () => this.openModal('save'),
         onOpenManual: () => {
           this.manualChapter = 'intro';
           this.openModal('manual');
@@ -1470,6 +1531,7 @@ export class HudController {
         onExecuteCart: this.cb.onExecuteTradeCart,
         onSetAutoRule: this.cb.onSetAutoTradeRule,
         onToggleAutoRuleEnabled: this.cb.onToggleAutoTradeRuleEnabled,
+        onToggleRequestedResource: this.cb.onToggleRequestedResource,
       });
     } else if (this.activeModal === 'almanac') {
       renderAlmanacModal(content, this.cb.getState(), () => this.closeModal());

@@ -240,12 +240,14 @@ export class IsoRenderer {
             ctx2.drawImage(sprite.canvas, dx, dy);
           },
         });
-      } else if (tile.terrain === 'stone' || tile.terrain === 'clay') {
+      }
+      const dep = getTileDepositType(tile);
+      if (dep && tile.buildingId === null && getTileRoadTier(tile) === 0) {
         const tx = tile.x;
         const ty = tile.y;
         const c = gridCenterToWorld(tx, ty);
         if (!inView(c.x, c.y)) continue;
-        const sprite = this.sprites.getDepositVein(tile.variant, getTileDepositType(tile) ?? 'stone');
+        const sprite = this.sprites.getDepositVein(tile.variant, dep);
         const dx = Math.round(c.x - sprite.anchorX);
         const dy = Math.round(c.y - sprite.anchorY);
         items.push({
@@ -253,9 +255,12 @@ export class IsoRenderer {
           maxX: tx + 1,
           minY: ty,
           maxY: ty + 1,
-          depth: tx + ty + 1.5,
+          depth: tx + ty + 0.35,
           draw: (ctx2) => {
+            ctx2.save();
+            ctx2.globalAlpha = 0.85;
             ctx2.drawImage(sprite.canvas, dx, dy);
+            ctx2.restore();
           },
         });
       }
@@ -575,7 +580,6 @@ export class IsoRenderer {
             const cellOk =
               t !== null &&
               t.terrain !== 'water' &&
-              t.terrain !== 'stone' &&
               t.buildingId === null &&
               getTileRoadTier(t) === 0;
             this.drawTileOutline(
@@ -741,11 +745,7 @@ export class IsoRenderer {
       }
     } else if (hoverTile && isInBounds(hoverTile.x, hoverTile.y, state.mapSize)) {
       const tile = getTile(state, hoverTile.x, hoverTile.y);
-      const ok =
-        tile !== null &&
-        tile.terrain !== 'stone' &&
-        tile.terrain !== 'clay' &&
-        tile.buildingId === null;
+      const ok = tile !== null && tile.buildingId === null;
       this.drawTileOutline(
         ctx,
         hoverTile.x,

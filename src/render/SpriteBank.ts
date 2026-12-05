@@ -2401,6 +2401,124 @@ function bakeFireFlame(frame: number): BakedSprite {
   return { canvas, anchorX: ax, anchorY: ay };
 }
 
+function bakeVineyard(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(136, 132);
+  const ax = 68;
+  const ay = 64;
+  drawGroundPad(ctx, ax, ay, 2, 2, '#5f4627', '#4b361d');
+  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 0.72, 0.72, 0, 12, 'wood');
+  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 0.76, 0.76, 11, 10, 'shingle_orange', 'wood');
+  // Trellis posts & purple grape clusters
+  for (let row = 0.35; row <= 1.75; row += 0.38) {
+    for (let col = 0.32; col <= 1.72; col += 0.28) {
+      if (col < 0.95 && row < 0.95) continue;
+      const pt = isoPt(ax, ay, col, row, 0);
+      ctx.fillStyle = '#5c3c21';
+      ctx.fillRect(pt[0] - 1, pt[1] - 8, 2, 8);
+      ctx.fillStyle = '#15803d';
+      ctx.fillRect(pt[0] - 3, pt[1] - 9, 6, 4);
+      ctx.fillStyle = '#7e22ce';
+      ctx.fillRect(pt[0] - 2, pt[1] - 6, 3, 3);
+      ctx.fillStyle = '#a855f7';
+      ctx.fillRect(pt[0], pt[1] - 5, 2, 2);
+    }
+  }
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeWinery(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(136, 132);
+  const ax = 68;
+  const ay = 64;
+  drawGroundPad(ctx, ax, ay, 2, 2, '#69533a', '#4f3d2a');
+  drawPixelIsoBox(ctx, ax, ay, 0.18, 0.18, 1.32, 1.24, 0, 18, 'stone');
+  drawPixelGableRoof(ctx, ax, ay, 0.14, 0.14, 1.4, 1.32, 17, 13, 'shingle_orange', 'wood');
+  // Wine barrels outside
+  for (const [bx, by] of [[1.62, 0.55], [1.62, 0.95], [1.62, 1.35]]) {
+    const bp = isoPt(ax, ay, bx, by, 0);
+    ctx.fillStyle = '#451a03';
+    ctx.fillRect(bp[0] - 3, bp[1] - 6, 6, 6);
+    ctx.fillStyle = '#92400e';
+    ctx.fillRect(bp[0] - 2, bp[1] - 5, 4, 4);
+    ctx.fillStyle = '#881337';
+    ctx.fillRect(bp[0] - 1, bp[1] - 4, 2, 2);
+  }
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeApiary(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(80, 96);
+  const ax = 40;
+  const ay = 50;
+  drawGroundPad(ctx, ax, ay, 1, 1, '#5e8c3c', '#4c7530');
+  // 3 skep beehives
+  for (const [hx, hy] of [[0.3, 0.3], [0.65, 0.35], [0.45, 0.68]]) {
+    const p = isoPt(ax, ay, hx, hy, 0);
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(p[0] - 4, p[1] - 7, 8, 7);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(p[0] - 3, p[1] - 6, 6, 5);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(p[0] - 2, p[1] - 8, 4, 2);
+  }
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeChandler(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(80, 96);
+  const ax = 40;
+  const ay = 50;
+  drawGroundPad(ctx, ax, ay, 1, 1, '#685239', '#4f3d2a');
+  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 0.72, 0.72, 0, 14, 'wood');
+  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 0.76, 0.76, 13, 10, 'shingle_blue', 'wood');
+  // Glowing candle sign
+  const p = isoPt(ax, ay, 0.86, 0.55, 0);
+  ctx.fillStyle = '#fef9c3';
+  ctx.fillRect(p[0] - 1, p[1] - 7, 3, 6);
+  ctx.fillStyle = '#f97316';
+  ctx.fillRect(p[0], p[1] - 9, 2, 2);
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeDairyFarm(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(136, 132);
+  const ax = 68;
+  const ay = 64;
+  drawGroundPad(ctx, ax, ay, 2, 2, '#5e913b', '#4e7a31');
+  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 0.92, 0.88, 0, 15, 'wood');
+  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 0.96, 0.92, 14, 11, 'thatch', 'wood');
+  // Spotted cows in pasture
+  for (const [cx, cy] of [[1.35, 0.65], [0.65, 1.45], [1.45, 1.42]]) {
+    const p = isoPt(ax, ay, cx, cy, 0);
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(p[0] - 5, p[1] - 6, 10, 6);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(p[0] - 4, p[1] - 5, 8, 4);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(p[0] - 2, p[1] - 5, 3, 2);
+    ctx.fillRect(p[0] + 2, p[1] - 4, 2, 2);
+  }
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeCheeseDairy(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(136, 132);
+  const ax = 68;
+  const ay = 64;
+  drawGroundPad(ctx, ax, ay, 2, 2, '#6c5a43', '#544533');
+  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.16, 1.25, 1.15, 0, 16, 'timber');
+  drawPixelGableRoof(ctx, ax, ay, 0.14, 0.14, 1.3, 1.2, 15, 11, 'shingle_blue', 'wood');
+  // Golden cheese wheels rack outside
+  for (const [qx, qy] of [[1.55, 0.7], [1.55, 1.2]]) {
+    const p = isoPt(ax, ay, qx, qy, 0);
+    ctx.fillStyle = '#b45309';
+    ctx.fillRect(p[0] - 3, p[1] - 5, 6, 5);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(p[0] - 2, p[1] - 4, 4, 3);
+  }
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
 export class SpriteBank {
   private buildings = new Map<string, BakedSprite>();
   private trees = new Map<string, BakedSprite>();
@@ -2426,6 +2544,12 @@ export class SpriteBank {
     this.buildings.set('sawmill', bakeSawmill());
     this.buildings.set('farm', bakeFarm());
     this.buildings.set('herb_garden', bakeHerbGarden());
+    this.buildings.set('vineyard', bakeVineyard());
+    this.buildings.set('winery', bakeWinery());
+    this.buildings.set('apiary', bakeApiary());
+    this.buildings.set('chandler', bakeChandler());
+    this.buildings.set('dairy_farm', bakeDairyFarm());
+    this.buildings.set('cheese_dairy', bakeCheeseDairy());
     this.buildings.set('pig_farm', bakePigFarm());
     this.buildings.set('bakery_idle', bakeBakery(false));
     this.buildings.set('bakery_work', bakeBakery(true));

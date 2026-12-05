@@ -1,3 +1,4 @@
+import { DifficultyPreset } from '../core/types';
 import { compressStringToBase64 } from './Compression';
 
 export type SyncStatus = 'local' | 'synced' | 'pending' | 'cloud_only';
@@ -6,6 +7,8 @@ export interface SaveSlotMeta {
   slotId: string;
   label: string;
   townName?: string;
+  mapSize?: number;
+  difficulty?: DifficultyPreset;
   savedAt: string;
   updatedAt?: number;
   day: number;
@@ -176,7 +179,9 @@ export async function migrateLegacyLocalStorage(): Promise<void> {
       const meta: SaveSlotMeta = {
         slotId,
         label: parsed.meta?.label ?? (slotId === 'autosave' ? '自動存檔' : slotId),
-        townName: parsed.meta?.townName?.trim() || parsed.state?.townName?.trim() || '橡木谷鎮',
+        townName: parsed.meta?.townName?.trim() || parsed.state?.townName?.trim() || undefined,
+        mapSize: Number(parsed.meta?.mapSize ?? parsed.state?.mapSize ?? 48),
+        difficulty: parsed.meta?.difficulty ?? parsed.state?.difficulty ?? 'normal',
         savedAt: parsed.meta?.savedAt ?? new Date().toLocaleString('zh-TW', { hour12: false }),
         updatedAt: parsed.meta?.updatedAt ?? Date.now(),
         day: Number(parsed.meta?.day ?? parsed.state?.day ?? 1),

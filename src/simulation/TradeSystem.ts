@@ -41,19 +41,19 @@ const MERCHANT_ARCHETYPES: MerchantArchetypeSpec[] = [
     id: 'agri',
     name: '艾琳',
     title: '🌾 河谷農酒大盤商',
-    desc: '高價收購麵包、香腸、燻肉、煙燻魚乾與麥酒，並帶來種豬、小麥與草藥補給',
+    desc: '高價收購麵包、香腸、燻肉、煙燻魚乾、葡萄酒、乳酪與麥酒，並帶來小麥、葡萄、蜂蜜與鮮奶補給',
     seasonPref: ['summer', 'autumn'],
-    sellPool: ['wheat', 'flour', 'fish', 'pig', 'herbs', 'ale', 'bread'],
-    buyPool: ['bread', 'sausage', 'cured_meat', 'smoked_fish', 'ale', 'pottery', 'flour', 'raw_meat'],
+    sellPool: ['wheat', 'flour', 'fish', 'pig', 'herbs', 'ale', 'bread', 'grapes', 'honey', 'milk'],
+    buyPool: ['bread', 'sausage', 'cured_meat', 'smoked_fish', 'ale', 'wine', 'cheese', 'grape_juice', 'honey', 'pottery'],
   },
   {
     id: 'artisan',
     name: '馬可',
     title: '🧵 織錦精品商隊',
-    desc: '交流毛布獸皮，並大量採購成衣、皮靴、家具、陶器與金銀飾品',
+    desc: '交流毛布獸皮蜂蠟，並大量採購成衣、皮靴、家具、陶器、蠟燭與金銀飾品',
     seasonPref: ['autumn', 'winter'],
-    sellPool: ['wool', 'fabric', 'hide', 'herbs', 'pottery', 'leather'],
-    buyPool: ['clothes', 'boots', 'furniture', 'jewelry', 'gold_bar', 'leather', 'wool'],
+    sellPool: ['wool', 'fabric', 'hide', 'herbs', 'pottery', 'leather', 'beeswax', 'candles'],
+    buyPool: ['clothes', 'boots', 'furniture', 'jewelry', 'gold_bar', 'candles', 'wine', 'leather', 'wool'],
   },
   {
     id: 'quartermaster',
@@ -70,8 +70,8 @@ const MERCHANT_ARCHETYPES: MerchantArchetypeSpec[] = [
     title: '🧭 萬貨行腳商',
     desc: '四方走動的雜貨旅商，補缺多種基礎物資並平穩收購城鎮過剩產品',
     seasonPref: ['spring'],
-    sellPool: ['log', 'plank', 'stone', 'herbs', 'wheat', 'wool', 'fish'],
-    buyPool: ['plank', 'pottery', 'tools', 'clothes', 'ale', 'sausage', 'smoked_fish', 'charcoal', 'bread'],
+    sellPool: ['log', 'plank', 'stone', 'herbs', 'wheat', 'wool', 'fish', 'grapes', 'honey', 'beeswax'],
+    buyPool: ['plank', 'pottery', 'tools', 'clothes', 'ale', 'wine', 'candles', 'cheese', 'sausage', 'smoked_fish', 'charcoal', 'bread'],
   },
 ];
 
@@ -101,8 +101,35 @@ export function ensureTradeState(state: GameState) {
   state.trade.autoStageExcess ??= true;
   state.trade.offers ??= [];
   state.trade.rules ??= {};
+  state.trade.requestedResources ??= [];
   state.trade.dailyUnitsUsed ??= 0;
   return state.trade;
+}
+
+export const MAX_TRADE_WISHLIST = 4;
+
+export function toggleRequestedResource(
+  state: GameState,
+  bus: EventBus,
+  res: ResourceType
+): boolean {
+  if (RESOURCES[res].nonWarehouse) return false;
+  const trade = ensureTradeState(state);
+  const list = trade.requestedResources ?? [];
+  const idx = list.indexOf(res);
+  if (idx >= 0) {
+    list.splice(idx, 1);
+    trade.requestedResources = list;
+    bus.emit('hud:update');
+    return true;
+  }
+  if (list.length >= MAX_TRADE_WISHLIST) {
+    return false;
+  }
+  list.push(res);
+  trade.requestedResources = list;
+  bus.emit('hud:update');
+  return true;
 }
 
 export function getOperationalTradingPosts(state: GameState): BuildingInstance[] {
@@ -113,11 +140,17 @@ export function getOperationalTradingPosts(state: GameState): BuildingInstance[]
 
 export function getSingleTradingPostStagingCap(post: BuildingInstance): number {
   const lvl = post.level ?? 1;
-  return lvl >= 3 ? 200 : lvl === 2 ? 110 : 50;
+  return lvl >= 3 ? 280 : lvl === 2 ? 160 : 80;
 }
 
-export function getMaxSimultaneousMerchants(maxLevel: number): number {
-  return maxLevel >= 3 ? 3 : maxLevel === 2 ? 2 : 1;
+export function getMaxSimultaneousMerchants(maxLevel: number, builtCount = 1): number {
+  const base = maxLevel >= 3 ? 3 : maxLevel === 2 ? 2 : 1;
+  return Math.min(4, base + Math.max(0, builtCount - 1));
+}
+
+export function getCaravanWaitDays(maxLevel: number, builtCount = 1): number {
+  const baseWait = maxLevel >= 3 ? 1 : 2;
+  return Math.max(0, baseWait - Math.max(0, builtCount - 1));
 }
 
 export function getVisitingMerchants(state: GameState): VisitingMerchant[] {
@@ -198,7 +231,7 @@ export function getTradingPostStats(state: GameState): TradingPostStats {
     sellBonusMult,
     stagingCapacity,
     stagedTotal: getTradingPostStagedTotal(state),
-    maxMerchants: posts.length > 0 ? getMaxSimultaneousMerchants(maxLevel) : 0,
+    maxMerchants: posts.length > 0 ? getMaxSimultaneousMerchants(maxLevel, posts.length) : 0,
     autoTradeUnlocked: maxLevel >= 2,
   };
 }
@@ -316,8 +349,26 @@ function buildMerchantInstance(
   const buyShift = (state.day + 1 + slotIndex * 2) % spec.buyPool.length;
 
   const selling: MerchantSellOffer[] = [];
+  const requested = state.trade?.requestedResources ?? [];
+  if (slotIndex === 0 && requested.length > 0) {
+    for (const res of requested) {
+      if (RESOURCES[res].nonWarehouse) continue;
+      const base = RESOURCES[res].basePrice ?? 5;
+      const price = Math.max(2, Math.round(base * 1.12));
+      const { sellStock } = getBaseQuotaForResource(res);
+      const maxStock = Math.max(6, Math.round(sellStock * scale * 1.5));
+      selling.push({
+        resource: res,
+        price,
+        stock: maxStock,
+        maxStock,
+        discount: false,
+      });
+    }
+  }
   for (let i = 0; i < sellCount; i++) {
     const res = spec.sellPool[(sellShift + i) % spec.sellPool.length];
+    if (selling.some((s) => s.resource === res)) continue;
     const base = RESOURCES[res].basePrice ?? 5;
     const isDiscount = i % 2 === 0;
     const price = Math.max(2, Math.round(base * (isDiscount ? 0.88 : 1.18)));
@@ -370,7 +421,7 @@ export function spawnVisitingCaravans(state: GameState): VisitingMerchant[] {
   const trade = ensureTradeState(state);
   const stats = getTradingPostStats(state);
   const lvl = Math.max(1, stats.maxLevel);
-  const count = getMaxSimultaneousMerchants(lvl);
+  const count = getMaxSimultaneousMerchants(lvl, Math.max(1, stats.builtCount));
   const season = state.season ?? 'spring';
 
   const prevArchetypes = new Set((trade.activeMerchants ?? []).map((m) => m.archetype));
@@ -596,7 +647,7 @@ function finalizeMerchantDepartureIfReady(
   syncLegacyOffers(state);
   if ((trade.activeMerchants?.length ?? 0) === 0) {
     const stats = getTradingPostStats(state);
-    const waitDays = stats.maxLevel >= 3 ? 1 : 2;
+    const waitDays = getCaravanWaitDays(stats.maxLevel, stats.builtCount);
     trade.nextArrivalDay = Math.max(trade.nextArrivalDay, state.day + waitDays);
   }
   bus.emit('log:message', {

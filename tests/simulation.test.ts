@@ -5,7 +5,7 @@ import { MessageLog } from '../src/core/MessageLog';
 import { gridCenterToWorld, worldToGrid } from '../src/world/IsoMath';
 import { planRoadPath, findPathToAny } from '../src/world/Pathfinder';
 import { sortIsometricItems } from '../src/world/IsoSort';
-import { createInitialGameState, generateRandomTownName } from '../src/simulation/GameState';
+import { createInitialGameState, generateRandomTownName, MEDIEVAL_TOWN_NAMES } from '../src/simulation/GameState';
 import {
   cancelBuildingUpgrade,
   canStoreResource,
@@ -51,10 +51,18 @@ import {
 } from '../src/world/WorldMap';
 import { cancelTownieJob, tickTownies } from '../src/simulation/TownieAI';
 import { findBestHaulJob, getNearestFoodHub } from '../src/simulation/LogisticsManager';
-import { getToolsEfficiencyInfo, getTotalFoodCount, setTaxLevel, tickEconomy } from '../src/simulation/EconomySystem';
+import {
+  computeCivicHappinessBonus,
+  getServiceCapacitySummary,
+  getToolsEfficiencyInfo,
+  getTotalFoodCount,
+  setTaxLevel,
+  tickEconomy,
+} from '../src/simulation/EconomySystem';
 import {
   executeManualTrade,
   executeTradeCart,
+  getCaravanWaitDays,
   getPendingDeliveryQty,
   getTradingPostStagedAmount,
   getTradingPostStats,
@@ -65,6 +73,7 @@ import {
   spawnVisitingMerchant,
   tickTradeDaily,
   toggleAutoTradeRuleEnabled,
+  toggleRequestedResource,
 } from '../src/simulation/TradeSystem';
 import { getCurrentTownTitle } from '../src/simulation/AlmanacSystem';
 import {
@@ -1135,6 +1144,18 @@ describe('v2.2.0 Build UI Categories, Dynamic Multi-Slot Recipes, 3-Layer Health
     state.resources.plank = 50;
     state.resources.stone = 30;
 
+    // Clear any randomly scattered deposits near quarry site (11,14)
+    for (let dy = -5; dy <= 6; dy++) {
+      for (let dx = -5; dx <= 6; dx++) {
+        const dt = getTile(state, 11 + dx, 14 + dy);
+        if (dt) {
+          dt.depositType = undefined;
+          dt.depositAmount = 0;
+          dt.depositMax = 0;
+        }
+      }
+    }
+
     // Place a finite stone vein adjacent to quarry site (11,14)
     const vein = getTile(state, 10, 14)!;
     vein.terrain = 'stone';
@@ -1187,22 +1208,22 @@ describe('v2.4.0 Trade Overhaul (Direct Sell + Auto-Haul, Lv1-3 Upgrades, Multi-
     post.assignedWorkerIds.push(state.townies[0].id);
     state.townies[0].workBuildingId = post.id;
 
-    // Lv.1 -> capacity 50, max 1 merchant, auto-trade locked
-    assert.equal(getTradingPostStats(state).stagingCapacity, 50);
+    // Lv.1 -> capacity 80, max 1 merchant, auto-trade locked
+    assert.equal(getTradingPostStats(state).stagingCapacity, 80);
     assert.equal(getTradingPostStats(state).maxMerchants, 1);
     assert.equal(isAutoTradeUnlocked(state), false);
     assert.equal(spawnVisitingCaravans(state).length, 1);
 
-    // Lv.2 -> capacity 110, max 2 merchants, auto-trade unlocked
+    // Lv.2 -> capacity 160, max 2 merchants, auto-trade unlocked
     post.level = 2;
-    assert.equal(getTradingPostStats(state).stagingCapacity, 110);
+    assert.equal(getTradingPostStats(state).stagingCapacity, 160);
     assert.equal(getTradingPostStats(state).maxMerchants, 2);
     assert.equal(isAutoTradeUnlocked(state), true);
     assert.equal(spawnVisitingCaravans(state).length, 2);
 
-    // Lv.3 -> capacity 200, max 3 distinct merchants
+    // Lv.3 -> capacity 280, max 3 distinct merchants
     post.level = 3;
-    assert.equal(getTradingPostStats(state).stagingCapacity, 200);
+    assert.equal(getTradingPostStats(state).stagingCapacity, 280);
     assert.equal(getTradingPostStats(state).maxMerchants, 3);
     const three = spawnVisitingCaravans(state);
     assert.equal(three.length, 3);
@@ -1301,6 +1322,16 @@ describe('v2.4.0 Food Log Priority, Smoked Fish, Depleted Mine Worker Release & 
     assert.equal(state.resources.smoked_fish, 20, 'smoked_fish should never spoil');
 
     // 3. Depleted mine auto-releases workers & sets targetWorkers = 0
+    for (let dy = -5; dy <= 6; dy++) {
+      for (let dx = -5; dx <= 6; dx++) {
+        const dt = getTile(state, 11 + dx, 14 + dy);
+        if (dt) {
+          dt.depositType = undefined;
+          dt.depositAmount = 0;
+          dt.depositMax = 0;
+        }
+      }
+    }
     const vein = getTile(state, 10, 14)!;
     vein.terrain = 'stone';
     vein.depositType = 'stone';
@@ -1417,11 +1448,11 @@ describe('v2.5.0 Auto-Bridges, Town Naming & Food Pre-Deduction', () => {
     const autoNamed = createInitialGameState({ mapSize: 32, terrain: 'plains', seed: 123 });
     assert.equal(autoNamed.townName, randomName);
 
-    // Legacy save without townName should backfill cleanly
+    // Legacy save without townName should backfill cleanly with a random medieval name
     const rawObj = JSON.parse(exportStateJson(custom));
     delete rawObj.townName;
     const restored = importStateJson(JSON.stringify(rawObj))!;
-    assert.equal(restored.townName, '橡木谷鎮');
+    assert.ok(MEDIEVAL_TOWN_NAMES.includes(restored.townName));
   });
 
   it('pre-deducts food on WALK_TO_EAT, avoids double-deduction on EATING, and refunds on cancel', () => {
@@ -1483,6 +1514,7 @@ describe('v2.5.0 Auto-Bridges, Town Naming & Food Pre-Deduction', () => {
     assert.equal(ok, true);
     const metas = await listAllSlotMeta();
     assert.equal(metas.slot_1?.townName, '雲端測試鎮');
+    assert.equal(metas.slot_1?.mapSize, 64);
     assert.equal(metas.slot_1?.syncStatus, 'local');
     const loaded = await loadFromSlot('slot_1');
     assert.ok(loaded !== null);
@@ -1491,4 +1523,106 @@ describe('v2.5.0 Auto-Bridges, Town Naming & Food Pre-Deduction', () => {
     await clearAllSaves();
   });
 });
+
+describe('v2.6.0 Grape/Bee/Dairy Chains, Trade Wishlist/Multi-Post, Underground Veins & Service Capacity', () => {
+  it('supports vineyard/winery, apiary/chandler, dairy_farm/cheese_dairy, and tavern wine recipes', () => {
+    const state = makeTestState();
+    const bus = new EventBus();
+    state.resources.gold = 1000;
+    state.resources.plank = 100;
+    state.resources.stone = 100;
+    for (let y = 5; y <= 13; y++) {
+      for (let x = 5; x <= 25; x++) {
+        const t = getTile(state, x, y);
+        if (t && !t.buildingId) {
+          t.terrain = 'grass';
+        }
+      }
+    }
+
+    assert.equal(placeBuilding(state, bus, 'vineyard', 6, 6), true);
+    assert.equal(placeBuilding(state, bus, 'winery', 10, 6), true);
+    assert.equal(placeBuilding(state, bus, 'apiary', 14, 6), true);
+    assert.equal(placeBuilding(state, bus, 'chandler', 18, 6), true);
+    assert.equal(placeBuilding(state, bus, 'dairy_farm', 6, 10), true);
+    assert.equal(placeBuilding(state, bus, 'cheese_dairy', 10, 10), true);
+    assert.equal(placeBuilding(state, bus, 'tavern', 21, 6), true);
+
+    const tavern = state.buildings.find((b) => b.type === 'tavern')!;
+    assert.ok(BUILDINGS.tavern.recipes?.some((r) => r.id === 'tavern_wine_cheese'));
+    assert.equal(tavern.type, 'tavern');
+  });
+
+  it('allows building directly over underground mineral veins without blocking and preserves depositType', () => {
+    const state = makeTestState();
+    const bus = new EventBus();
+    state.resources.gold = 500;
+    state.resources.plank = 50;
+
+    const t = getTile(state, 10, 10)!;
+    t.terrain = 'grass';
+    t.depositType = 'iron';
+    t.depositAmount = 320;
+    t.depositMax = 320;
+    t.buildingId = null;
+    t.hasRoad = false;
+    t.roadTier = 0;
+
+    assert.equal(isTileWalkable(state, 10, 10), true);
+    assert.equal(placeBuilding(state, bus, 'iron_mine', 10, 10), true, 'Mine can be built directly on top of underground vein');
+    assert.equal(t.depositType, 'iron', 'Building over underground vein must preserve depositType');
+    assert.equal(t.depositAmount, 320);
+  });
+
+  it('supports trade wishlist requests and multi-trading-post capacity, merchant count & frequency synergy', () => {
+    const state = makeTestState();
+    const bus = new EventBus();
+    state.resources.gold = 500;
+    state.resources.plank = 50;
+
+    assert.equal(placeBuilding(state, bus, 'trading_post', 10, 10), true);
+    assert.equal(placeBuilding(state, bus, 'trading_post', 13, 10), true);
+    for (const b of state.buildings) completeBuildingConstruction(state, bus, b);
+
+    const stats = getTradingPostStats(state);
+    assert.equal(stats.builtCount, 2);
+    assert.equal(stats.stagingCapacity, 160, '2 Lv.1 trading posts stack capacity to 160');
+    assert.equal(stats.maxMerchants, 2, '2 Lv.1 trading posts allow 2 simultaneous merchants');
+    assert.equal(getCaravanWaitDays(1, 2), 1, '2 trading posts shorten wait interval');
+
+    assert.equal(toggleRequestedResource(state, bus, 'iron_ore'), true);
+    const caravans = spawnVisitingCaravans(state);
+    assert.equal(caravans.length, 2);
+    assert.ok(caravans[0].selling.some((s) => s.resource === 'iron_ore'), 'Primary merchant brings requested resource');
+  });
+
+  it('scales civic happiness by service capacity and penalizes severe overcrowding', () => {
+    const state = makeTestState();
+    const bus = new EventBus();
+    state.resources.gold = 500;
+    state.resources.plank = 50;
+    state.resources.stone = 50;
+
+    assert.equal(placeBuilding(state, bus, 'tavern', 10, 10), true);
+    const tavern = state.buildings.find((b) => b.type === 'tavern')!;
+    completeBuildingConstruction(state, bus, tavern);
+
+    // Pop = 6 <= tavern capacity 18 -> full ratio 1.0, no crowding penalty
+    const svcOk = getServiceCapacitySummary(state);
+    assert.equal(svcOk.tavern.ratio, 1);
+    assert.equal(svcOk.penalty, 0);
+    const bonusFull = computeCivicHappinessBonus(state);
+
+    // Inflate townies to 50 -> tavern capacity 18 < 50*0.5 -> crowded penalty & scaled bonus
+    while (state.townies.length < 50) {
+      state.townies.push({ ...state.townies[0], id: `extra_${state.townies.length}` });
+    }
+    const svcCrowded = getServiceCapacitySummary(state);
+    assert.equal(svcCrowded.tavern.crowded, true);
+    assert.ok(svcCrowded.penalty > 0);
+    const bonusCrowded = computeCivicHappinessBonus(state);
+    assert.ok(bonusCrowded < bonusFull, 'Overcrowded tavern must yield lower civic happiness');
+  });
+});
+
 

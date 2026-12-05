@@ -28,6 +28,7 @@ export interface SaveModalDeps {
   getState: () => GameState;
   setState: (s: GameState) => void;
   isOnHome: () => boolean;
+  allowDelete?: boolean;
   enterGame: () => void;
   onClose: () => void;
   onRefreshHomeContinue: () => void;
@@ -129,12 +130,17 @@ export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps)
   if (!bodyEl) return;
 
   const canSaveCurrent = !deps.isOnHome();
+  const allowDelete = deps.allowDelete ?? deps.isOnHome();
   const cloudUser = getCurrentCloudUser();
+  const diffLabel = (d?: string) => (d === 'easy' ? '寬裕' : d === 'hard' ? '艱困' : '標準');
 
   const renderRow = (slotId: string, defaultLabel: string, allowOverwrite: boolean) => {
     const m = metas[slotId];
+    const sizeText = m?.mapSize ? `${m.mapSize}×${m.mapSize}` : '';
+    const diffText = m?.difficulty ? diffLabel(m.difficulty) : '';
+    const mapSpec = [sizeText, diffText].filter(Boolean).join('·');
     const info = m
-      ? `第 ${m.day} 天 ｜ 人口 ${m.population} ｜ 💰${m.gold} ｜ ${m.savedAt}`
+      ? `${mapSpec ? `${mapSpec} ｜ ` : ''}第 ${m.day} 天 ｜ 人口 ${m.population} ｜ 💰${m.gold} ｜ ${m.savedAt}`
       : '（空欄位）';
     const slotTitle = m ? `🏰 ${m.townName || '橡木谷鎮'} · ${defaultLabel}` : defaultLabel;
     const badge = m ? formatSyncBadge(m) : '';
@@ -151,7 +157,7 @@ export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps)
           ${allowOverwrite && canSaveCurrent ? `<button class="btn-small" data-save-slot="${slotId}" data-label="${defaultLabel}">存檔</button>` : ''}
           ${canUploadLocal ? `<button class="btn-small" data-upload-slot="${slotId}" title="上傳至 Google 雲端">☁️ 上傳</button>` : ''}
           ${m ? `<button class="btn-small btn-primary" data-load-slot="${slotId}">讀檔</button>` : ''}
-          ${m ? `<button class="btn-small btn-danger" data-del-slot="${slotId}">刪除</button>` : ''}
+          ${m && allowDelete ? `<button class="btn-small btn-danger" data-del-slot="${slotId}">刪除</button>` : ''}
         </div>
       </div>
     `;
@@ -170,7 +176,7 @@ export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps)
     <div class="save-extra">
       ${canSaveCurrent ? '<button class="btn-small" id="btn-export-json">匯出存檔碼</button>' : ''}
       <button class="btn-small" id="btn-import-json">匯入存檔碼</button>
-      ${hasAnySave ? '<button class="btn-small btn-danger" id="btn-clear-all-saves">🗑️ 清除全部存檔</button>' : ''}
+      ${hasAnySave && allowDelete ? '<button class="btn-small btn-danger" id="btn-clear-all-saves">🗑️ 清除全部存檔</button>' : ''}
     </div>
   `;
 

@@ -1,4 +1,4 @@
-import { BuildingInstance, GameState, GridPoint, TownieInstance } from '../core/types';
+import { BuildingInstance, GameState, GridPoint, ResourceType, TownieInstance } from '../core/types';
 import { EventBus } from '../core/EventBus';
 import { BUILDINGS, RESOURCES } from './ResourceDef';
 import {
@@ -194,30 +194,26 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
   // 1. Hunger check: eat most perishable food first (raw_meat -> fish -> bread -> sausage -> cured_meat -> smoked_fish)
   if (townie.hunger >= 80) {
     const hub = getNearestFoodHub(state, townie.x, townie.y);
-    const hasFood =
-      (state.resources.raw_meat ?? 0) > 0 ||
-      (state.resources.fish ?? 0) > 0 ||
-      (state.resources.bread ?? 0) > 0 ||
-      (state.resources.sausage ?? 0) > 0 ||
-      (state.resources.cured_meat ?? 0) > 0 ||
-      (state.resources.smoked_fish ?? 0) > 0;
-    if (hub && hasFood) {
+    const eatOrder: ResourceType[] = [
+      'milk',
+      'grapes',
+      'raw_meat',
+      'fish',
+      'grape_juice',
+      'bread',
+      'sausage',
+      'cheese',
+      'cured_meat',
+      'smoked_fish',
+      'honey',
+    ];
+    const resMap = state.resources as Record<ResourceType, number>;
+    const foodRes = eatOrder.find((r) => (resMap[r] ?? 0) > 0);
+    if (hub && foodRes) {
       const access = getBuildingAccessTiles(state, hub);
       const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
       if (path !== null) {
-        const foodRes =
-          (state.resources.raw_meat ?? 0) > 0
-            ? 'raw_meat'
-            : (state.resources.fish ?? 0) > 0
-              ? 'fish'
-              : (state.resources.bread ?? 0) > 0
-                ? 'bread'
-                : (state.resources.sausage ?? 0) > 0
-                  ? 'sausage'
-                  : (state.resources.cured_meat ?? 0) > 0
-                    ? 'cured_meat'
-                    : 'smoked_fish';
-        state.resources[foodRes] = Math.max(0, (state.resources[foodRes] ?? 0) - 1);
+        resMap[foodRes] = Math.max(0, (resMap[foodRes] ?? 0) - 1);
         townie.job = {
           kind: 'eat',
           targetBuildingId: hub.id,
@@ -731,7 +727,11 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
           }
         }
 
-        const isCropBuilding = wb.type === 'farm' || wb.type === 'herb_garden';
+        const isCropBuilding =
+          wb.type === 'farm' ||
+          wb.type === 'herb_garden' ||
+          wb.type === 'vineyard' ||
+          wb.type === 'apiary';
         const baseSeasonRate = isCropBuilding ? getSeasonModifiers(state.season).cropRateMult : 1;
         const bloomMult =
           isCropBuilding && state.almanac?.activeEvent?.id === 'spring_bloom' ? 1.15 : 1.0;
@@ -1295,7 +1295,11 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
             cancelTownieJob(state, townie.id);
             break;
           }
-          const isCropBuilding = wb.type === 'farm' || wb.type === 'herb_garden';
+          const isCropBuilding =
+          wb.type === 'farm' ||
+          wb.type === 'herb_garden' ||
+          wb.type === 'vineyard' ||
+          wb.type === 'apiary';
           const baseSeasonRate = isCropBuilding ? getSeasonModifiers(state.season).cropRateMult : 1;
           const bloomMult =
             isCropBuilding && state.almanac?.activeEvent?.id === 'spring_bloom' ? 1.15 : 1.0;
@@ -1397,7 +1401,11 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
         const recipe =
           (jobRecId ? def.recipes?.find((r) => r.id === jobRecId) : undefined) ??
           getRecipeForSlot(wb, slotIdx);
-        const isCropBuilding = wb.type === 'farm' || wb.type === 'herb_garden';
+        const isCropBuilding =
+          wb.type === 'farm' ||
+          wb.type === 'herb_garden' ||
+          wb.type === 'vineyard' ||
+          wb.type === 'apiary';
         const baseSeasonRate = isCropBuilding ? getSeasonModifiers(state.season).cropRateMult : 1;
         const bloomMult =
           isCropBuilding && state.almanac?.activeEvent?.id === 'spring_bloom' ? 1.15 : 1.0;

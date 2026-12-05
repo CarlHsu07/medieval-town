@@ -45,6 +45,8 @@ export function getCurrentCloudUser(): CloudUserSummary | null {
   return toUserSummary(clients.auth.currentUser);
 }
 
+let onAuthSyncHandler: (() => Promise<unknown>) | null = null;
+
 export function subscribeCloudAuth(cb: (user: CloudUserSummary | null) => void): () => void {
   const clients = getFirebaseClients();
   if (!clients) {
@@ -52,7 +54,12 @@ export function subscribeCloudAuth(cb: (user: CloudUserSummary | null) => void):
     return () => {};
   }
   return onAuthStateChanged(clients.auth, (u) => {
-    cb(toUserSummary(u));
+    const summary = toUserSummary(u);
+    if (summary && onAuthSyncHandler) {
+      void onAuthSyncHandler().then(() => cb(summary)).catch(() => cb(summary));
+    } else {
+      cb(summary);
+    }
   });
 }
 
@@ -150,7 +157,8 @@ export async function deleteCloudSave(slotId: string): Promise<void> {
   await deleteDoc(doc(clients.db, 'users', uid, 'saves', slotId));
 }
 
-export function initCloudSyncAdapter(): void {
+export function initCloudSyncAdapter(onSignedInSync?: () => Promise<unknown>): void {
+  if (onSignedInSync) onAuthSyncHandler = onSignedInSync;
   registerCloudSyncAdapter({
     isSignedIn: () => Boolean(getCurrentCloudUser()),
     pushSave: pushSaveToCloud,

@@ -350,9 +350,6 @@ export function checkPlacement(
     if (!isInBounds(gx, gy, state.mapSize)) return { ok: false, reason: '超出地圖範圍' };
     const tile = getTile(state, gx, gy);
     if (!tile) return { ok: false, reason: '無效地塊' };
-    if (tile.terrain === 'stone' || tile.terrain === 'clay') {
-      return { ok: false, reason: '礦脈地形無法鋪路' };
-    }
     if (tile.buildingId !== null) return { ok: false, reason: '已有建築物' };
     if (getTileRoadTier(tile) >= targetTier) return { ok: false, reason: '已有同級或更高級道路' };
     const cost = getRoadTileCost(tile.terrain === 'water', targetTier);
@@ -381,9 +378,6 @@ export function checkPlacement(
       const tile = getTile(state, tx, ty);
       if (!tile) return { ok: false, reason: '無效地塊' };
       if (tile.terrain === 'water') return { ok: false, reason: '無法在水上建造' };
-      if (tile.terrain === 'stone' || tile.terrain === 'clay') {
-        return { ok: false, reason: '請建在礦脈旁的空地上' };
-      }
       if (tile.buildingId !== null) return { ok: false, reason: '地塊已被佔用' };
       if (getTileRoadTier(tile) > 0) return { ok: false, reason: '請先拆除道路或避開道路' };
     }
@@ -499,7 +493,6 @@ export function placeBuilding(
     state.resources.stone -= cost.stone;
     if (!isWater) {
       tile.terrain = 'grass';
-      tile.depositType = undefined;
       tile.treeHealth = 0;
     }
     tile.hasRoad = true;
@@ -524,7 +517,6 @@ export function placeBuilding(
     for (let dx = 0; dx < def.width; dx++) {
       const tile = getTile(state, gx + dx, gy + dy)!;
       tile.terrain = 'grass';
-      tile.depositType = undefined;
       tile.treeHealth = 0;
       tile.buildingId = building.id;
     }
@@ -567,12 +559,7 @@ export function placeRoadBatch(
   let bridgesBuilt = 0;
   for (const pt of tiles) {
     const tile = getTile(state, pt.x, pt.y);
-    if (
-      !tile ||
-      tile.terrain === 'stone' ||
-      tile.terrain === 'clay' ||
-      tile.buildingId !== null
-    ) {
+    if (!tile || tile.buildingId !== null) {
       continue;
     }
     if (getTileRoadTier(tile) >= targetTier) continue;
@@ -595,7 +582,6 @@ export function placeRoadBatch(
     state.resources.stone -= cost.stone;
     if (!isWater) {
       tile.terrain = 'grass';
-      tile.depositType = undefined;
       tile.treeHealth = 0;
     } else {
       bridgesBuilt++;

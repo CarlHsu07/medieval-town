@@ -1,5 +1,21 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v2.6.0 (首頁 Google 雲端存檔與全域設定、葡萄／養蜂／乳業生產鏈、貿易許願清單與多驛站協同、地下不擋路礦脈與服務容量)
+- **Home Cloud Sync, Global Settings & Save Management Separation (`index.html` / `SaveManager.ts` / `CloudSync.ts` / `SaveModal.ts` / `SettingsModal.ts` / `HudController.ts`)**:
+  - 首頁新增 `#home-cloud-bar` 支援 Google 登入與自動上傳本機存檔（`syncAllPendingSlots`），並為舊版無名存檔自動以固定雜湊分配中世紀城鎮名稱（`pickFallbackTownName`）。
+  - 首頁新增「⚙️ 全域設定」入口（可直達「💾 存檔管理」）；遊戲中開啟存檔視窗隱藏刪除／清空按鈕（`allowDelete: isOnHome()`），統一於首頁設定中的存檔管理進行刪除，且所有存檔列顯示地圖大小（如 `48×48`）與難度標籤。
+- **Grape / Apiary / Dairy Production Chains (`types.ts` / `ResourceDef.ts` / `SpriteBank.ts` / `EconomySystem.ts` / `TownieAI.ts`)**:
+  - 新增 8 種物資（`grapes`, `grape_juice`, `wine`, `honey`, `beeswax`, `candles`, `milk`, `cheese`）與 6 種建築（`vineyard`, `winery`, `apiary`, `chandler`, `dairy_farm`, `cheese_dairy`），總計達 **54 建築 / 43 物資**。
+  - 酒館（`tavern`）新增 `tavern_wine`、`tavern_wine_cheese`、`tavern_juice` 配方；蠟燭可額外提供教堂與大教堂民心加成。
+- **Trade Wishlist & Multi-Trading-Post Synergy (`TradeSystem.ts` / `TradeModal.ts`)**:
+  - 新增 `requestedResources` 許願清單（最多 4 項），商隊生成時保證優先攜帶並提供 `+50%` 庫存；基礎驛站待運容量提升為 `80 / 160 / 280`。
+  - 多座 `trading_post` 協同運作：疊加總待運容量、增加同時駐留商人上限（最多 `4` 位）並縮短商隊來訪間隔（`getCaravanWaitDays`）。
+- **Underground Non-Blocking Mineral Veins (`WorldMap.ts` / `Pathfinder.ts` / `BuildingSystem.ts` / `IsoRenderer.ts` / `SaveManager.ts`)**:
+  - 礦脈改為地下資源（不再設為 `terrain = 'stone' | 'clay'` 或阻擋道路與建築放置），隨機散佈於全圖並具備儲量分級（`0.65×` 貧瘠、`1.0×` 普通、`2.2×` 富礦、`4.0×` 特大富礦）。
+  - 採礦建築可直接建於礦脈上方或半徑 3 格內採掘，點擊地塊／森林即可查看地下礦種與儲量；`SaveManager` 透過 `dSparse` 編碼同時保存森林地塊下的礦脈。
+- **Civic Service Capacity Mechanism (`ResourceDef.ts` / `EconomySystem.ts` / `TaxModal.ts`)**:
+  - `tavern` (18)、`church` (24)、`festival_pillar` (20)、`grand_plaza` (40)、`arena` (45)、`cathedral` (70) 依建築等級提供 `1 + (level-1)×0.6` 倍服務容量；`computeCivicHappinessBonus` 依服務覆蓋率縮放民心加成，當覆蓋率 `< 50%` 時施加最高 `-12` 的擁擠扣分，並於 `TaxModal.ts` 顯示服務容量明細。
+
 ## v2.5.0 (遇水域自動造橋、城鎮命名與存讀檔辨識、頂端總糧食顯示與取糧預扣)
 - **Auto-Bridging Over Water (`WorldMap.ts` / `Pathfinder.ts` / `BuildingSystem.ts` / `TerrainCache.ts` / `IsoRenderer.ts` / `main.ts`)**:
   - 鋪設 `road`（土路）與 `cobble_road`（石板路）跨越 `water` 地塊時自動規劃並建置對應 **木橋**（`3 金幣 + 2 原木/格`）與 **石橋**（`5 金幣 + 3 石材/格`），預覽橫幅即時顯示含橋樑數量與總耗材，並支援以石板路升級木橋為石橋。

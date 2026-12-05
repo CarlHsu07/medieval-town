@@ -48,6 +48,15 @@ export function generateRandomTownName(seed?: number): string {
   return MEDIEVAL_TOWN_NAMES[Math.floor(Math.random() * MEDIEVAL_TOWN_NAMES.length)];
 }
 
+export function pickFallbackTownName(key: string | number): string {
+  const str = String(key);
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) {
+    hash = (hash * 31 + str.charCodeAt(i)) | 0;
+  }
+  return MEDIEVAL_TOWN_NAMES[Math.abs(hash) % MEDIEVAL_TOWN_NAMES.length];
+}
+
 export function allocateId(state: GameState, prefix: string): string {
   const id = `${prefix}_${state.nextEntityId}`;
   state.nextEntityId += 1;
@@ -65,6 +74,7 @@ export function createDefaultTradeState(day = 1): TradeState {
     autoStageExcess: true,
     offers: [],
     rules: {},
+    requestedResources: [],
     dailyUnitsUsed: 0,
   };
 }

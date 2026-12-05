@@ -18,6 +18,7 @@ export interface SettingsModalDeps {
   setVolumeLocked: (locked: boolean) => void;
   isOnHome: () => boolean;
   showHome: () => void;
+  onOpenSaveModal: () => void;
   onOpenManual: () => void;
   onClose: () => void;
   onLog: (cat: 'info' | 'alert', msg: string) => void;
@@ -72,6 +73,14 @@ export function renderSettingsModal(
           <button id="toggle-sound" class="btn-small ${audio.enabled ? 'btn-primary' : ''}">
             ${audio.enabled ? '已開啟' : '已關閉'}
           </button>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">☁️ 雲端帳號與存檔管理</div>
+            <div class="setting-sub">${deps.isOnHome() ? '綁定 Google 帳號同步進度，或管理／刪除本機與雲端存檔' : '檢視雲端同步狀態與切換存檔（刪除功能僅於首頁開放）'}</div>
+          </div>
+          <button id="btn-settings-open-saves" class="btn-small btn-primary">開啟存檔</button>
         </div>
 
         ${
@@ -198,6 +207,11 @@ export function renderSettingsModal(
     slider?.addEventListener('input', () => {
       deps.sound.setVolume(Number(slider.value) / 100);
       renderSettingsModal(content, deps);
+    });
+
+    content.querySelector('#btn-settings-open-saves')?.addEventListener('click', () => {
+      deps.sound.playClick();
+      deps.onOpenSaveModal();
     });
 
     content.querySelector('#btn-back-home')?.addEventListener('click', async () => {

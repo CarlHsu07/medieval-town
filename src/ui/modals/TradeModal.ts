@@ -10,7 +10,7 @@ import {
   previewTradeCart,
 } from '../../simulation/TradeSystem';
 
-export type TradeModalTab = 'market' | 'auto';
+export type TradeModalTab = 'market' | 'auto' | 'wishlist';
 
 export interface TradeModalDeps {
   getState: () => GameState;
@@ -25,6 +25,7 @@ export interface TradeModalDeps {
   onExecuteCart: (cart: TradeCart, merchantId: string) => boolean;
   onSetAutoRule: (res: ResourceType, sellAbove?: number, buyBelow?: number) => void;
   onToggleAutoRuleEnabled: (res: ResourceType) => boolean;
+  onToggleRequestedResource: (res: ResourceType) => boolean;
 }
 
 const TRADEABLE_RESOURCES: ResourceType[] = RESOURCE_LIST.filter(
@@ -320,7 +321,7 @@ export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): vo
         <div class="trade-list">${buyRows}</div>
       `;
     }
-  } else {
+  } else if (tab === 'auto') {
     if (!stats.autoTradeUnlocked) {
       bodyHtml = `
         <div class="trade-empty-box">
@@ -389,7 +390,30 @@ export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): vo
         <div class="trade-list">${autoRows}</div>
       `;
     }
+  } else if (tab === 'wishlist') {
+    const reqList = state.trade?.requestedResources ?? [];
+    const wishCards = TRADEABLE_RESOURCES.map((r) => {
+      const m = RESOURCES[r];
+      const active = reqList.includes(r);
+      const cur = state.resources[r] ?? 0;
+      const buyPrice = Math.max(2, Math.round((m.basePrice ?? 5) * 1.12));
+      return `
+        <button class="setup-opt ${active ? 'active' : ''}" data-wish-res="${r}" style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;text-align:left">
+          <span>${m.htmlIcon} <strong>${m.name}</strong> <small style="opacity:0.75">(倉 ${cur})</small></span>
+          <span style="font-size:11px">${active ? '✅ 已請求' : `~${buyPrice}💰`}</span>
+        </button>
+      `;
+    }).join('');
+    bodyHtml = `
+      <div class="staging-top-box">
+        <div style="font-size:11px">📜 <strong>進口許願清單（已選 ${reqList.length} / 4 項）：</strong></div>
+        <div style="font-size:10px;color:var(--parchment-dim);margin-top:2px">勾選您急需的物資，下次商隊來訪時保證優先攜帶（+50% 庫存量）。多建馬車驛站可增加容量、同時駐留商人並縮短等待天數！</div>
+      </div>
+      <div class="setup-grid setup-grid-2" style="margin-top:6px">${wishCards}</div>
+    `;
   }
+
+  const wishCount = state.trade?.requestedResources?.length ?? 0;
 
   content.innerHTML = `
     <div class="modal-header">
@@ -402,6 +426,7 @@ export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): vo
       </div>
       <div class="modal-tabs" style="margin-top:6px">
         <button class="modal-tab ${tab === 'market' ? 'active' : ''}" data-trade-tab="market">🛒 商隊交易</button>
+        <button class="modal-tab ${tab === 'wishlist' ? 'active' : ''}" data-trade-tab="wishlist">📜 進口許願 (${wishCount}/4)</button>
         <button class="modal-tab ${tab === 'auto' ? 'active' : ''}" data-trade-tab="auto">⚙️ 自動貿易${stats.autoTradeUnlocked ? '' : ' 🔒'}</button>
       </div>
     </div>
@@ -417,6 +442,15 @@ export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): vo
     btn.addEventListener('click', () => {
       deps.onPlayClick();
       deps.setTab(btn.dataset.tradeTab as TradeModalTab);
+      renderTradeModal(content, deps);
+    });
+  });
+
+  content.querySelectorAll<HTMLButtonElement>('[data-wish-res]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const res = btn.dataset.wishRes as ResourceType;
+      deps.onPlayClick();
+      deps.onToggleRequestedResource(res);
       renderTradeModal(content, deps);
     });
   });

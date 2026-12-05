@@ -22,6 +22,11 @@ export const FOOD_RESOURCE_KEYS: readonly ResourceType[] = [
   'sausage',
   'cured_meat',
   'smoked_fish',
+  'grapes',
+  'grape_juice',
+  'honey',
+  'milk',
+  'cheese',
 ] as const;
 
 export function getTotalFoodCount(state: GameState): number {
@@ -58,7 +63,13 @@ export function getToolsEfficiencyInfo(state: GameState): {
     ) {
       continue;
     }
-    if ((b.type === 'farm' || b.type === 'herb_garden') && state.season === 'winter') {
+    if (
+      (b.type === 'farm' ||
+        b.type === 'herb_garden' ||
+        b.type === 'vineyard' ||
+        b.type === 'apiary') &&
+      state.season === 'winter'
+    ) {
       continue;
     }
     activeSites += 1;
@@ -90,6 +101,61 @@ export function getProductivityMultiplier(state: GameState): number {
   if (h >= 80) return 1.15;
   if (h < 30) return 0.65;
   return 1.0;
+}
+
+export interface ServiceCategoryStatus {
+  cap: number;
+  ratio: number;
+  crowded: boolean;
+}
+
+export interface ServiceCapacitySummary {
+  pop: number;
+  tavern: ServiceCategoryStatus;
+  faith: ServiceCategoryStatus;
+  festive: ServiceCategoryStatus;
+  penalty: number;
+}
+
+export function getServiceCapacitySummary(state: GameState): ServiceCapacitySummary {
+  const pop = Math.max(1, state.townies.length);
+  let tavernCap = 0;
+  let faithCap = 0;
+  let festiveCap = 0;
+
+  for (const b of state.buildings) {
+    if (!b.isConstructed || b.isOnFire || b.isDamaged) continue;
+    const def = BUILDINGS[b.type];
+    if (!def.serviceCapacity) continue;
+    const cap = Math.round(def.serviceCapacity * (1 + Math.max(0, (b.level ?? 1) - 1) * 0.6));
+    if (b.type === 'tavern') tavernCap += cap;
+    else if (b.type === 'church' || b.type === 'cathedral') faithCap += cap;
+    else if (b.type === 'festival_pillar' || b.type === 'grand_plaza' || b.type === 'arena') {
+      festiveCap += cap;
+    }
+  }
+
+  const tRatio = Math.min(1, tavernCap / pop);
+  const fRatio = Math.min(1, faithCap / pop);
+  const eRatio = Math.min(1, festiveCap / pop);
+
+  const tCrowded = tavernCap > 0 && pop >= 12 && tavernCap < pop * 0.5;
+  const fCrowded = faithCap > 0 && pop >= 12 && faithCap < pop * 0.5;
+  const eCrowded = festiveCap > 0 && pop >= 18 && festiveCap < pop * 0.5;
+
+  let penalty = 0;
+  if (tCrowded) penalty += tavernCap < pop * 0.3 ? 6 : 4;
+  if (fCrowded) penalty += faithCap < pop * 0.3 ? 6 : 4;
+  if (eCrowded) penalty += 4;
+  penalty = Math.min(12, penalty);
+
+  return {
+    pop,
+    tavern: { cap: tavernCap, ratio: tRatio, crowded: tCrowded },
+    faith: { cap: faithCap, ratio: fRatio, crowded: fCrowded },
+    festive: { cap: festiveCap, ratio: eRatio, crowded: eCrowded },
+    penalty,
+  };
 }
 
 export function computeCivicHappinessBonus(state: GameState): number {
@@ -130,12 +196,22 @@ export function computeCivicHappinessBonus(state: GameState): number {
     else if (b.type === 'town_hall') townHallBonus = Math.min(25, townHallBonus + bonus);
   }
 
+  // Scale entertainment / faith / festive bonuses by service capacity coverage
+  const svc = getServiceCapacitySummary(state);
+  tavernBonus = Math.round(tavernBonus * svc.tavern.ratio);
+  churchBonus = Math.round(churchBonus * svc.faith.ratio);
+  cathedralBonus = Math.round(cathedralBonus * svc.faith.ratio);
+  festivalPillarBonus = Math.round(festivalPillarBonus * svc.festive.ratio);
+  grandPlazaBonus = Math.round(grandPlazaBonus * svc.festive.ratio);
+  arenaBonus = Math.round(arenaBonus * svc.festive.ratio);
+
   const winterWarmth =
     state.season === 'winter' && (state.resources.clothes ?? 0) > 0
       ? state.almanac?.activeEvent?.id === 'winter_coldsnap'
         ? 8
         : 4
       : 0;
+  const candleBonus = (state.resources.candles ?? 0) > 0 ? 4 : 0;
   const furnitureBonus = (state.resources.furniture ?? 0) > 0 ? 5 : 0;
   // Jewelry contributes morale when circulating (>= 2 stocked or during active town festival)
   const jewelryBonus =
@@ -159,11 +235,13 @@ export function computeCivicHappinessBonus(state: GameState): number {
     cathedralBonus +
     townHallBonus +
     winterWarmth +
+    candleBonus +
     furnitureBonus +
     jewelryBonus +
     festivalBuff -
     Math.min(10, effectiveAging) -
-    sicknessPenalty
+    sicknessPenalty -
+    svc.penalty
   );
 }
 

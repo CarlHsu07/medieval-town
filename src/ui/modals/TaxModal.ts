@@ -1,7 +1,7 @@
 import { GameState, TAX_LEVELS, TaxLevelId } from '../../core/types';
 import { EventBus } from '../../core/EventBus';
 import { LogCategory, MessageLog } from '../../core/MessageLog';
-import { getToolsEfficiencyInfo, setTaxLevel } from '../../simulation/EconomySystem';
+import { getServiceCapacitySummary, getToolsEfficiencyInfo, setTaxLevel } from '../../simulation/EconomySystem';
 
 export function renderTaxModal(
   content: HTMLElement,
@@ -24,6 +24,11 @@ export function renderTaxModal(
   const bonusText =
     h >= 80 ? '高昂（全鎮效率 +15%）' : h < 30 ? '不滿（全鎮怠工 -35%）' : '平穩（標準效率）';
   const toolInfo = getToolsEfficiencyInfo(state);
+  const svc = getServiceCapacitySummary(state);
+  const fmtSvc = (label: string, s: { cap: number; ratio: number; crowded: boolean }) =>
+    s.cap === 0
+      ? `${label}未建`
+      : `${label} ${s.cap}/${svc.pop} (${Math.round(s.ratio * 100)}%${s.crowded ? '⚠️擁擠' : ''})`;
 
   content.innerHTML = `
     <div class="modal-header">
@@ -33,7 +38,8 @@ export function renderTaxModal(
     <div class="modal-scroll-body">
       <div class="modal-stats">
         <div>目前滿意度：<strong>${h}%</strong>（目標 ${state.economy.targetHappiness}%）</div>
-        <div>公共設施加成：<strong>+${state.economy.civicBonus}</strong></div>
+        <div>公共設施加成：<strong>${state.economy.civicBonus >= 0 ? '+' : ''}${state.economy.civicBonus}</strong>${svc.penalty > 0 ? ` <span style="color:#f87171">(擁擠扣 ${svc.penalty})</span>` : ''}</div>
+        <div style="font-size:11px;color:var(--parchment-dim)">服務容量：${fmtSvc('🍺酒館', svc.tavern)} · ${fmtSvc('⛪信仰', svc.faith)} · ${fmtSvc('🎪慶典', svc.festive)}</div>
         <div>居民士氣：<strong>${bonusText}</strong></div>
         <div>工具配給效率：<strong>${toolInfo.label}</strong>（庫存 ${toolInfo.stock} / 需求 ${toolInfo.activeSites}）</div>
         <div>昨日總稅收與商業入帳：<strong>+${state.economy.lastDayTaxIncome} 💰</strong></div>
