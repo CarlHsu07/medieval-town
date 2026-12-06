@@ -17,7 +17,7 @@
     <div class="home-card">
       <div class="home-emblem">🏰</div>
       <h1 class="home-title">中世紀小鎮</h1>
-      <div class="home-subtitle">MEDIEVAL TOWN · 等角城鎮經營 <span id="home-version" class="ver-badge">v2.9.0</span></div>
+      <div class="home-subtitle">MEDIEVAL TOWN · 等角城鎮經營 <span id="home-version" class="ver-badge">v3.0.0</span></div>
 
       <div id="home-cloud-bar" class="home-cloud-bar"></div>
 
@@ -36,19 +36,19 @@
           <button id="btn-random-town-name" type="button" class="setup-dice-btn" title="隨機產生城鎮名稱">🎲</button>
         </div>
 
-        <div class="setup-label" style="margin-top:8px">🗺️ 地圖大小</div>
+        <div class="setup-label" style="margin-top:8px">🗺️ 地圖大小（v3.0 全面 2× 擴展）</div>
         <div class="setup-grid setup-grid-4" id="setup-size-group">
-          <button class="setup-opt" data-size="32">小巧 32×32</button>
-          <button class="setup-opt active" data-size="48">標準 48×48</button>
-          <button class="setup-opt" data-size="64">廣闊 64×64</button>
-          <button class="setup-opt" data-size="80">特大 80×80</button>
+          <button class="setup-opt" data-size="64">標準 64×64</button>
+          <button class="setup-opt active" data-size="96">廣闊 96×96</button>
+          <button class="setup-opt" data-size="128">宏偉 128×128</button>
+          <button class="setup-opt" data-size="160">王國 160×160</button>
         </div>
 
         <div class="setup-label" style="margin-top:8px">⚔️ 遊戲難度（初始資金與物資）</div>
         <div class="setup-grid" id="setup-difficulty-group">
-          <button class="setup-opt" data-diff="easy">🌿 寬裕 (360金)</button>
-          <button class="setup-opt active" data-diff="normal">⚖️ 標準 (200金)</button>
-          <button class="setup-opt" data-diff="hard">💀 艱困 (95金)</button>
+          <button class="setup-opt" data-diff="easy">🌿 寬裕 (450金)</button>
+          <button class="setup-opt active" data-diff="normal">⚖️ 標準 (260金)</button>
+          <button class="setup-opt" data-diff="hard">💀 艱困 (130金)</button>
         </div>
 
         <div class="setup-label" style="margin-top:8px">⛰️ 地形風貌</div>
@@ -57,6 +57,13 @@
           <button class="setup-opt" data-terrain="plains">🌾 翠綠平原</button>
           <button class="setup-opt" data-terrain="archipelago">🏝️ 群島漁村</button>
           <button class="setup-opt" data-terrain="highlands">⛰️ 礦山高地</button>
+          <button class="setup-opt" data-terrain="borderlands" style="grid-column:1 / -1">🏔️ 邊境荒原（險要群山＋豐富鐵石礦）</button>
+        </div>
+
+        <div class="setup-label" style="margin-top:8px">🛡️ 邊境敵襲設定（可於局內調整）</div>
+        <div class="setup-grid setup-grid-2" id="setup-enemy-group">
+          <button class="setup-opt active" data-peace="false">⚔️ 開啟敵襲（山賊來犯）</button>
+          <button class="setup-opt" data-peace="true">🕊️ 和平建城（無敵人）</button>
         </div>
 
         <button id="btn-home-new" class="home-start-btn">🏰 建立新王國</button>
@@ -100,6 +107,8 @@
           <button id="btn-speed-2" class="icon-btn" title="2x 速度">2x</button>
           <button id="btn-speed-3" class="icon-btn" title="3x 速度">3x</button>
         </div>
+        <button id="btn-defense" class="action-btn" title="城防軍備與邊境軍情">🛡️</button>
+        <button id="btn-alarm" class="action-btn" title="城鎮警報鐘（緊急避險）">🔔</button>
         <button id="btn-trade" class="action-btn" title="馬車驛站貿易">🐎</button>
         <button id="btn-almanac" class="action-btn" title="王國年鑑與里程碑">🏆</button>
         <button id="btn-tax" class="action-btn" title="稅率與民心">⚖️</button>

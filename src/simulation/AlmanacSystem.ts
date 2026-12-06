@@ -127,6 +127,28 @@ export const TOWN_ACHIEVEMENTS: AchievementDef[] = [
     check: (s) =>
       (s.almanac?.festivalsHosted ?? 0) + (s.almanac?.tournamentsHeld ?? 0) >= 3,
   },
+  {
+    id: 'shield_wall',
+    icon: '🛡️',
+    title: '銅牆鐵壁',
+    desc: '累計建造至少 12 段城牆／城門並駐守 1 座以上箭塔哨所',
+    check: (s) =>
+      s.buildings.filter(
+        (b) =>
+          b.isConstructed &&
+          (b.type === 'palisade' || b.type === 'stone_wall' || b.type === 'gatehouse')
+      ).length >= 12 &&
+      s.buildings.some(
+        (b) => b.type === 'watchtower' && b.isConstructed && (b.assignedSoldierIds?.length ?? 0) > 0
+      ),
+  },
+  {
+    id: 'border_defender',
+    icon: '⚔️',
+    title: '邊境破敵',
+    desc: '成功擊退 1 次山賊邊境襲擾',
+    check: (s) => Math.max(s.almanac?.raidsDefended ?? 0, s.defense?.raidsDefended ?? 0) >= 1,
+  },
 ];
 
 export function getCurrentTownTitle(state: GameState): MilestoneDef {

@@ -12,12 +12,15 @@ import {
   getBuildingById,
   getMissingSiteMaterialHint,
   getRecipeForSlot,
+  getRequiredSiteMaterials,
+  hasAllSiteMaterials,
   isRoadBuildingType,
   spendCost,
   syncSeasonalFestivalRotation,
 } from './BuildingSystem';
 import { getSeasonModifiers } from './SeasonSystem';
 import {
+  absorbSelfUpgradeMaterials,
   addBufferAmount,
   findBestHaulJob,
   findBuildingToConstruct,
@@ -27,9 +30,15 @@ import {
   getNearestWarehouse,
   rebalanceWorkers,
   releaseJobReservations,
+  tryCreateSupplyJob,
 } from './LogisticsManager';
 import { onTradingPostDeliveryArrived } from './TradeSystem';
 import { getProductivityMultiplier, getToolsEfficiencyInfo, getWeatherInfo } from './EconomySystem';
+import {
+  canTakeRoutineBreak,
+  pickReliefCoverBuilding,
+  tryAssignShelter,
+} from './townie/TownieShiftsAndDefense';
 import {
   consumeNearbyDeposit,
   findNearestForestTile,
@@ -357,7 +366,7 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
       townie.x,
       townie.y,
       ['herbary'],
-      (b) => (b.inputBuffer.herbs ?? 0) > 0
+      (b) => (b.inputBuffer.herbs ?? 0) > 0 && b.assignedWorkerIds.length > 0 && (b.targetWorkers ?? 2) > 0
     );
     if (herbary) {
       const access = getBuildingAccessTiles(state, herbary);
@@ -371,6 +380,11 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
     }
   }
 
+  // 1.12. Town alarm active -> non-combat citizens head to nearest shelter
+  if (state.defense?.alarmActive && tryAssignShelter(state, townie)) {
+    return;
+  }
+
   // 1.15. Citizens visit Herbary on their own to buy preventative herbs
   if (!townie.isSick && (townie.herbShieldDays ?? 0) <= 0 && Math.random() < (isWorker ? 0.15 : 0.35)) {
     const herbary = findNearestBuildingOfTypes(
@@ -378,7 +392,7 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
       townie.x,
       townie.y,
       ['herbary'],
-      (b) => (b.inputBuffer.herbs ?? 0) > 0
+      (b) => (b.inputBuffer.herbs ?? 0) > 0 && b.assignedWorkerIds.length > 0 && (b.targetWorkers ?? 2) > 0
     );
     if (herbary) {
       const access = getBuildingAccessTiles(state, herbary);
@@ -483,7 +497,7 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
   }
 
   // 1.25. Staggered rest at nearest Labor Camp (bunkhouse) or Home when fatigued
-  if ((townie.energy ?? 100) <= 15) {
+  if ((townie.energy ?? 100) <= 15 && canTakeRoutineBreak(state, townie, 'rest')) {
     const home = getBuildingById(state, townie.homeBuildingId);
     const camp = findNearestBuildingOfTypes(state, townie.x, townie.y, ['labor_camp']);
     let restHub: BuildingInstance | undefined = home ?? undefined;
@@ -510,8 +524,8 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
     townie.energy = 60;
   }
 
-  // 1.28. Periodic Day-off / Leisure when leisureNeed accumulates
-  if ((townie.leisureNeed ?? 0) >= 85) {
+  // 1.28. Periodic Day-off / Leisure when leisureNeed accumulates (staggered shift guard)
+  if ((townie.leisureNeed ?? 0) >= 85 && canTakeRoutineBreak(state, townie, 'leisure')) {
     const leisureSpot =
       findNearestBuildingOfTypes(state, townie.x, townie.y, [
         'arena',
@@ -639,9 +653,15 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
     }
   }
 
-  // 2. Assigned workplace task
-  if (townie.workBuildingId) {
-    const wb = getBuildingById(state, townie.workBuildingId);
+  // 2. Assigned workplace task (or temporary relief cover when assigned workers are on rest/leave)
+  const effectiveWorkId =
+    townie.workBuildingId ??
+    townie.coverBuildingId ??
+    pickReliefCoverBuilding(state, townie)?.id ??
+    null;
+
+  if (effectiveWorkId) {
+    const wb = getBuildingById(state, effectiveWorkId);
     if (wb && wb.isConstructed && !wb.isOnFire && !wb.isDamaged) {
       const def = BUILDINGS[wb.type];
       const slotIdx = Math.max(0, wb.assignedWorkerIds.indexOf(townie.id));
@@ -650,6 +670,43 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
       if ((wb.targetWorkers ?? def.workersNeeded) === 0) {
         if (!wb.statusText.includes('枯竭')) {
           wb.statusText = '已停工（未指派人力）';
+        }
+      } else if (wb.isUpgrading) {
+        absorbSelfUpgradeMaterials(wb);
+        if (hasAllSiteMaterials(wb)) {
+          const access = getBuildingAccessTiles(state, wb);
+          const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
+          if (path !== null) {
+            townie.job = { kind: 'build', targetBuildingId: wb.id };
+            townie.path = path;
+            townie.state = 'WALK_TO_BUILD';
+            wb.statusText = `⬆️ 升級施工中 (${Math.floor((wb.upgradeProgress ?? 0) * 100)}%)`;
+            return;
+          }
+        } else {
+          // Help haul missing materials for own building upgrade directly!
+          const warehouse = getNearestWarehouse(state, townie.x, townie.y);
+          if (warehouse) {
+            for (const req of getRequiredSiteMaterials(wb)) {
+              const rem = req.required - req.delivered - getBufferAmount(wb.reservedIn, req.resource);
+              if (rem <= 0) continue;
+              const uJob = tryCreateSupplyJob(state, warehouse, wb, req.resource, rem);
+              if (uJob && uJob.sourceBuildingId) {
+                const src = getBuildingById(state, uJob.sourceBuildingId);
+                if (src) {
+                  const access = getBuildingAccessTiles(state, src);
+                  const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
+                  if (path !== null) {
+                    townie.job = uJob;
+                    townie.path = path;
+                    townie.state = 'WALK_TO_PICKUP';
+                    return;
+                  }
+                  releaseJobReservations(state, { ...townie, job: uJob });
+                }
+              }
+            }
+          }
         }
       } else if (def.isPassiveProducer) {
         if (wb.type === 'fire_tower') {
@@ -695,8 +752,25 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
             ? '🩺 診療病患中'
             : '⚠️ 缺少藥草治療病患'
           : '🩺 醫館待診中（住民健康）';
+      } else if (wb.type === 'herbary') {
+        const herbsStock = (wb.inputBuffer.herbs ?? 0) + (state.resources.herbs ?? 0);
+        wb.statusText =
+          herbsStock > 0
+            ? `🌿 藥師駐店應診中（庫存 ${wb.inputBuffer.herbs ?? 0} 草藥）`
+            : '⚠️ 藥草鋪待補貨藥草';
+      } else if (wb.type === 'church' || wb.type === 'cathedral') {
+        wb.statusText =
+          wb.type === 'cathedral'
+            ? '🕍 大主教主持祈禱（信仰庇佑運作中）'
+            : '⛪ 神職人員駐堂祈禱（信仰庇佑運作中）';
+      } else if (wb.type === 'market') {
+        wb.statusText = '🎪 市集商販駐攤營業中';
+      } else if (wb.type === 'town_hall') {
+        wb.statusText = '🏰 政務官駐廳理政與徵稅中';
       } else if (wb.type === 'exchequer') {
         wb.statusText = '🏛️ 官員核計稅務、管理金庫與平抑通膨中';
+      } else if (wb.type === 'barracks') {
+        // Training progress & status managed in DefenseSystem; instructor stands guard
       } else if (wb.type === 'repair_workshop') {
         // Status already updated in 1.3 above
       } else if (wb.type === 'woodcutter' && def.isGatherer && activeRecipe?.output) {
@@ -1925,6 +1999,29 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
         }
         break;
       }
+
+      case 'WALK_TO_SHELTER': {
+        if (!state.defense?.alarmActive) {
+          townie.job = null;
+          townie.state = 'IDLE';
+          townie.path = [];
+          break;
+        }
+        if (advanceAlongPath(state, townie, dt)) {
+          townie.state = 'SHELTERING';
+        }
+        break;
+      }
+
+      case 'SHELTERING': {
+        townie.energy = Math.min(100, (townie.energy ?? 100) + dt * 5);
+        if (!state.defense?.alarmActive) {
+          townie.job = null;
+          townie.state = 'IDLE';
+          townie.idleCooldown = 0.2;
+        }
+        break;
+      }
     }
   }
 }
@@ -1987,6 +2084,10 @@ export function getTownieStateLabel(townie: TownieInstance): string {
       return '前往修繕建築';
     case 'REPAIRING':
       return '修繕維護中';
+    case 'WALK_TO_SHELTER':
+      return '警報避難中 🔔';
+    case 'SHELTERING':
+      return '建築內避難 🛡️';
   }
 }
 

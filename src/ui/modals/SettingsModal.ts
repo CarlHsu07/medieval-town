@@ -22,6 +22,7 @@ export interface SettingsModalDeps {
   showHome: () => void;
   onOpenSaveModal: () => void;
   onOpenManual: () => void;
+  onTogglePeaceMode?: (peace: boolean) => void;
   onClose: () => void;
   onLog: (cat: 'info' | 'alert', msg: string) => void;
 }
@@ -31,6 +32,8 @@ export function renderSettingsModal(
   deps: SettingsModalDeps
 ): void {
   const tab = deps.getTab();
+  const state = deps.getState();
+  const isPeaceMode = Boolean(state.defense?.peaceMode);
   const audio = deps.sound.getSettings();
   const powerSaver = deps.isPowerSaver();
   const seasonFx = deps.isSeasonFxEnabled();
@@ -61,6 +64,22 @@ export function renderSettingsModal(
             ${seasonFx ? '已開啟' : '已關閉'}
           </button>
         </div>
+
+        ${
+          !deps.isOnHome() && deps.onTogglePeaceMode
+            ? `
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">🕊️ 和平建城模式（無敵人）</div>
+            <div class="setting-sub">目前：${isPeaceMode ? '🕊️ 已啟用和平（無山賊來犯）' : '⚔️ 敵襲模式開啟中'}</div>
+          </div>
+          <button id="toggle-peace-mode" class="btn-small ${isPeaceMode ? 'btn-primary' : ''}">
+            ${isPeaceMode ? '和平模式' : '敵襲開啟'}
+          </button>
+        </div>
+        `
+            : ''
+        }
 
         <div class="setting-row">
           <div style="flex:1">
@@ -195,6 +214,12 @@ export function renderSettingsModal(
       const next = !deps.isSeasonFxEnabled();
       deps.setSeasonFxEnabled(next);
       deps.onLog('info', next ? '已開啟季節柔和轉場與天氣粒子' : '已關閉季節粒子動畫');
+      preserveModalScroll(content, () => renderSettingsModal(content, deps));
+    });
+
+    content.querySelector('#toggle-peace-mode')?.addEventListener('click', () => {
+      deps.sound.playClick();
+      deps.onTogglePeaceMode?.(!isPeaceMode);
       preserveModalScroll(content, () => renderSettingsModal(content, deps));
     });
 

@@ -5,6 +5,7 @@ import {
   DepositType,
   GameState,
   isHousingBuildingType,
+  isWallBuildingType,
   NamedBuildingRecipe,
   ResourceCost,
   ResourceType,
@@ -25,6 +26,10 @@ import {
 import { getRoadTileCost } from '../world/Pathfinder';
 
 const ALL_RESOURCE_KEYS = Object.keys(RESOURCES) as ResourceType[];
+
+export function isWallLineBuildingType(type: BuildingType): boolean {
+  return type === 'palisade' || type === 'stone_wall';
+}
 
 export function getActiveRecipe(
   b: BuildingInstance
@@ -504,6 +509,24 @@ export function checkPlacement(
     return { ok: true };
   }
 
+  if (isWallLineBuildingType(type)) {
+    if (!isInBounds(gx, gy, state.mapSize)) return { ok: false, reason: '超出地圖範圍' };
+    const tile = getTile(state, gx, gy);
+    if (!tile) return { ok: false, reason: '無效地塊' };
+    if (tile.terrain === 'water') return { ok: false, reason: '無法在水上建牆' };
+    if (getTileRoadTier(tile) > 0) return { ok: false, reason: '道路格請改建「⛩️ 城門」' };
+    if (tile.buildingId !== null) {
+      const existing = state.buildings.find((b) => b.id === tile.buildingId);
+      if (type === 'stone_wall' && existing?.type === 'palisade') {
+        if (!canAfford(state, def.cost)) return { ok: false, reason: '升級石城牆資源不足' };
+        return { ok: true };
+      }
+      return { ok: false, reason: '地塊已被佔用' };
+    }
+    if (!canAfford(state, def.cost)) return { ok: false, reason: '建牆資源或金幣不足' };
+    return { ok: true };
+  }
+
   // Non-road blueprints only verify gold upfront; physical materials are hauled to site after placement
   if (def.cost.gold && state.resources.gold < def.cost.gold) {
     return { ok: false, reason: '金幣不足' };
@@ -519,6 +542,15 @@ export function checkPlacement(
       const tile = getTile(state, tx, ty);
       if (!tile) return { ok: false, reason: '無效地塊' };
       if (tile.terrain === 'water') return { ok: false, reason: '無法在水上建造' };
+      if (type === 'gatehouse') {
+        if (tile.buildingId !== null) {
+          const existing = state.buildings.find((b) => b.id === tile.buildingId);
+          if (!existing || (existing.type !== 'palisade' && existing.type !== 'stone_wall')) {
+            return { ok: false, reason: '城門僅可取代城牆或建於道路/空地' };
+          }
+        }
+        continue;
+      }
       if (tile.buildingId !== null) return { ok: false, reason: '地塊已被佔用' };
       if (getTileRoadTier(tile) > 0) return { ok: false, reason: '請先拆除道路或避開道路' };
     }
@@ -564,6 +596,12 @@ export function completeBuildingConstruction(
     building.statusText = '工寮待命（就近歇息）';
   } else if (building.type === 'repair_workshop') {
     building.statusText = '巡檢修繕中';
+  } else if (isWallBuildingType(building.type)) {
+    building.statusText = def.isGate ? '⛩️ 城門開啟（友軍通行／阻敵）' : '🛡️ 防線穩固';
+  } else if (building.type === 'barracks') {
+    building.statusText = '⚔️ 準備訓練士兵';
+  } else if (building.type === 'watchtower') {
+    building.statusText = '🗼 待兵營調派完訓士兵';
   } else if (def.workersNeeded > 0 && building.targetWorkers === 0) {
     building.statusText = '已停工（未指派人力）';
   } else {
@@ -608,6 +646,19 @@ export function completeBuildingConstruction(
   bus.emit('hud:update');
 }
 
+function removeReplacedWallAtTile(state: GameState, gx: number, gy: number): void {
+  const tile = getTile(state, gx, gy);
+  if (!tile || !tile.buildingId) return;
+  const idx = state.buildings.findIndex((b) => b.id === tile.buildingId);
+  if (idx !== -1) {
+    const old = state.buildings[idx];
+    if (old.type === 'palisade' || old.type === 'stone_wall') {
+      state.buildings.splice(idx, 1);
+      tile.buildingId = null;
+    }
+  }
+}
+
 export function placeBuilding(
   state: GameState,
   bus: EventBus,
@@ -642,6 +693,26 @@ export function placeBuilding(
     bus.emit('terrain:dirty');
     bus.emit('hud:update');
     return true;
+  }
+
+  if (isWallLineBuildingType(type)) {
+    spendCost(state, def.cost);
+    removeReplacedWallAtTile(state, gx, gy);
+    const tile = getTile(state, gx, gy)!;
+    tile.terrain = 'grass';
+    tile.treeHealth = 0;
+    const wall = createBuildingInstance(state, type, gx, gy, true);
+    tile.buildingId = wall.id;
+    state.buildings.push(wall);
+    bus.emit('floating:spawn', { gx: gx + 0.5, gy: gy + 0.5, text: `${def.icon} ${def.name}`, color: '#cbd5e1' });
+    bus.emit('sound:play', 'build');
+    bus.emit('terrain:dirty');
+    bus.emit('hud:update');
+    return true;
+  }
+
+  if (type === 'gatehouse') {
+    removeReplacedWallAtTile(state, gx, gy);
   }
 
   if (def.cost.gold) {
@@ -684,6 +755,57 @@ export function placeBuilding(
   bus.emit('terrain:dirty');
   bus.emit('hud:update');
   return true;
+}
+
+export function placeWallBatch(
+  state: GameState,
+  bus: EventBus,
+  tiles: { x: number; y: number }[],
+  wallType: 'palisade' | 'stone_wall'
+): number {
+  const def = BUILDINGS[wallType];
+  let built = 0;
+  for (const pt of tiles) {
+    const check = checkPlacement(state, wallType, pt.x, pt.y);
+    if (!check.ok) {
+      if (check.reason?.includes('不足')) {
+        bus.emit('log:message', { message: `資源不足，部分${def.name}未能築起`, category: 'alert' });
+        break;
+      }
+      continue;
+    }
+    spendCost(state, def.cost);
+    removeReplacedWallAtTile(state, pt.x, pt.y);
+    const tile = getTile(state, pt.x, pt.y)!;
+    tile.terrain = 'grass';
+    tile.treeHealth = 0;
+    const wall = createBuildingInstance(state, wallType, pt.x, pt.y, true);
+    tile.buildingId = wall.id;
+    state.buildings.push(wall);
+    built++;
+  }
+
+  if (built > 0) {
+    const last = tiles[tiles.length - 1];
+    bus.emit('floating:spawn', {
+      gx: last.x + 0.5,
+      gy: last.y + 0.5,
+      text: `${def.icon} 築起 ${built} 格${def.name}`,
+      color: '#cbd5e1',
+    });
+    bus.emit('log:message', {
+      message: `已築起 ${built} 格「${def.name}」城防線`,
+      category: 'production',
+      gx: last.x + 0.5,
+      gy: last.y + 0.5,
+    });
+    bus.emit('sound:play', 'build');
+    bus.emit('terrain:dirty');
+    bus.emit('hud:update');
+  } else {
+    bus.emit('log:message', { message: `此區段無法築起「${def.name}」`, category: 'info' });
+  }
+  return built;
 }
 
 export function placeRoadBatch(
@@ -906,6 +1028,26 @@ export function demolishAt(
     }
   }
 
+  if (state.defense && (building.type === 'barracks' || building.type === 'watchtower')) {
+    if (building.type === 'watchtower') {
+      for (const s of state.defense.soldiers) {
+        if (s.stationBuildingId === building.id) {
+          s.stationBuildingId = null;
+          if (s.state === 'GARRISON') s.state = 'PATROL';
+        }
+      }
+    } else if (building.type === 'barracks') {
+      const altBarracks = state.buildings.find((b) => b.type === 'barracks' && b.isConstructed);
+      if (altBarracks) {
+        for (const s of state.defense.soldiers) {
+          if (s.barracksId === building.id) s.barracksId = altBarracks.id;
+        }
+      } else {
+        state.defense.soldiers = state.defense.soldiers.filter((s) => s.barracksId !== building.id);
+      }
+    }
+  }
+
   bus.emit('sound:play', 'demolish');
   bus.emit('terrain:dirty');
   bus.emit('hud:update');
@@ -969,7 +1111,30 @@ export function getBuildingById(
   return state.buildings.find((b) => b.id === id);
 }
 
-export function tickEnvironmentRegrowth(state: GameState, dt: number): void {
+/**
+ * Absorbs self-produced materials from outputBuffer into constructionDelivered for an upgrading site
+ * so upgrades never wait solely on an idle carrier loop.
+ */
+export function absorbSelfUpgradeMaterials(b: BuildingInstance): boolean {
+  if (!b.isConstructed || !b.isUpgrading) return false;
+  const reqs = getRequiredSiteMaterials(b);
+  if (!b.constructionDelivered) b.constructionDelivered = {};
+  let absorbed = false;
+  for (const r of reqs) {
+    const rem = r.required - r.delivered;
+    if (rem <= 0) continue;
+    const availSelf = Math.max(0, (b.outputBuffer[r.resource] ?? 0) - (b.reservedOut[r.resource] ?? 0));
+    if (availSelf > 0) {
+      const take = Math.min(rem, availSelf);
+      b.outputBuffer[r.resource] = Math.max(0, (b.outputBuffer[r.resource] ?? 0) - take);
+      b.constructionDelivered[r.resource] = (b.constructionDelivered[r.resource] ?? 0) + take;
+      absorbed = true;
+    }
+  }
+  return absorbed;
+}
+
+export function tickEnvironmentRegrowth(state: GameState, dt: number, bus?: EventBus): void {
   const treeRate = getSeasonModifiers(state.season).treeRegrowMult;
   if (treeRate > 0) {
     for (const tile of state.tiles) {
@@ -980,6 +1145,8 @@ export function tickEnvironmentRegrowth(state: GameState, dt: number): void {
   }
   tickWildlife(state, dt);
 
+  const safeBus = bus ?? new EventBus();
+
   for (const b of state.buildings) {
     if (b.unreachableCooldown > 0) {
       b.unreachableCooldown = Math.max(0, b.unreachableCooldown - dt);
@@ -988,6 +1155,31 @@ export function tickEnvironmentRegrowth(state: GameState, dt: number): void {
       }
     }
     if (!b.isConstructed || b.isOnFire || b.isDamaged) continue;
+
+    // Background upgrade self-supply & autonomous progression once materials arrive
+    if (b.isUpgrading) {
+      absorbSelfUpgradeMaterials(b);
+      if (hasAllSiteMaterials(b)) {
+        const hasActiveBuilder = state.townies.some(
+          (t) => t.state === 'BUILDING' && t.job?.targetBuildingId === b.id
+        );
+        if (!hasActiveBuilder) {
+          const upgDur = Math.max(4, b.upgradeDurationSec ?? 10);
+          b.upgradeProgress = Math.min(1, (b.upgradeProgress ?? 0) + (dt / upgDur) * 0.65);
+          b.statusText = `⬆️ 升級施工中 (${Math.min(99, Math.floor((b.upgradeProgress ?? 0) * 100))}%)`;
+          if ((b.upgradeProgress ?? 0) >= 1) {
+            completeBuildingUpgrade(state, safeBus, b);
+            continue;
+          }
+        }
+      } else {
+        const missing = getMissingSiteMaterialHint(b);
+        if (missing) {
+          b.statusText = `⬆️ 升級備料：${missing}`;
+        }
+      }
+    }
+
     const def = BUILDINGS[b.type];
     if (def.isPassiveProducer && def.recipe?.output) {
       const out = def.recipe.output;
@@ -1365,6 +1557,9 @@ export function completeBuildingRepair(
   b.isOnFire = false;
   b.fireProgress = 0;
   b.condition = 100;
+  if (b.wallMaxHp && b.wallMaxHp > 0) {
+    b.wallHp = b.wallMaxHp;
+  }
   b.statusText = b.targetWorkers === 0 ? '已停工（未指派人力）' : '待機中';
   const def = BUILDINGS[b.type];
   bus.emit('floating:spawn', {
@@ -1559,12 +1754,26 @@ export function scanBuildingHotspots(state: GameState): BuildingHotspot[] {
       });
       continue;
     }
-    if ((!b.isConstructed || b.isUpgrading) && !hasAllSiteMaterials(b) && freeCarriers === 0) {
+    if (
+      (!b.isConstructed || b.isUpgrading) &&
+      !hasAllSiteMaterials(b) &&
+      freeCarriers === 0 &&
+      (!b.isConstructed || b.assignedWorkerIds.length === 0)
+    ) {
       list.push({
         ...base,
         kind: 'blocked_carrier',
         priority: 4,
         detail: '📦 待運建材卡關（無自由搬運工）',
+      });
+      continue;
+    }
+    if (b.isConstructed && b.type === 'watchtower' && (b.assignedSoldierIds?.length ?? 0) === 0 && !state.defense?.peaceMode) {
+      list.push({
+        ...base,
+        kind: 'missing_input',
+        priority: 5,
+        detail: '🗼 哨塔尚無駐軍（請至兵營訓練士兵）',
       });
       continue;
     }

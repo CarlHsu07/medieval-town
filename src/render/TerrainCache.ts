@@ -1,6 +1,9 @@
 import { GameState, SeasonType, TILE_H, TILE_W } from '../core/types';
-import { getFootprintDiamond, gridCenterToWorld } from '../world/IsoMath';
+import { getFootprintDiamond, gridCenterToWorld, gridToWorld } from '../world/IsoMath';
 import { getTile, getTileRoadTier } from '../world/WorldMap';
+
+const CHUNK_TILES = 16;
+const CHUNK_PAD = 32;
 
 const SEASON_PALETTES: Record<
   SeasonType,
@@ -63,133 +66,261 @@ function tileHash(x: number, y: number, salt: number): number {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
 }
 
+interface TerrainChunk {
+  cx: number;
+  cy: number;
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  originX: number; // world X corresponding to canvas x=0 (worldX - originX)
+  originY: number; // world Y corresponding to canvas y=0
+  width: number;
+  height: number;
+  dirty: boolean;
+}
+
 export class TerrainCache {
-  private canvas: HTMLCanvasElement;
-  private ctx: CanvasRenderingContext2D;
-  private prevCanvas: HTMLCanvasElement;
-  private prevCtx: CanvasRenderingContext2D;
-  private dirty = true;
+  private chunks = new Map<string, TerrainChunk>();
+  private prevChunks = new Map<string, TerrainChunk>();
   private lastMapSize = -1;
   private lastSeason: SeasonType | null = null;
   private transitionTimer = 0;
   private readonly transitionDuration = 2.8;
-  originX = 0;
-  originY = 0;
 
-  constructor() {
-    this.canvas = document.createElement('canvas');
-    const ctx = this.canvas.getContext('2d');
-    if (!ctx) throw new Error('2D context unavailable for TerrainCache');
-    this.ctx = ctx;
-
-    this.prevCanvas = document.createElement('canvas');
-    const pCtx = this.prevCanvas.getContext('2d');
-    if (!pCtx) throw new Error('2D prev context unavailable for TerrainCache');
-    this.prevCtx = pCtx;
+  private chunkKey(cx: number, cy: number): string {
+    return `${cx},${cy}`;
   }
 
-  markDirty(): void {
-    this.dirty = true;
+  markDirty(gx?: number, gy?: number): void {
+    if (gx === undefined || gy === undefined) {
+      for (const ch of this.chunks.values()) ch.dirty = true;
+      return;
+    }
+    // Dirties owning chunk and adjacent chunk if on chunk boundary (for road neighbor connections)
+    const cx = Math.floor(gx / CHUNK_TILES);
+    const cy = Math.floor(gy / CHUNK_TILES);
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const ch = this.chunks.get(this.chunkKey(cx + dx, cy + dy));
+        if (ch) ch.dirty = true;
+      }
+    }
   }
 
   dispose(): void {
-    this.dirty = true;
+    for (const ch of this.chunks.values()) {
+      ch.canvas.width = 0;
+      ch.canvas.height = 0;
+    }
+    for (const ch of this.prevChunks.values()) {
+      ch.canvas.width = 0;
+      ch.canvas.height = 0;
+    }
+    this.chunks.clear();
+    this.prevChunks.clear();
     this.lastMapSize = -1;
     this.lastSeason = null;
     this.transitionTimer = 0;
-    this.canvas.width = 0;
-    this.canvas.height = 0;
-    this.prevCanvas.width = 0;
-    this.prevCanvas.height = 0;
   }
 
-  ensureBuilt(state: GameState): HTMLCanvasElement {
+  private clearPrevChunks(): void {
+    for (const ch of this.prevChunks.values()) {
+      ch.canvas.width = 0;
+      ch.canvas.height = 0;
+    }
+    this.prevChunks.clear();
+  }
+
+  private createOrResizeChunk(cx: number, cy: number, mapSize: number): TerrainChunk {
+    const x0 = cx * CHUNK_TILES;
+    const y0 = cy * CHUNK_TILES;
+    const x1 = Math.min(mapSize, x0 + CHUNK_TILES);
+    const y1 = Math.min(mapSize, y0 + CHUNK_TILES);
+
+    const minWX = Math.floor((x0 - y1) * (TILE_W * 0.5) - CHUNK_PAD);
+    const maxWX = Math.ceil((x1 - y0) * (TILE_W * 0.5) + CHUNK_PAD);
+    const minWY = Math.floor((x0 + y0) * (TILE_H * 0.5) - CHUNK_PAD);
+    const maxWY = Math.ceil((x1 + y1) * (TILE_H * 0.5) + CHUNK_PAD + 24);
+    const w = Math.max(1, maxWX - minWX);
+    const h = Math.max(1, maxWY - minWY);
+
+    const key = this.chunkKey(cx, cy);
+    let chunk = this.chunks.get(key);
+    if (!chunk) {
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('2D context unavailable for TerrainCache chunk');
+      chunk = { cx, cy, canvas, ctx, originX: minWX, originY: minWY, width: w, height: h, dirty: true };
+      this.chunks.set(key, chunk);
+    } else if (chunk.width !== w || chunk.height !== h || chunk.originX !== minWX || chunk.originY !== minWY) {
+      chunk.canvas.width = w;
+      chunk.canvas.height = h;
+      chunk.originX = minWX;
+      chunk.originY = minWY;
+      chunk.width = w;
+      chunk.height = h;
+      chunk.dirty = true;
+    }
+    return chunk;
+  }
+
+  private syncMetadata(state: GameState, smoothTransition: boolean): void {
     const season = state.season ?? 'spring';
-    if (!this.dirty && this.lastMapSize === state.mapSize && this.lastSeason === season) {
-      return this.canvas;
-    }
-    if (
-      this.lastSeason !== null &&
-      this.lastSeason !== season &&
-      this.lastMapSize === state.mapSize &&
-      this.canvas.width > 0 &&
-      this.canvas.height > 0
-    ) {
-      if (
-        this.prevCanvas.width !== this.canvas.width ||
-        this.prevCanvas.height !== this.canvas.height
-      ) {
-        this.prevCanvas.width = this.canvas.width;
-        this.prevCanvas.height = this.canvas.height;
+    if (this.lastMapSize !== state.mapSize) {
+      this.clearPrevChunks();
+      for (const ch of this.chunks.values()) {
+        ch.canvas.width = 0;
+        ch.canvas.height = 0;
       }
-      this.prevCtx.clearRect(0, 0, this.prevCanvas.width, this.prevCanvas.height);
-      this.prevCtx.drawImage(this.canvas, 0, 0);
-      this.transitionTimer = this.transitionDuration;
+      this.chunks.clear();
+      this.lastMapSize = state.mapSize;
+      this.lastSeason = season;
+      this.transitionTimer = 0;
+      return;
     }
-    this.rebuild(state);
-    this.lastMapSize = state.mapSize;
+
+    if (this.lastSeason !== null && this.lastSeason !== season) {
+      this.clearPrevChunks();
+      if (smoothTransition && this.chunks.size > 0) {
+        // Move current baked chunks into prevChunks for smooth seasonal crossfade
+        for (const [key, ch] of this.chunks.entries()) {
+          if (!ch.dirty && ch.canvas.width > 0 && ch.canvas.height > 0) {
+            this.prevChunks.set(key, ch);
+          } else {
+            ch.canvas.width = 0;
+            ch.canvas.height = 0;
+          }
+        }
+        this.chunks.clear();
+        this.transitionTimer = this.transitionDuration;
+      } else {
+        for (const ch of this.chunks.values()) ch.dirty = true;
+        this.transitionTimer = 0;
+      }
+    }
     this.lastSeason = season;
-    this.dirty = false;
-    return this.canvas;
   }
 
   renderToContext(
     targetCtx: CanvasRenderingContext2D,
     state: GameState,
     realDt: number,
-    smoothTransition: boolean
+    smoothTransition: boolean,
+    viewBounds?: { minWX: number; maxWX: number; minWY: number; maxWY: number }
   ): void {
-    this.ensureBuilt(state);
+    this.syncMetadata(state, smoothTransition);
     if (!smoothTransition) {
       this.transitionTimer = 0;
+      this.clearPrevChunks();
     }
-    if (
-      this.transitionTimer > 0 &&
-      this.prevCanvas.width === this.canvas.width &&
-      this.prevCanvas.height === this.canvas.height
-    ) {
-      const progress = Math.max(
-        0,
-        Math.min(1, 1 - this.transitionTimer / this.transitionDuration)
-      );
-      const smooth = progress * progress * (3 - 2 * progress);
-      targetCtx.drawImage(this.prevCanvas, -this.originX, -this.originY);
-      targetCtx.save();
-      targetCtx.globalAlpha = smooth;
-      targetCtx.drawImage(this.canvas, -this.originX, -this.originY);
-      targetCtx.restore();
+
+    const size = state.mapSize;
+    const numChunks = Math.ceil(size / CHUNK_TILES);
+    const hasTransition = this.transitionTimer > 0 && this.prevChunks.size > 0;
+    let smooth = 1;
+    if (hasTransition) {
+      const progress = Math.max(0, Math.min(1, 1 - this.transitionTimer / this.transitionDuration));
+      smooth = progress * progress * (3 - 2 * progress);
+    }
+
+    for (let cy = 0; cy < numChunks; cy++) {
+      for (let cx = 0; cx < numChunks; cx++) {
+        const x0 = cx * CHUNK_TILES;
+        const y0 = cy * CHUNK_TILES;
+        const x1 = Math.min(size, x0 + CHUNK_TILES);
+        const y1 = Math.min(size, y0 + CHUNK_TILES);
+        const minWX = (x0 - y1) * (TILE_W * 0.5) - CHUNK_PAD;
+        const maxWX = (x1 - y0) * (TILE_W * 0.5) + CHUNK_PAD;
+        const minWY = (x0 + y0) * (TILE_H * 0.5) - CHUNK_PAD;
+        const maxWY = (x1 + y1) * (TILE_H * 0.5) + CHUNK_PAD + 24;
+
+        if (
+          viewBounds &&
+          (maxWX < viewBounds.minWX ||
+            minWX > viewBounds.maxWX ||
+            maxWY < viewBounds.minWY ||
+            minWY > viewBounds.maxWY)
+        ) {
+          continue;
+        }
+
+        const chunk = this.createOrResizeChunk(cx, cy, size);
+        if (chunk.dirty) {
+          this.rebuildChunk(state, chunk);
+          chunk.dirty = false;
+        }
+
+        const prev = hasTransition ? this.prevChunks.get(this.chunkKey(cx, cy)) : undefined;
+        if (prev && prev.width === chunk.width && prev.height === chunk.height) {
+          targetCtx.drawImage(prev.canvas, prev.originX, prev.originY);
+          targetCtx.save();
+          targetCtx.globalAlpha = smooth;
+          targetCtx.drawImage(chunk.canvas, chunk.originX, chunk.originY);
+          targetCtx.restore();
+        } else {
+          targetCtx.drawImage(chunk.canvas, chunk.originX, chunk.originY);
+        }
+      }
+    }
+
+    if (hasTransition) {
       this.transitionTimer = Math.max(0, this.transitionTimer - Math.max(0, realDt));
-      return;
+      if (this.transitionTimer <= 0) {
+        this.clearPrevChunks();
+      }
     }
-    targetCtx.drawImage(this.canvas, -this.originX, -this.originY);
   }
 
-  private rebuild(state: GameState): void {
+  private rebuildChunk(state: GameState, chunk: TerrainChunk): void {
     const size = state.mapSize;
     const season = state.season ?? 'spring';
     const pal = SEASON_PALETTES[season];
-    const pad = 64;
-    const totalW = size * TILE_W + pad * 2;
-    const totalH = size * TILE_H + pad * 2 + 24;
+    const ctx = chunk.ctx;
 
-    if (this.canvas.width !== totalW || this.canvas.height !== totalH) {
-      this.canvas.width = totalW;
-      this.canvas.height = totalH;
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, chunk.width, chunk.height);
+    ctx.save();
+    ctx.translate(-chunk.originX, -chunk.originY);
+
+    const x0 = chunk.cx * CHUNK_TILES;
+    const y0 = chunk.cy * CHUNK_TILES;
+    const x1 = Math.min(size, x0 + CHUNK_TILES);
+    const y1 = Math.min(size, y0 + CHUNK_TILES);
+
+    // Draw cliff skirts along south-west (y === size - 1) and south-east (x === size - 1) island borders
+    const depth = 16;
+    if (y1 === size) {
+      for (let x = x0; x < x1; x++) {
+        const p0 = gridToWorld(x, size);
+        const p1 = gridToWorld(x + 1, size);
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.lineTo(p1.x, p1.y + depth);
+        ctx.lineTo(p0.x, p0.y + depth);
+        ctx.closePath();
+        ctx.fillStyle = '#5c4632';
+        ctx.fill();
+      }
+    }
+    if (x1 === size) {
+      for (let y = y0; y < y1; y++) {
+        const p0 = gridToWorld(size, y);
+        const p1 = gridToWorld(size, y + 1);
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.lineTo(p1.x, p1.y + depth);
+        ctx.lineTo(p0.x, p0.y + depth);
+        ctx.closePath();
+        ctx.fillStyle = '#473424';
+        ctx.fill();
+      }
     }
 
-    this.originX = Math.floor(totalW * 0.5);
-    this.originY = pad;
-
-    const ctx = this.ctx;
-    ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, totalW, totalH);
-    ctx.save();
-    ctx.translate(this.originX, this.originY);
-
-    this.drawIslandSkirt(ctx, size);
-
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
         const tile = getTile(state, x, y);
         if (!tile) continue;
 
@@ -225,7 +356,6 @@ export class TerrainCache {
           ctx.fill();
         }
 
-        // Crisp subtle grid edge
         ctx.strokeStyle =
           tile.terrain === 'water'
             ? 'rgba(180,230,255,0.12)'
@@ -235,7 +365,6 @@ export class TerrainCache {
         ctx.lineWidth = 1;
         ctx.stroke();
 
-        // Micro-pixel surface texture details
         const c = gridCenterToWorld(x, y);
         const roadTier = getTileRoadTier(tile);
         if (tile.terrain === 'water') {
@@ -270,11 +399,9 @@ export class TerrainCache {
     for (let i = 0; i < count; i++) {
       const rx = Math.round((tileHash(gx, gy, i * 2) - 0.5) * 34);
       const ry = Math.round((tileHash(gx, gy, i * 2 + 1) - 0.5) * 14);
-      // Keep strictly inside diamond: |rx|/32 + |ry|/16 < 0.85
       if (Math.abs(rx) / 32 + Math.abs(ry) / 16 > 0.82) continue;
       const pick = tileHash(gx, gy, i + 99);
       if (pick > pal.flowerChance && !isForest) {
-        // Tiny wildflower pixel speck
         ctx.fillStyle = pick > 0.965 ? '#fef08a' : '#f8fafc';
         ctx.fillRect(cx + rx, cy + ry, 1, 1);
       } else {
@@ -309,29 +436,6 @@ export class TerrainCache {
     }
   }
 
-  private drawIslandSkirt(ctx: CanvasRenderingContext2D, size: number): void {
-    const [, right, bottom, left] = getFootprintDiamond(0, 0, size, size);
-    const depth = 16;
-
-    ctx.beginPath();
-    ctx.moveTo(left.x, left.y);
-    ctx.lineTo(bottom.x, bottom.y);
-    ctx.lineTo(bottom.x, bottom.y + depth);
-    ctx.lineTo(left.x, left.y + depth);
-    ctx.closePath();
-    ctx.fillStyle = '#5c4632';
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.moveTo(bottom.x, bottom.y);
-    ctx.lineTo(right.x, right.y);
-    ctx.lineTo(right.x, right.y + depth);
-    ctx.lineTo(bottom.x, bottom.y + depth);
-    ctx.closePath();
-    ctx.fillStyle = '#473424';
-    ctx.fill();
-  }
-
   private drawPixelRoadTile(
     ctx: CanvasRenderingContext2D,
     state: GameState,
@@ -358,7 +462,6 @@ export class TerrainCache {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // Determine active arms
     const activeArms: Array<{ mx: number; my: number; dx: number; dy: number }> = [];
     for (const n of neighbors) {
       const nt = getTile(state, x + n.dx, y + n.dy);
@@ -368,7 +471,6 @@ export class TerrainCache {
       }
     }
 
-    // 1. Dark curb / earth border
     ctx.strokeStyle = borderCol;
     ctx.lineWidth = isCobble ? 19 : 17;
     for (const arm of activeArms) {
@@ -382,7 +484,6 @@ export class TerrainCache {
     ctx.ellipse(cx, cy, isCobble ? 13 : 12, isCobble ? 7 : 6.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // 2. Main road bed (mortar for cobble, compacted dirt for earth)
     ctx.strokeStyle = baseCol;
     ctx.lineWidth = isCobble ? 15 : 13;
     for (const arm of activeArms) {
@@ -396,7 +497,6 @@ export class TerrainCache {
     ctx.ellipse(cx, cy, isCobble ? 11 : 10, isCobble ? 5.5 : 5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // 3. Crown surface
     ctx.strokeStyle = crownCol;
     ctx.lineWidth = isCobble ? 11 : 8;
     for (const arm of activeArms) {
@@ -411,7 +511,6 @@ export class TerrainCache {
     ctx.fill();
 
     if (isCobble) {
-      // 4a. Distinct chiseled flagstones with sunlit top-left bevels & dark mortar gaps
       const stones: Array<[number, number, number, number]> = [
         [-6, -3, 4, 2],
         [0, -4, 4, 2],
@@ -440,7 +539,6 @@ export class TerrainCache {
         drawStone(hx + 2, hy, 3, 2);
       }
     } else {
-      // 4b. Cartwheel tracks & packed pebbles on dirt road
       ctx.strokeStyle = 'rgba(92, 66, 36, 0.55)';
       ctx.lineWidth = 1.5;
       for (const arm of activeArms) {
@@ -500,7 +598,6 @@ export class TerrainCache {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // 1. Water shadow & submerged pilings / stone arch piers
     ctx.fillStyle = 'rgba(12, 28, 44, 0.42)';
     ctx.beginPath();
     ctx.ellipse(cx, cy + 5, 14, 7, 0, 0, Math.PI * 2);
@@ -521,7 +618,6 @@ export class TerrainCache {
       ctx.fillRect(cx + ox - 1, cy + oy, 2, 2);
     }
 
-    // 2. Bridge outer frame / parapet
     const frameCol = isStone ? '#334155' : '#4a321a';
     const deckCol = isStone ? '#64748b' : '#8a5d32';
     const topCol = isStone ? '#94a3b8' : '#b8834a';
@@ -539,7 +635,6 @@ export class TerrainCache {
     ctx.ellipse(cx, cy - 1, isStone ? 14 : 13, isStone ? 7.5 : 7, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // 3. Main bridge deck
     ctx.strokeStyle = deckCol;
     ctx.lineWidth = isStone ? 15 : 14;
     for (const arm of activeArms) {
@@ -553,7 +648,6 @@ export class TerrainCache {
     ctx.ellipse(cx, cy - 1, isStone ? 11.5 : 10.5, isStone ? 6 : 5.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // 4. Sunlit top surface
     ctx.strokeStyle = topCol;
     ctx.lineWidth = isStone ? 11 : 10;
     for (const arm of activeArms) {
@@ -568,7 +662,6 @@ export class TerrainCache {
     ctx.fill();
 
     if (isStone) {
-      // Stone bridge flagstones + parapet caps
       const stones: Array<[number, number, number, number]> = [
         [-6, -4, 4, 2],
         [0, -4, 4, 2],
@@ -584,14 +677,12 @@ export class TerrainCache {
         ctx.fillRect(cx + ox, cy + oy, w - 1, 1);
       }
     } else {
-      // Wooden bridge transverse planks & side rail posts
       for (let i = -7; i <= 7; i += 3) {
         ctx.fillStyle = '#5c3c1e';
         ctx.fillRect(cx + i, cy - 5, 1, 6);
         ctx.fillStyle = '#cfa06b';
         ctx.fillRect(cx + i + 1, cy - 5, 1, 5);
       }
-      // Wooden railing posts
       ctx.fillStyle = '#3d2511';
       ctx.fillRect(cx - 9, cy - 6, 2, 4);
       ctx.fillRect(cx + 8, cy - 6, 2, 4);

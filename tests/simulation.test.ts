@@ -406,8 +406,8 @@ describe('v1.4 & v1.7 Map Sizes, Difficulties & Terrain Presets', () => {
         const s = createInitialGameState({ mapSize, terrain, seed: 12345 });
         assert.equal(s.mapSize, mapSize);
         assert.equal(s.tiles.length, mapSize * mapSize);
-        assert.equal(s.buildings.length, 3);
-        assert.equal(s.townies.length, 6);
+        assert.equal(s.buildings.length, 5);
+        assert.equal(s.townies.length, 12);
         assert.ok(s.wildlife.length >= 6, 'Should spawn forest wildlife on every map');
       }
     }
@@ -434,7 +434,7 @@ describe('v1.5 Worker Pause & v1.9 Timed Building Upgrade', () => {
 
     completeBuildingConstruction(state, bus, bakery);
     tickTownies(state, bus, 0.1);
-    assert.equal(bakery.assignedWorkerIds.length, 1);
+    assert.equal(bakery.assignedWorkerIds.length, 2);
 
     setBuildingTargetWorkers(state, bus, bakery.id, 0);
     tickTownies(state, bus, 0.1);
@@ -457,13 +457,13 @@ describe('v1.5 Worker Pause & v1.9 Timed Building Upgrade', () => {
     // Restart upgrade & let townies deliver + complete upgrade
     assert.equal(upgradeBuilding(state, bus, bakery.id), true);
     for (let i = 0; i < 450; i++) {
-      tickEnvironmentRegrowth(state, 0.1);
+      tickEnvironmentRegrowth(state, 0.1, bus);
       tickTownies(state, bus, 0.1);
       if (bakery.level === 2) break;
     }
     assert.equal(bakery.level, 2);
     assert.equal(bakery.isUpgrading, false);
-    assert.equal(getBuildingMaxWorkers(bakery), 2);
+    assert.equal(getBuildingMaxWorkers(bakery), 3);
   });
 });
 
@@ -805,18 +805,18 @@ describe('v2.0.0 Mineral Deposits, Multi-Recipe Smelting/Mining, Pottery Preserv
   it('halves perishable food spoilage when pottery is stocked and hunts safely without arrows', () => {
     const bus = new EventBus();
     const sNoPot = makeTestState();
-    sNoPot.resources.bread = 52;
+    sNoPot.resources.bread = 90;
     sNoPot.resources.pottery = 0;
     sNoPot.dayProgress = 0.99;
     tickEconomy(sNoPot, bus, 1.0);
-    const lostNoPot = 52 - sNoPot.resources.bread;
+    const lostNoPot = 90 - sNoPot.resources.bread;
 
     const sWithPot = makeTestState();
-    sWithPot.resources.bread = 52;
+    sWithPot.resources.bread = 90;
     sWithPot.resources.pottery = 5;
     sWithPot.dayProgress = 0.99;
     tickEconomy(sWithPot, bus, 1.0);
-    const lostWithPot = 52 - sWithPot.resources.bread;
+    const lostWithPot = 90 - sWithPot.resources.bread;
     assert.ok(lostWithPot < lostNoPot, 'Pottery should halve perishable spoilage');
 
     // Hunter lodge fallback when arrows == 0
@@ -826,7 +826,7 @@ describe('v2.0.0 Mineral Deposits, Multi-Recipe Smelting/Mining, Pottery Preserv
     assert.equal(placeBuilding(hs, bus, 'hunter_lodge', 10, 14), true);
     const lodge = hs.buildings.find((b) => b.type === 'hunter_lodge')!;
     completeBuildingConstruction(hs, bus, lodge);
-    for (let i = 0; i < 320; i++) {
+    for (let i = 0; i < 480; i++) {
       tickEnvironmentRegrowth(hs, 0.1);
       tickTownies(hs, bus, 0.1);
       if (hs.resources.raw_meat > 0 || (lodge.outputBuffer.raw_meat ?? 0) > 0) break;
@@ -888,8 +888,8 @@ describe('v2.0.0 Tool Coverage/Wear, Artisan Repair Costs, Household Split, Clin
     const state = makeTestState();
     const workers = state.townies.filter((t) => (t.roleType ?? 'worker') === 'worker');
     const homemakers = state.townies.filter((t) => t.roleType === 'homemaker');
-    assert.equal(workers.length, 4);
-    assert.equal(homemakers.length, 2);
+    assert.equal(workers.length, 8);
+    assert.equal(homemakers.length, 4);
 
     state.resources.gold = 500;
     state.resources.plank = 60;
@@ -982,7 +982,7 @@ describe('v2.0.0 Trading Post, Almanac, Hotspots, Auto/Manual Cap Memory & Save 
     const restored = importStateJson(json);
     assert.ok(restored !== null);
     assert.equal(restored!.tiles.length, 6400);
-    assert.equal(restored!.buildings.length, 3);
+    assert.equal(restored!.buildings.length, 5);
   });
 });
 
@@ -1104,15 +1104,15 @@ describe('v2.1.0 Upgrade Self-Supply, Slower Wear, Yield Buffs & Tax-Exempt Prod
     tickEconomy(state, bus, 1.0); // rolls into even day 2
     assert.equal(state.resources.furniture, 2, 'Furniture should still depreciate by 1 even with 2 townhouses (<4)');
 
-    // Tax check: sawmill + hunter_lodge add 0 tax; only 2 townhouses (6 residents * 3g = 18g) are taxed
-    assert.equal(state.economy.lastDayTaxIncome, 18, 'Production buildings must not generate tax');
+    // Tax check: sawmill + hunter_lodge add 0 tax; only 4 starter townhouses (12 residents * 3g = 36g) are taxed
+    assert.equal(state.economy.lastDayTaxIncome, 36, 'Production buildings must not generate tax');
   });
 });
 
 describe('v2.2.0 Build UI Categories, Dynamic Multi-Slot Recipes, 3-Layer Healthcare & Finite Mineral Veins', () => {
-  it('assigns all 48 buildings cleanly across 7 UI categories and supports concurrent multi-slot recipes', () => {
+  it('assigns all 70 buildings cleanly across 8 UI categories and supports concurrent multi-slot recipes', () => {
     const bus = new EventBus();
-    assert.equal(BUILD_UI_CATEGORIES.length, 7);
+    assert.equal(BUILD_UI_CATEGORIES.length, 8);
     const validUiCats = new Set(BUILD_UI_CATEGORIES.map((c) => c.id));
     for (const type of BUILD_MENU_ORDER) {
       assert.ok(BUILDINGS[type].uiCategory && validUiCats.has(BUILDINGS[type].uiCategory!));
@@ -2124,6 +2124,7 @@ describe('v2.8.0 Pathfinding Recovery, Multi-Housing, Doubling Vaults, Salaries,
     const state = makeTestState();
     const bus = new EventBus();
     state.resources.gold = 2000;
+    state.resources.log = 10;
     state.resources.plank = 80;
     state.resources.stone = 60;
     state.resources.bread = 50;
@@ -2189,7 +2190,7 @@ describe('v2.9.0 Handcart System (Wheelwright/Carts) & Auto-Expedition Dispatch'
     const state = makeTestState();
     const bus = new EventBus();
     assert.equal(BUILD_MENU_ORDER.length, Object.keys(BUILDINGS).length);
-    assert.equal(BUILD_MENU_ORDER.length, 65);
+    assert.equal(BUILD_MENU_ORDER.length, 70);
     assert.equal(RESOURCE_LIST.length, 47);
     assert.ok(BUILDINGS.wheelwright.recipes && BUILDINGS.wheelwright.recipes.length >= 2);
     assert.ok(HEAVY_CART_RESOURCES.has('iron_ore'));
@@ -2270,6 +2271,9 @@ describe('v2.9.0 Handcart System (Wheelwright/Carts) & Auto-Expedition Dispatch'
     assert.ok(state.resources.iron_ore > 4, 'Auto-expedition delivered iron ore');
   });
 });
+
+import './v3_defense_and_shifts.test';
+
 
 
 

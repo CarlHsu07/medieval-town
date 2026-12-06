@@ -1,5 +1,20 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v3.0.0 (軍事城防與敵襲系統、2× 擴展地圖與分塊渲染、雙崗位輪班與替補、背景升級修復 & 程式碼模組化重構)
+- **Military Fortifications, Training & Non-Lethal Threat Loop (`DefenseSystem.ts` / `DefenseModal.ts` / `military.ts` / `MilitarySprites.ts` / `EconomySystem.ts` / `TradeSystem.ts` / `AlmanacSystem.ts`)**:
+  - 新增第 8 分類 `defense`（`⚔️ 城防`）與 5 座軍事建築（全目錄共 **70 建築 / 47 物資**）：`palisade`（`🪵 木柵牆` 120 HP）、`stone_wall`（`🧱 石城牆` 320 HP，支援兩點連線拖曳與就地覆蓋木柵升級）、`gatehouse`（`⛩️ 城門` 260 HP，友軍與商隊可通過但阻擋山賊）、`barracks`（`⚔️ 兵營` 3×3，40 格大儲倉，2 教官輪班訓練 `archer` / `swordsman` / `heavy_guard`）與 `watchtower`（`🗼 箭塔哨所` 2×2，24 格大儲倉，進駐完訓士兵遠程守禦並消耗軍糧、軍餉與箭矢）。
+  - 實作動態邊境威脅演進（`6` 天新手保護期，威脅達 `85%` 提前 1 天發布進攻方位預警）、山賊尋路掠奪／破牆、彈道投射物（`projectile:spawn`）、治安民心加乘（最高 `+6`）、巡邏士兵減免自家商隊護衛費（最高 `-65%`）與非致命傷兵返回 `infirmary` 康復循環；新增 `🛡️ 軍防總覽` 彈窗與頂部 `🔔 警報鐘` 全鎮疏散（`WALK_TO_SHELTER` / `SHELTERING`），並支援開局與局內切換 `⚔️ 開啟敵襲 / 🕊️ 和平建城`。
+  - 向後相容遷移（`SaveManager.ts`）：`v2.9.0` 及以前之舊存檔載入後預設為 `peaceMode: true`（無敵人）。
+- **2× Map Scaling (64–160), Borderlands, Chunked TerrainCache & Zero-GC Pathfinder (`types.ts` / `WorldMap.ts` / `Pathfinder.ts` / `TerrainCache.ts` / `IsoRenderer.ts` / `Camera2D.ts`)**:
+  - 地圖規模預設改為 `96×96`（可選 `64 / 96 / 128 / 160`），保留舊版 `32 / 48 / 80` 存檔向下相容；導入多倍頻 `fbm2D` 湖泊溪流生成與第 5 地形 `borderlands`（雙邊境河谷＋高礦脈），並限制野生動物上限至 `48`。
+  - 重構 `TerrainCache.ts` 為 `16×16` 地塊分塊離屏快取（徹底避開 `160×160` 行動端 Canvas 尺寸上限並支援視口外不重建不繪製）、`IsoRenderer` 導入 `O(visible)` 視口網格裁剪、`Pathfinder.ts` 改以 epoch-stamped `PathScratch` 實作零 GC 尋路並新增 `planWallPath()`。
+- **Staffing Audit, 2-Worker Shift Rotation, Relief Cover & Background Upgrade Fix (`LogisticsManager.ts` / `TownieAI.ts` / `TownieShiftsAndDefense.ts` / `BuildingSystem.ts` / `GameState.ts`)**:
+  - 補齊 `church`、`herbary`、`market` 人力編制，全數有崗位建築預設設為 `workersNeeded: 2`（仍保留手動調降為 `1` 人）；開局規模調整為 `4` 棟民宅（12 人：8 勞工 + 4 家眷）與擴增初始補給。
+  - 導入 `canTakeRoutineBreak()` 錯班輪休（2 人以上單位禁止同時日常休息／休假，並可於緊急情況由自由搬運工 `coverBuildingId` 暫代關鍵建築）；修復 `herbary` 待機虛耗藥草問題。
+  - 根治背景升級卡頓：修正 `findBuildingToConstruct()` 讓 `0` 工人建築嚴格優先於已有工人的工地、升級中建築自身駐守工人優先協助領料與施工、並於 `BuildingSystem.tickEnvironmentRegrowth()` 在備料就緒後提供基礎背景工程推進。
+- **Modular Refactor & Dual-Mode Tests (`src/data/*` / `src/render/sprites/*` / `tests/v3_defense_and_shifts.test.ts`)**:
+  - 拆分巨型模組 `ResourceDef.ts` → `src/data/`、`SpriteBank.ts` 原語／軍事精繪 → `src/render/sprites/`、輪班防衛邏輯 → `src/simulation/townie/`，並擴充整合測試至 **64 項測試 / 29 個測試套件**全數通過。
+
 ## v2.9.0 (貿易介面精簡與買賣獨立分頁、自家商隊自動派遣、推車重貨運輸體系、全視窗捲動跳頂根治 & 電腦版寬螢幕自適應彈窗)
 - **Compact Trade Modal, Collapsible Help Drawer, Sub-Tabs & Auto-Expedition (`types.ts` / `TradeSystem.ts` / `TradeModal.ts` / `HudController.ts` / `main.ts`)**:
   - 精簡 `#trade-merchant-banner` 為雙列緊湊排版並於右上加入「？」抽屜按鈕（`#btn-trade-help` / `#trade-help-drawer`），預設摺疊收納得天數/公式/待運明細以放大清單可視區。

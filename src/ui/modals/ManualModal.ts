@@ -216,10 +216,18 @@ export function renderManualModal(
           </ol>
         </div>
         <div class="manual-card">
+          <h4>⚔️ 城鎮軍防與雙班輪替系統（v3.0）</h4>
+          <ul class="manual-ul">
+            <li><strong>雙崗位輪班與替補：</strong>全職建築基礎編制均為 <strong>2 人輪班</strong>（可於檢視窗手動調降為 1 人），休假／休息時優先錯開換班；萬一全員暫離，閒置搬運工將自動臨時頂替關鍵職位，確保教堂、藥草鋪、市集、消防與兵營不斷線。</li>
+            <li><strong>兵營訓練與箭塔駐守：</strong><code>⚔️ 兵營</code> 由教官消耗糧食、金幣與箭矢／刀劍／防禦用具訓練長弓手、劍盾步兵與重甲衛士；完訓士兵會自動進駐 <code>🗼 箭塔哨所</code> 進行遠程防禦，或巡邏城鎮攔截山賊。</li>
+            <li><strong>城牆防禦、警報與傷兵：</strong><code>🪵 木柵牆 / 🧱 石城牆 / ⛩️ 城門</code> 可連線拖曳建造，阻斷山賊路線並吸收傷害；負傷士兵自動撤回 <code>🩺 藥劑醫館</code> 康復，並可於 <code>🛡️ 軍防總覽</code> 或 <code>⚙️ 設定</code> 隨時切換和平／敵襲模式。</li>
+          </ul>
+        </div>
+        <div class="manual-card">
           <h4>🔥 消防警戒與建築壽命修繕</h4>
           <ul class="manual-ul">
             <li><strong>消防望樓與水井：</strong>夏季火險提升至 1.45×，望樓防護圈可降火險 75%，消防員取水滅火。</li>
-            <li><strong>耐久度與修繕：</strong>建築老化會降低耐久，<code>🛠️ 工匠修繕鋪</code> 可主動派出工匠修補老化與火損建築。大教堂還會讓全鎮民宅與設施減半老化扣心。</li>
+            <li><strong>耐久度與修繕：</strong>建築老化會降低耐久，<code>🛠️ 工匠修繕鋪</code> 可主動派出工匠修補老化、火損與戰損建築（含城牆）。大教堂還會讓全鎮民宅與設施減半老化扣心。</li>
           </ul>
         </div>
       </div>
@@ -258,8 +266,8 @@ export function renderManualModal(
           <h4>⚖️ 稅制與貿易財政</h4>
           <ul class="manual-ul">
             <li><strong>免稅與課稅範圍：</strong>僅針對<strong>民宅居民稅</strong>與指定營業場所（<strong>市集、酒館、大廣場、競技場</strong>）課稅／收費；<strong>所有農林漁牧、礦場與手工工坊一律免稅</strong>！</li>
-            <li><strong>升級優先自用：</strong>建築預約升級後若自身產出剛好包含該材料，會直接於現場優先保留使用，避免被搬運工搬空卡升級。</li>
-            <li><strong>商隊貿易與驛站升級：</strong>開啟 <code>🐎 馬車驛站</code> 貿易視窗會自動暫停時間，關窗後恢復並自動派員運送已賣出物資（送達即撥款）。驛站升至 <strong>Lv.2 / Lv.3</strong> 可同時吸引 2～3 位行商並解鎖「⚙️ 自動貿易」。</li>
+            <li><strong>升級背景與自用：</strong>建築預約升級後，自身駐守工人會主動協助領料與施工；若自身產出包含所需建材亦會現場優先吸收。</li>
+            <li><strong>商隊貿易與驛站升級：</strong>開啟 <code>🐎 馬車驛站</code> 貿易視窗會自動暫停時間，關窗後恢復並自動派員運送已賣出物資（送達即撥款）。派遣巡邏衛兵還可減免自家商隊護衛費（最高減免 65%）！</li>
           </ul>
         </div>
       </div>
@@ -267,17 +275,16 @@ export function renderManualModal(
   } else if (chapter === 'roadmap') {
     bodyHtml = `
       <div class="manual-section">
-        <div class="manual-card" style="border-color:rgba(251,146,60,0.6)">
-          <h4>⚔️ 第一優先：軍事與城鎮防衛系統</h4>
+        <div class="manual-card" style="border-color:rgba(134,239,172,0.5)">
+          <h4>✅ 已上線（v3.0.0）：軍事城防、超大地形與輪班人力</h4>
           <ul class="manual-ul">
-            <li>讓目前生產儲備中的 <code>🏹 箭矢</code>、<code>⚔️ 刀劍</code>、<code>🛡️ 防禦用具</code> 投入實戰防衛消耗。</li>
-            <li>預計新增：<strong>守望哨塔、木柵／石城牆、軍營與鎮衛兵編制</strong>，抵禦季節性盜匪劫掠與保護郊區礦場糧倉。</li>
+            <li>實裝 <code>🪵 木柵牆 / 🧱 石城牆 / ⛩️ 城門 / ⚔️ 兵營 / 🗼 箭塔哨所</code>，地圖全面擴大至 64–160 格（含分塊渲染與邊境荒原），並加入雙崗位輪班與背景升級機制。</li>
           </ul>
         </div>
         <div class="manual-card" style="border-color:rgba(192,132,252,0.5)">
-          <h4>⛲ 後續規劃：裝飾與造景建築系統</h4>
+          <h4>⛲ 下一站（v3.1.0）：裝飾造景與城鎮美化系統（decor）</h4>
           <ul class="manual-ul">
-            <li>待軍事防衛系統完成後，接續加入多款小巧美觀的城鎮造景建築（石雕噴泉、鮮花樹籬、路燈柱、城門牌樓等），提供局部鄰近民宅與廣場的美觀民心加成，讓玩家自由打造獨一無二的中世紀王國景觀。</li>
+            <li>預計加入石雕噴泉、鮮花樹籬、路燈柱、城門牌樓等城鎮造景建築，提供局部鄰近民宅與廣場的美觀民心加成，讓玩家自由打造獨一無二的中世紀王國景觀。</li>
           </ul>
         </div>
       </div>

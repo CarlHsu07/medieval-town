@@ -4,6 +4,7 @@ import { defaultDepositReserve } from '../world/WorldMap';
 import {
   CURRENT_SCHEMA_VERSION,
   createDefaultAlmanacState,
+  createDefaultDefenseState,
   createDefaultTradeState,
   pickFallbackTownName,
 } from '../simulation/GameState';
@@ -576,6 +577,17 @@ function sanitizeLoadedState(state: GameState): GameState {
     b.fireProgress ??= 0;
     b.isDamaged ??= false;
     b.repairProgress ??= 0;
+    if (def?.wallHp) {
+      b.wallMaxHp ??= def.wallHp;
+      b.wallHp ??= def.wallHp;
+    }
+    if (b.type === 'barracks') {
+      b.soldierTargets ??= { archer: 2, swordsman: 2, heavy_guard: 1 };
+      b.trainingProgress ??= 0;
+      b.assignedSoldierIds ??= [];
+    } else if (b.type === 'watchtower') {
+      b.assignedSoldierIds ??= [];
+    }
   }
   for (let i = 0; i < state.townies.length; i++) {
     const t = state.townies[i];
@@ -584,6 +596,7 @@ function sanitizeLoadedState(state: GameState): GameState {
     t.energy ??= 55 + ((i * 19) % 45);
     t.roleType ??= i % 3 === 2 ? 'homemaker' : 'worker';
     t.leisureNeed ??= (i * 11) % 35;
+    t.shiftSlot ??= i % 2 === 0 ? 0 : 1;
     t.isSick ??= false;
     t.sickDays ??= t.isSick ? 1 : 0;
     t.herbShieldDays ??= 0;
@@ -596,6 +609,22 @@ function sanitizeLoadedState(state: GameState): GameState {
   if (state.almanac) {
     state.almanac.festivalsHosted ??= 0;
     state.almanac.tournamentsHeld ??= 0;
+    state.almanac.raidsDefended ??= 0;
+  }
+  if (!state.defense) {
+    // Legacy pre-v3.0.0 saves default to Peace Mode (no enemies)
+    state.defense = createDefaultDefenseState(true, 0);
+  }
+  state.defense.soldiers ??= [];
+  state.defense.raiders ??= [];
+  state.defense.recentReports ??= [];
+  for (const s of state.defense.soldiers) {
+    s.prevX = s.x;
+    s.prevY = s.y;
+  }
+  for (const rd of state.defense.raiders) {
+    rd.prevX = rd.x;
+    rd.prevY = rd.y;
   }
   return state;
 }

@@ -23,6 +23,8 @@ import { BUILDINGS, getResourceStoragePool, RESOURCES } from './ResourceDef';
 import { getSeasonModifiers, syncSeasonState } from './SeasonSystem';
 import { tickTradeDaily } from './TradeSystem';
 import { tickAlmanacDaily, triggerSeasonalEvent } from './AlmanacSystem';
+import { getDefenseSummary, tickDefenseDaily } from './DefenseSystem';
+import { SOLDIER_SPECS } from '../data/buildings/military';
 
 const BASE_TAX_PER_RESIDENT = 3;
 export const COIN_RECAST_COST = 80;
@@ -370,8 +372,8 @@ export function computeSanitationSummary(state: GameState): SanitationSummary {
     cobbleCount >= 4 ? Math.min(8, Math.round(2 + (cobbleCount / Math.max(1, totalRoads)) * 6)) : 0;
 
   const pollutionLoad = pop + smellyIndustryLoad;
-  // Natural village absorption (8) keeps 6-person starter settlement clean while requiring sanitation as town grows
-  const cleaningCapacity = 8 + compostClean + bathClean + wellClean + cobbleDrainBonus;
+  // Natural village absorption (12) keeps 12-person starter settlement clean while requiring sanitation as town grows
+  const cleaningCapacity = 12 + compostClean + bathClean + wellClean + cobbleDrainBonus;
   const sanitationPct = Math.max(0, Math.min(100, Math.round((cleaningCapacity / Math.max(1, pollutionLoad)) * 100)));
 
   let sickRateMult = 1.0;
@@ -412,7 +414,14 @@ function sumDiminishingBuildingBonus(state: GameState, type: keyof typeof BUILDI
   if (base <= 0) return 0;
 
   const operational = state.buildings
-    .filter((b) => b.type === type && b.isConstructed && !b.isOnFire && !b.isDamaged)
+    .filter(
+      (b) =>
+        b.type === type &&
+        b.isConstructed &&
+        !b.isOnFire &&
+        !b.isDamaged &&
+        (def.workersNeeded <= 0 || (b.targetWorkers ?? def.workersNeeded) > 0)
+    )
     .sort((a, b) => (b.level ?? 1) - (a.level ?? 1));
   if (operational.length === 0) return 0;
 
@@ -478,6 +487,7 @@ export function computeDetailedMorale(state: GameState): MoraleBreakdownSnapshot
   const sanitationPenalty = san.moodDelta < 0 ? Math.abs(san.moodDelta) : 0;
   const sanitationBonus = san.moodDelta > 0 ? san.moodDelta : 0;
 
+  const defSummary = getDefenseSummary(state);
   const safetyRaw =
     wellB +
     fireB +
@@ -486,11 +496,12 @@ export function computeDetailedMorale(state: GameState): MoraleBreakdownSnapshot
     hallB +
     bathSafetyB +
     exchB +
+    defSummary.securityMoraleBonus +
     sanitationBonus -
     effectiveAging -
     sicknessPenalty -
     sanitationPenalty;
-  const safetyMax = 22;
+  const safetyMax = 24;
   const safetyPct = Math.max(0, Math.min(100, Math.round((Math.max(0, safetyRaw) / safetyMax) * 100)));
 
   // 3. 🧺 日用器物 (Clothes, Boots, Pottery, Furniture, Candles, Soap, Market)
@@ -736,6 +747,25 @@ export function computeDailySalariesSummary(state: GameState): DailySalarySummar
       staffedWorkers: staffed,
       dailyPerWorker,
       subtotal,
+    });
+  }
+
+  const soldiers = state.defense?.soldiers ?? [];
+  if (soldiers.length > 0) {
+    let soldierPay = 0;
+    for (const s of soldiers) {
+      soldierPay += SOLDIER_SPECS[s.soldierClass].dailySalary;
+    }
+    totalDailySalary += soldierPay;
+    staffedCount += soldiers.length;
+    lines.push({
+      buildingId: 'defense_soldiers',
+      type: 'barracks',
+      name: '駐防軍餉（兵營／哨塔）',
+      icon: '🛡️',
+      staffedWorkers: soldiers.length,
+      dailyPerWorker: Math.round((soldierPay / soldiers.length) * 10) / 10,
+      subtotal: soldierPay,
     });
   }
 
@@ -1241,6 +1271,7 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
 
     tickTradeDaily(state, bus);
     tickAlmanacDaily(state, bus);
+    tickDefenseDaily(state, bus);
 
     const foodAfter = getTotalFoodCount(state);
     if (state.economy.hungryCountThisDay > 0 && foodAfter === 0) {

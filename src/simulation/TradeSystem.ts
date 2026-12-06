@@ -1017,10 +1017,13 @@ export function previewExpedition(state: GameState, cart: TradeCart): Expedition
     buyItems.push({ resource: res, qty, unitPrice: buyPrice, subtotal });
   }
 
-  const escortFee =
+  const trainedSoldiers = (state.defense?.soldiers ?? []).length;
+  const escortDiscount = Math.min(0.65, trainedSoldiers * 0.12);
+  const rawEscortFee =
     sellUnits + buyUnits > 0
       ? expStats.baseEscortFee + Math.floor((sellUnits + buyUnits) * 0.4)
       : 0;
+  const escortFee = Math.round(rawEscortFee * (1 - escortDiscount));
   const upfrontGoldCost = buyCostGold + escortFee;
   const whSpace = Math.max(0, getWarehouseCapacity(state) - getTotalStoredResources(state));
 

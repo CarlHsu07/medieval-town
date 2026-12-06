@@ -1,0 +1,218 @@
+import { GameState, SoldierClass } from '../../core/types';
+import { SOLDIER_SPECS } from '../../data/buildings/military';
+import {
+  getBarracksSoldierCapacity,
+  getDefenseSummary,
+  getWatchtowerGarrisonCapacity,
+  getWatchtowerRange,
+} from '../../simulation/DefenseSystem';
+import { BUILDINGS } from '../../simulation/ResourceDef';
+import { preserveModalScroll } from './modalUtils';
+
+export interface DefenseModalDeps {
+  getState: () => GameState;
+  onTogglePeaceMode: (peace: boolean) => void;
+  onToggleAlarm: () => void;
+  onSelectBuilding: (buildingId: string, gx: number, gy: number) => void;
+  onClose: () => void;
+  onPlayClick: () => void;
+}
+
+const SOLDIER_CLASSES: SoldierClass[] = ['archer', 'swordsman', 'heavy_guard'];
+
+export function renderDefenseModal(
+  content: HTMLElement,
+  deps: DefenseModalDeps
+): void {
+  const state = deps.getState();
+  const sum = getDefenseSummary(state);
+
+  const dirMap: Record<string, string> = {
+    north: '北方',
+    south: '南方',
+    east: '東方',
+    west: '西方',
+  };
+
+  let threatBanner = '';
+  if (sum.peaceMode) {
+    threatBanner = `
+      <div class="guide-card" style="border-color:rgba(134,239,172,0.4);background:rgba(20,83,45,0.22)">
+        <strong>🕊️ 和平建城模式進行中</strong><br/>
+        山賊與外敵已休兵，您可專注建設城鎮或興建城防部隊；如需挑戰防禦戰，隨時可於下方或設定開啟敵襲。
+      </div>
+    `;
+  } else if (sum.raidActive) {
+    threatBanner = `
+      <div class="guide-card" style="border-color:rgba(248,113,113,0.7);background:rgba(127,29,29,0.4)">
+        <strong>⚔️ 邊境敵襲交戰中！（現場山賊 ${sum.raiderCount} 名）</strong><br/>
+        我軍戰力：守備巡邏 ${sum.totalSoldiers} 名（哨塔駐軍 ${sum.garrisonCount} 名 · 傷兵 ${sum.woundedCount} 名）。可點擊右上方 🔔 拉響全鎮警報讓工匠避險！
+      </div>
+    `;
+  } else if (sum.raidWarningDays > 0) {
+    const dirLabel = sum.raidWarningDir ? dirMap[sum.raidWarningDir] ?? '邊境' : '邊境';
+    threatBanner = `
+      <div class="guide-card" style="border-color:rgba(251,191,36,0.65);background:rgba(120,53,15,0.35)">
+        <strong>⚠️ 哨探急報：山賊預計 ${sum.raidWarningDays} 天後從【${dirLabel}】來襲！</strong><br/>
+        請檢查弓箭／刀劍儲備、修補破損城牆，並於兵營補足編制或派員進駐箭塔哨所。
+      </div>
+    `;
+  } else {
+    const graceText =
+      sum.graceDaysLeft > 0
+        ? `（新手保護期剩 ${sum.graceDaysLeft} 天）`
+        : '威脅隨小鎮繁榮度逐步累積，85% 將提前 1 天發出邊境警訊';
+    threatBanner = `
+      <div class="guide-card">
+        <strong>🛡️ 邊境威脅度：${sum.threatLevel}%</strong> ${graceText}
+        <div class="insp-progress" style="margin-top:5px">
+          <div class="insp-progress-fill" style="width:${sum.threatLevel}%;background:${sum.threatLevel >= 65 ? '#f59e0b' : '#60a5fa'}"></div>
+        </div>
+      </div>
+    `;
+  }
+
+  const barracksList = state.buildings.filter((b) => b.type === 'barracks' && b.isConstructed);
+  const towersList = state.buildings.filter((b) => b.type === 'watchtower' && b.isConstructed);
+
+  const barracksHtml =
+    barracksList.length === 0
+      ? '<div class="setting-sub">尚未興建「⚔️ 兵營」。請於建造目錄 →「⚔️ 城防」建造兵營開始招募士兵。</div>'
+      : barracksList
+          .map((b, idx) => {
+            const cap = getBarracksSoldierCapacity(b);
+            const cur = b.assignedSoldierIds?.length ?? 0;
+            return `
+              <div class="setting-row">
+                <div>
+                  <div class="setting-title">⚔️ 第 ${idx + 1} 兵營 (Lv.${b.level}) · 駐訓 ${cur}/${cap}</div>
+                  <div class="setting-sub">${b.statusText} · 教官 ${b.assignedWorkerIds.length}/${b.targetWorkers ?? 2}</div>
+                </div>
+                <button class="btn-small btn-primary" data-jump-bld="${b.id}" data-jx="${b.x + 1.5}" data-jy="${b.y + 1.5}">🎯 前往調整</button>
+              </div>
+            `;
+          })
+          .join('');
+
+  const towersHtml =
+    towersList.length === 0
+      ? '<div class="setting-sub">尚未興建「🗼 箭塔哨所」。完訓士兵會自動分派駐守箭塔並遠程狙擊來犯山賊。</div>'
+      : towersList
+          .map((b, idx) => {
+            const cap = getWatchtowerGarrisonCapacity(b);
+            const cur = b.assignedSoldierIds?.length ?? 0;
+            const range = getWatchtowerRange(b);
+            return `
+              <div class="setting-row">
+                <div>
+                  <div class="setting-title">🗼 第 ${idx + 1} 箭塔 (Lv.${b.level}) · 駐軍 ${cur}/${cap}</div>
+                  <div class="setting-sub">射程 ${range} 格 · 箭矢 ${b.inputBuffer.arrows ?? 0} · ${b.statusText}</div>
+                </div>
+                <button class="btn-small" data-jump-bld="${b.id}" data-jx="${b.x + 1}" data-jy="${b.y + 1}">定位</button>
+              </div>
+            `;
+          })
+          .join('');
+
+  const specsHtml = SOLDIER_CLASSES.map((cls) => {
+    const sp = SOLDIER_SPECS[cls];
+    const count = sum.soldierCounts[cls] ?? 0;
+    const gearText = Object.entries(sp.gearCost)
+      .map(([k, v]) => `${k === 'arrows' ? '🏹箭矢' : k === 'sword' ? '⚔️刀劍' : '🛡️防具'}×${v}`)
+      .join(' ');
+    return `
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">${sp.icon} ${sp.name}（現役 ${count} 名）</div>
+          <div class="setting-sub">生命 ${sp.maxHp} · 攻擊 ${sp.attackDamage} · 射程 ${sp.attackRange} · 威懾 +${sp.threatDeterrence}</div>
+          <div class="setting-sub">募兵：💰${sp.trainGold} ＋ 軍糧×${sp.trainFood} ＋ ${gearText} ｜ 日維護：💰${sp.dailySalary}/日</div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const reportsHtml =
+    (state.defense?.recentReports ?? []).length === 0
+      ? '<div class="setting-sub">尚無邊境戰報紀錄。</div>'
+      : (state.defense?.recentReports ?? [])
+          .map((r) => `<div class="setting-sub" style="padding:3px 0;border-bottom:1px dashed rgba(214,178,122,0.16)">• ${r}</div>`)
+          .join('');
+
+  content.classList.add('modal-wide', 'modal-fixed-height');
+  content.innerHTML = `
+    <div class="modal-header">
+      <h3>🛡️ 城防軍備與邊境軍情</h3>
+      <button class="insp-close" id="modal-close-btn">✕</button>
+    </div>
+    <div class="modal-scroll-body">
+      <div class="tax-kpi-row" style="margin-bottom:8px">
+        <div class="tax-kpi"><span>現役總兵力</span><strong>${sum.totalSoldiers} 名</strong></div>
+        <div class="tax-kpi"><span>哨塔駐軍</span><strong>${sum.mannedTowerCount}/${sum.watchtowerCount} 座</strong></div>
+        <div class="tax-kpi"><span>城牆／城門</span><strong>${sum.wallCount} 段</strong></div>
+        <div class="tax-kpi"><span>治安民心加成</span><strong>+${sum.securityMoraleBonus} 😊</strong></div>
+      </div>
+
+      ${threatBanner}
+
+      <div class="settings-list" style="margin:8px 0">
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">⚔️ 邊境敵襲開關（目前：${sum.peaceMode ? '🕊️ 和平建城' : '⚔️ 敵襲開啟'}）</div>
+            <div class="setting-sub">可隨時切換是否遭遇山賊襲擾（既有建築與部隊保留不受影響）</div>
+          </div>
+          <button id="btn-def-peace-toggle" class="btn-small ${sum.peaceMode ? '' : 'btn-primary'}">
+            ${sum.peaceMode ? '開啟敵襲' : '切回和平'}
+          </button>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">🔔 城鎮警報鐘（目前：${sum.alarmActive ? '🚨 警報避險中' : '🟢 解除'}）</div>
+            <div class="setting-sub">拉響警報後，非戰鬥居民會暫停戶外採伐搬運並就近躲入市政廳、兵營或民宅避險</div>
+          </div>
+          <button id="btn-def-alarm-toggle" class="btn-small ${sum.alarmActive ? 'btn-danger' : 'btn-primary'}">
+            ${sum.alarmActive ? '解除警報' : '拉響警報'}
+          </button>
+        </div>
+      </div>
+
+      <h4 class="modal-sec-title">⚔️ 兵營訓練中心（點選建築可微調各兵種目標人數）</h4>
+      <div class="settings-list" style="margin-bottom:8px">${barracksHtml}</div>
+
+      <h4 class="modal-sec-title">🗼 箭塔哨所駐防狀況（已完訓士兵自動進駐 · 消耗儲備物資）</h4>
+      <div class="settings-list" style="margin-bottom:8px">${towersHtml}</div>
+
+      <h4 class="modal-sec-title">📋 兵種編制說明（含駐軍維持費 · 於兵營訓練）</h4>
+      <div class="settings-list" style="margin-bottom:8px">${specsHtml}</div>
+
+      <h4 class="modal-sec-title">📜 近期邊境戰報（累計擊退 ${sum.raidsDefended} 次 · 牆體受損 ${sum.damagedWalls} 段）</h4>
+      <div class="guide-card">${reportsHtml}</div>
+    </div>
+  `;
+
+  content.querySelector('#modal-close-btn')?.addEventListener('click', deps.onClose);
+  content.querySelector('#btn-def-peace-toggle')?.addEventListener('click', () => {
+    deps.onPlayClick();
+    deps.onTogglePeaceMode(!sum.peaceMode);
+    preserveModalScroll(content, () => renderDefenseModal(content, deps));
+  });
+  content.querySelector('#btn-def-alarm-toggle')?.addEventListener('click', () => {
+    deps.onPlayClick();
+    deps.onToggleAlarm();
+    preserveModalScroll(content, () => renderDefenseModal(content, deps));
+  });
+  content.querySelectorAll<HTMLButtonElement>('[data-jump-bld]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      deps.onPlayClick();
+      const id = btn.dataset.jumpBld!;
+      const gx = Number(btn.dataset.jx ?? 0);
+      const gy = Number(btn.dataset.jy ?? 0);
+      deps.onClose();
+      deps.onSelectBuilding(id, gx, gy);
+    });
+  });
+}
+
+export function getMilitaryCategoryDescription(): string {
+  return `包含 ${BUILDINGS.palisade?.name}、${BUILDINGS.stone_wall?.name}、${BUILDINGS.gatehouse?.name}、${BUILDINGS.barracks?.name} 與 ${BUILDINGS.watchtower?.name}`;
+}

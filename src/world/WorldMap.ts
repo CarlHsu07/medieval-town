@@ -4,6 +4,7 @@ import {
   GameState,
   GridPoint,
   MAP_SIZE,
+  TerrainPreset,
   TileData,
   WildlifeAnimal,
 } from '../core/types';
@@ -42,6 +43,36 @@ function mulberry32(seed: number): () => number {
   };
 }
 
+function hashNoise2D(ix: number, iy: number, seed: number): number {
+  let n = (ix * 374761393 + iy * 668265263 + seed * 1442695041) ^ 0x5bf03635;
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+function valueNoise2D(x: number, y: number, seed: number): number {
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const fx = x - x0;
+  const fy = y - y0;
+  const u = fx * fx * (3 - 2 * fx);
+  const v = fy * fy * (3 - 2 * fy);
+  const n00 = hashNoise2D(x0, y0, seed);
+  const n10 = hashNoise2D(x0 + 1, y0, seed);
+  const n01 = hashNoise2D(x0, y0 + 1, seed);
+  const n11 = hashNoise2D(x0 + 1, y0 + 1, seed);
+  const nx0 = n00 + (n10 - n00) * u;
+  const nx1 = n01 + (n11 - n01) * u;
+  return nx0 + (nx1 - nx0) * v;
+}
+
+function fbm2D(x: number, y: number, seed: number): number {
+  return (
+    valueNoise2D(x, y, seed) * 0.55 +
+    valueNoise2D(x * 2.03 + 17.1, y * 2.03 - 9.4, seed + 101) * 0.3 +
+    valueNoise2D(x * 4.11 - 5.7, y * 4.11 + 21.3, seed + 211) * 0.15
+  );
+}
+
 export function defaultDepositReserve(
   deposit: DepositType,
   variant = 0,
@@ -68,10 +99,10 @@ export function defaultDepositReserve(
 
 function rollClusterRichness(rand: () => number): number {
   const r = rand();
-  if (r < 0.22) return 0.65; // 貧礦
-  if (r < 0.68) return 1.0; // 標準礦脈
-  if (r < 0.88) return 2.2; // 富礦
-  return 4.0; // 極富礦脈 (300–550+)
+  if (r < 0.2) return 0.65; // 貧礦
+  if (r < 0.65) return 1.0; // 標準礦脈
+  if (r < 0.87) return 2.2; // 富礦
+  return 4.0; // 極富礦脈
 }
 
 function stampDepositCluster(
@@ -85,11 +116,10 @@ function stampDepositCluster(
   richnessMult?: number
 ): void {
   const center = size / 2;
-  const centerClear = Math.max(5.5, size * 0.16);
+  const centerClear = Math.max(7.0, Math.min(14, size * 0.13));
   const mult = richnessMult ?? rollClusterRichness(rand);
   let stamped = 0;
   const assignDep = (t: TileData) => {
-    // Underground vein: keep surface terrain walkable/buildable (grass or forest)
     if (t.terrain === 'stone' || t.terrain === 'clay') {
       t.terrain = 'grass';
     }
@@ -120,18 +150,31 @@ function stampDepositCluster(
 }
 
 /**
- * Generates an isometric medieval landscape scaled proportionally across 32..80 map sizes
- * with underground stone, clay, iron, and gold mineral deposits distributed randomly across the map.
+ * Generates rich isometric medieval landscapes scaled for 64..160+ maps (and backward-compatible 32..80)
+ * using multi-octave fBm noise, meandering rivers/tributaries, lakes, groves, and underground veins.
  */
 export function generateValleyTiles(
   size = MAP_SIZE,
   seed = 202605,
-  preset: 'valley' | 'plains' | 'archipelago' | 'highlands' = 'valley'
+  preset: TerrainPreset = 'valley'
 ): TileData[] {
   const rand = mulberry32(seed);
   const tiles: TileData[] = [];
   const center = size / 2;
-  const centerClear = Math.max(5.5, size * 0.16);
+  const centerClear = Math.max(7.0, Math.min(14, size * 0.13));
+
+  // Precompute organic lake centers for richer hydrology on larger maps
+  const lakeCount = preset === 'plains' ? 1 : preset === 'archipelago' ? 2 : 3;
+  const lakes: Array<{ x: number; y: number; r: number }> = [];
+  for (let i = 0; i < lakeCount; i++) {
+    const angle = (i * 2.17 + rand() * 0.8) % (Math.PI * 2);
+    const dist = size * (0.25 + rand() * 0.18);
+    lakes.push({
+      x: center + Math.cos(angle) * dist,
+      y: center + Math.sin(angle) * dist,
+      r: Math.max(2.6, size * (0.045 + rand() * 0.03)),
+    });
+  }
 
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -139,44 +182,68 @@ export function generateValleyTiles(
       const dy = y - center;
       const distCenter = Math.hypot(dx, dy);
 
+      const nWood = fbm2D(x * 0.095, y * 0.095, seed + 13);
+      const nDetail = fbm2D(x * 0.21, y * 0.21, seed + 79);
+      const nRiver = (fbm2D(x * 0.055, y * 0.055, seed + 307) - 0.5) * size * 0.14;
+
       let terrain: TileData['terrain'] = 'grass';
-      let depositType: DepositType | undefined;
+      const depositType: DepositType | undefined = undefined;
+
+      const inLake =
+        distCenter > centerClear + 1.5 &&
+        lakes.some((lk) => {
+          const wobble = (nDetail - 0.5) * lk.r * 0.55;
+          return Math.hypot(x - lk.x, y - lk.y) < lk.r + wobble;
+        });
 
       if (preset === 'plains') {
-        const creek = x + y < Math.max(4.5, size * 0.13) + Math.sin(y * 0.35) * 1.2;
-        if (creek) terrain = 'water';
-        else if (distCenter > size * 0.32 && rand() < 0.32) terrain = 'forest';
+        const creek = Math.abs(x - size * 0.06 + nRiver * 0.35) < Math.max(1.3, size * 0.02);
+        if ((creek || inLake) && distCenter > centerClear) {
+          terrain = 'water';
+        } else if (distCenter > centerClear && nWood > 0.62 && nDetail > 0.42) {
+          terrain = 'forest';
+        }
       } else if (preset === 'archipelago') {
-        const cw = Math.max(1.6, size * 0.05);
-        const channel1 = Math.abs(x - size * 0.25 + Math.sin(y * 0.25) * 2.0) < cw;
-        const channel2 = Math.abs(y - size * 0.78 + Math.cos(x * 0.25) * 2.0) < cw;
-        const edgeMargin = Math.max(1.6, size * 0.055);
+        const chW = Math.max(1.8, size * 0.036);
+        const ch1 = Math.abs(x - size * 0.27 + nRiver * 0.7) < chW;
+        const ch2 = Math.abs(y - size * 0.74 - nRiver * 0.65) < chW;
+        const ch3 = Math.abs(x - y - size * 0.34 + nRiver * 0.5) < chW * 0.85;
+        const edgeMargin = Math.max(1.8, size * 0.045);
         const edgeWater =
           x < edgeMargin || y < edgeMargin || x > size - edgeMargin - 1 || y > size - edgeMargin - 1;
-        if ((channel1 || channel2 || edgeWater) && distCenter > centerClear) terrain = 'water';
-        else if (distCenter > centerClear && rand() < 0.28) terrain = 'forest';
-      } else if (preset === 'highlands') {
-        const stream = x < Math.max(2.2, size * 0.075) + Math.sin(y * 0.28) * 1.2;
-        if (stream) terrain = 'water';
-        else if (distCenter > centerClear && rand() < 0.45) terrain = 'forest';
-      } else {
-        // Classic 'valley'
-        const riverCenter = Math.max(2.5, size * 0.085) + Math.sin(y * 0.24) * 1.4;
-        const isRiver = x < riverCenter || (x === Math.floor(riverCenter) && rand() < 0.35);
-        const pondDist = Math.hypot(x - size * 0.84, y - size * 0.82);
-        const isPond = pondDist < Math.max(2.6, size * 0.082) + Math.sin(x * 0.7 + y * 0.5) * 0.5;
-
-        if (isRiver || isPond) {
+        if ((ch1 || ch2 || ch3 || edgeWater || inLake) && distCenter > centerClear) {
           terrain = 'water';
-        } else if (distCenter > centerClear) {
-          const clusterWave =
-            Math.sin(x * 0.42 + 0.5) * Math.cos(y * 0.42 - 0.3) +
-            Math.sin((x + y) * 0.28) * 0.4;
-          if (clusterWave > 0.2 && rand() < 0.72) {
-            terrain = 'forest';
-          } else if (distCenter > size * 0.28 && rand() < 0.28) {
-            terrain = 'forest';
-          }
+        } else if (distCenter > centerClear && nWood > 0.56) {
+          terrain = 'forest';
+        }
+      } else if (preset === 'highlands') {
+        const gorge = Math.abs(x - size * 0.14 + nRiver * 0.55) < Math.max(1.5, size * 0.026);
+        if ((gorge || inLake) && distCenter > centerClear) {
+          terrain = 'water';
+        } else if (distCenter > centerClear && (nWood > 0.48 || (distCenter > size * 0.28 && nDetail > 0.58))) {
+          terrain = 'forest';
+        }
+      } else if (preset === 'borderlands') {
+        const rW = Math.max(1.8, size * 0.028);
+        const northWestRiver = Math.abs(x + y - size * 0.38 + nRiver * 0.7) < rW;
+        const southEastRiver = Math.abs(x + y - size * 1.62 - nRiver * 0.7) < rW;
+        if ((northWestRiver || southEastRiver || inLake) && distCenter > centerClear + 1) {
+          terrain = 'water';
+        } else if (distCenter > centerClear && (nWood > 0.54 || (distCenter > size * 0.36 && nDetail > 0.55))) {
+          terrain = 'forest';
+        }
+      } else {
+        // Rich 'valley': main meandering river + tributary creek + lakes + clustered forests
+        const mainRiverX = size * 0.12 + nRiver * 0.8 + Math.sin(y * 0.15) * 1.6;
+        const isMainRiver = Math.abs(x - mainRiverX) < Math.max(1.7, size * 0.028);
+        const isTributary =
+          y > size * 0.35 &&
+          x < size * 0.45 &&
+          Math.abs(y - size * 0.62 - (x - size * 0.12) * 0.35 + nRiver * 0.35) < Math.max(1.1, size * 0.016);
+        if ((isMainRiver || isTributary || inLake) && distCenter > centerClear) {
+          terrain = 'water';
+        } else if (distCenter > centerClear && (nWood > 0.53 || (distCenter > size * 0.3 && nDetail > 0.64))) {
+          terrain = 'forest';
         }
       }
 
@@ -197,26 +264,26 @@ export function generateValleyTiles(
     }
   }
 
-  // Scatter random underground mineral clusters across the entire map
-  const clusterCountBase = Math.max(2, Math.floor(size / 16));
+  // Scatter underground mineral clusters proportional to map area
+  const areaScale = Math.max(1, (size * size) / (48 * 48));
+  const clusterCountBase = Math.max(3, Math.round(3.2 * Math.sqrt(areaScale) + areaScale * 0.9));
   const depositCounts: Record<DepositType, number> = {
-    stone: clusterCountBase + (preset === 'highlands' ? 2 : 1),
-    clay: clusterCountBase,
-    iron: clusterCountBase + (preset === 'highlands' ? 2 : 0),
-    gold: Math.max(2, Math.floor(clusterCountBase * 0.75) + (preset === 'highlands' ? 1 : 0)),
+    stone: clusterCountBase + (preset === 'highlands' ? 4 : 2),
+    clay: clusterCountBase + 1,
+    iron: clusterCountBase + (preset === 'highlands' ? 4 : 1),
+    gold: Math.max(3, Math.floor(clusterCountBase * 0.8) + (preset === 'highlands' ? 3 : 0)),
   };
 
   for (const dep of ['stone', 'clay', 'iron', 'gold'] as DepositType[]) {
     const count = depositCounts[dep];
     for (let i = 0; i < count; i++) {
-      for (let attempt = 0; attempt < 25; attempt++) {
+      for (let attempt = 0; attempt < 30; attempt++) {
         const rx = 2 + Math.floor(rand() * (size - 4));
         const ry = 2 + Math.floor(rand() * (size - 4));
         if (Math.hypot(rx - center, ry - center) <= centerClear) continue;
         const t = tiles[ry * size + rx];
         if (!t || t.terrain === 'water') continue;
-        if (dep === 'clay' && attempt < 15) {
-          // Slight preference for riverbanks on early attempts, otherwise anywhere
+        if (dep === 'clay' && attempt < 16) {
           let nearWater = false;
           for (let oy = -2; oy <= 2 && !nearWater; oy++) {
             for (let ox = -2; ox <= 2; ox++) {
@@ -229,7 +296,7 @@ export function generateValleyTiles(
           }
           if (!nearWater) continue;
         }
-        const radius = dep === 'gold' ? 1.15 + rand() * 0.65 : 1.35 + rand() * 0.9;
+        const radius = dep === 'gold' ? 1.35 + rand() * 0.8 : 1.65 + rand() * 1.15;
         stampDepositCluster(tiles, size, rx, ry, radius, dep, rand);
         break;
       }
@@ -282,16 +349,28 @@ export function generateValleyTiles(
     }
   };
 
-  const rSmall = Math.max(1.3, size * 0.036);
+  const rSmall = Math.max(1.5, Math.min(2.6, size * 0.032));
   ensureDeposit('stone', size * 0.72, size * 0.24, rSmall);
   ensureDeposit('iron', size * 0.26, size * 0.72, rSmall);
-  ensureDeposit('gold', size * 0.76, size * 0.56, Math.max(1.2, size * 0.03));
-  ensureDeposit('clay', Math.floor(size * 0.22), Math.floor(size * 0.34), Math.max(1.3, size * 0.034), true);
+  ensureDeposit('gold', size * 0.76, size * 0.56, Math.max(1.4, Math.min(2.2, size * 0.028)));
+  ensureDeposit('clay', Math.floor(size * 0.22), Math.floor(size * 0.34), Math.max(1.5, Math.min(2.4, size * 0.03)), true);
 
   return tiles;
 }
 
 export function isTileWalkable(state: GameState, x: number, y: number): boolean {
+  const tile = getTile(state, x, y);
+  if (!tile) return false;
+  if (tile.terrain === 'water' && getTileRoadTier(tile) === 0) return false;
+  if (tile.buildingId !== null) {
+    // Gatehouses allow friendly townies, haulers, and garrison soldiers through
+    if (tile.buildingId.startsWith('gatehouse_')) return true;
+    return false;
+  }
+  return true;
+}
+
+export function isTileWalkableForRaider(state: GameState, x: number, y: number): boolean {
   const tile = getTile(state, x, y);
   if (!tile) return false;
   if (tile.terrain === 'water' && getTileRoadTier(tile) === 0) return false;
@@ -597,7 +676,7 @@ export function findNearestForestTile(
 }
 
 function getWildlifeTargetCap(mapSize: number): number {
-  return Math.max(6, Math.floor(mapSize * 0.25));
+  return Math.min(48, Math.max(6, Math.floor(mapSize * 0.25)));
 }
 
 function spawnOneWildlife(state: GameState, idNum: number): WildlifeAnimal | null {

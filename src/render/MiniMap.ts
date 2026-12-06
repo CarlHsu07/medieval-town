@@ -1,4 +1,4 @@
-import { GameState, SeasonType, TILE_H, TILE_W } from '../core/types';
+import { GameState, isWallBuildingType, SeasonType, TILE_H, TILE_W } from '../core/types';
 import { Camera2D } from './Camera2D';
 
 export class MiniMap {
@@ -138,6 +138,12 @@ export class MiniMap {
       } else if (b.isDamaged) {
         ctx.fillStyle = '#f97316';
         ctx.fillRect(p.x - sz * 0.5, p.y - sz * 0.5, sz, sz);
+      } else if (isWallBuildingType(b.type)) {
+        ctx.fillStyle = b.type === 'gatehouse' ? '#eab308' : '#cbd5e1';
+        ctx.fillRect(p.x - sz * 0.45, p.y - sz * 0.45, sz * 0.9, sz * 0.9);
+      } else if (b.type === 'barracks' || b.type === 'watchtower') {
+        ctx.fillStyle = '#3b82f6';
+        ctx.fillRect(p.x - sz * 0.65, p.y - sz * 0.65, sz * 1.3, sz * 1.3);
       } else if (b.type === 'fire_tower' || b.type === 'repair_workshop' || b.type === 'infirmary') {
         ctx.fillStyle = '#38bdf8';
         ctx.fillRect(p.x - sz * 0.6, p.y - sz * 0.6, sz * 1.2, sz * 1.2);
@@ -152,6 +158,17 @@ export class MiniMap {
       } else {
         ctx.fillStyle = b.isConstructed ? '#f59e0b' : '#94a3b8';
         ctx.fillRect(p.x - sz * 0.5, p.y - sz * 0.5, sz, sz);
+      }
+    }
+
+    // Active raiders pulse markers
+    const raiders = state.defense?.raiders ?? [];
+    if (raiders.length > 0) {
+      const pulse = Math.floor(Date.now() / 220) % 2 === 0;
+      ctx.fillStyle = pulse ? '#ef4444' : '#fca5a5';
+      for (const rd of raiders) {
+        const rp = this.gridToMini(rd.x + 0.5, rd.y + 0.5, n);
+        ctx.fillRect(rp.x - 2, rp.y - 2, 4, 4);
       }
     }
 

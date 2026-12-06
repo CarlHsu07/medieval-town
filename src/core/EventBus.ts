@@ -19,6 +19,7 @@ export interface GameEvents {
   'terrain:dirty': void;
   'selection:changed': { buildingId: string | null; townieId: string | null };
   'state:loaded': void;
+  'projectile:spawn': { fromGx: number; fromGy: number; toGx: number; toGy: number; color?: string };
 }
 
 type Listener<T> = (payload: T) => void;

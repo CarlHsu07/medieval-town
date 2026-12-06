@@ -2,9 +2,11 @@ import {
   AlmanacState,
   BuildingInstance,
   BuildingType,
+  DefenseState,
   DifficultyPreset,
   GameState,
   isHousingBuildingType,
+  isWallBuildingType,
   MAP_SIZE,
   MapSizePreset,
   TerrainPreset,
@@ -87,7 +89,7 @@ export function createDefaultTradeState(day = 1): TradeState {
   };
 }
 
-export function createDefaultAlmanacState(pop = 6, townName = '橡木谷鎮'): AlmanacState {
+export function createDefaultAlmanacState(pop = 12, townName = '橡木谷鎮'): AlmanacState {
   return {
     peakPop: pop,
     firesExtinguished: 0,
@@ -95,10 +97,30 @@ export function createDefaultAlmanacState(pop = 6, townName = '橡木谷鎮'): A
     healingsCompleted: 0,
     festivalsHosted: 0,
     tournamentsHeld: 0,
+    raidsDefended: 0,
     unlockedMilestones: ['hamlet'],
     unlockedAchievements: [],
     eventsLog: [{ day: 1, year: 1, season: 'spring', text: `🏰 「${townName}」奠定基石，首批拓荒者抵達！` }],
     activeEvent: null,
+  };
+}
+
+export function createDefaultDefenseState(peaceMode = false, graceDays = 6): DefenseState {
+  return {
+    peaceMode,
+    alarmActive: false,
+    threatLevel: 0,
+    graceDaysLeft: graceDays,
+    raidWarningDays: 0,
+    raidWarningDir: undefined,
+    raidActive: false,
+    raidDayStarted: undefined,
+    raidWaveCount: 0,
+    raidsDefended: 0,
+    raidsLost: 0,
+    soldiers: [],
+    raiders: [],
+    recentReports: [],
   };
 }
 
@@ -148,15 +170,32 @@ export function createBuildingInstance(
     productionProgress: 0,
     isWorking: false,
     assignedWorkerIds: [],
+    wallHp: def.wallHp,
+    wallMaxHp: def.wallHp,
+    soldierTargets:
+      type === 'barracks'
+        ? { archer: 2, swordsman: 2, heavy_guard: 1 }
+        : undefined,
+    trainingProgress: type === 'barracks' ? 0 : undefined,
+    assignedSoldierIds:
+      type === 'barracks' || type === 'watchtower' ? [] : undefined,
     statusText: !isConstructed
       ? '等待搬運建材'
       : type === 'warehouse' || type === 'town_hall'
         ? '儲存物資中'
         : isHousingBuildingType(type)
           ? '居民安居'
-          : type === 'labor_camp'
-            ? '工寮待命（就近歇息）'
-            : '待機中',
+          : isWallBuildingType(type)
+            ? def.isGate
+              ? '⛩️ 城門開啟（友軍通行／阻敵）'
+              : '🛡️ 防線穩固'
+            : type === 'watchtower'
+              ? '🗼 待兵營調派完訓士兵'
+              : type === 'barracks'
+                ? '⚔️ 準備訓練士兵'
+                : type === 'labor_camp'
+                  ? '工寮待命（就近歇息）'
+                  : '待機中',
     unreachableCooldown: 0,
   };
 }
@@ -181,6 +220,8 @@ export function spawnTownie(
     roleType,
     homeBuildingId: home.id,
     workBuildingId: null,
+    coverBuildingId: null,
+    shiftSlot: (houseResidents % 2) as 0 | 1,
     tunicColor: TUNIC_COLORS[idNum % TUNIC_COLORS.length],
     x: spawnTile.x,
     y: spawnTile.y,
@@ -241,21 +282,23 @@ const DIFFICULTY_STARTER: Record<
     herbs: number;
   }
 > = {
-  easy: { gold: 480, log: 40, plank: 50, stone: 26, charcoal: 10, tools: 8, bread: 32, fish: 14, wheat: 18, arrows: 18, herbs: 6 },
-  normal: { gold: 300, log: 28, plank: 36, stone: 18, charcoal: 6, tools: 6, bread: 24, fish: 10, wheat: 14, arrows: 12, herbs: 4 },
-  hard: { gold: 150, log: 18, plank: 22, stone: 10, charcoal: 3, tools: 3, bread: 14, fish: 6, wheat: 10, arrows: 8, herbs: 2 },
+  easy: { gold: 680, log: 65, plank: 75, stone: 42, charcoal: 16, tools: 12, bread: 52, fish: 24, wheat: 28, arrows: 24, herbs: 10 },
+  normal: { gold: 450, log: 45, plank: 55, stone: 28, charcoal: 10, tools: 8, bread: 38, fish: 18, wheat: 22, arrows: 16, herbs: 6 },
+  hard: { gold: 240, log: 30, plank: 34, stone: 16, charcoal: 6, tools: 5, bread: 24, fish: 12, wheat: 15, arrows: 12, herbs: 4 },
 };
 
 export function createInitialGameState(options?: {
   mapSize?: MapSizePreset;
   terrain?: TerrainPreset;
   difficulty?: DifficultyPreset;
+  peaceMode?: boolean;
   seed?: number;
   townName?: string;
 }): GameState {
   const mapSize = options?.mapSize ?? MAP_SIZE;
   const terrain = options?.terrain ?? 'valley';
   const difficulty: DifficultyPreset = options?.difficulty ?? 'normal';
+  const peaceMode = Boolean(options?.peaceMode ?? false);
   const seed = options?.seed ?? 202605;
   const townName = options?.townName?.trim() || generateRandomTownName(seed);
   const starter = DIFFICULTY_STARTER[difficulty];
@@ -336,16 +379,21 @@ export function createInitialGameState(options?: {
       totalTradeGold: 0,
     },
     trade: createDefaultTradeState(1),
-    almanac: createDefaultAlmanacState(6, townName),
+    almanac: createDefaultAlmanacState(12, townName),
+    defense: createDefaultDefenseState(peaceMode, 6),
   };
 
   placeInitialBuilding(state, 'warehouse', cx, cy);
   const house1 = placeInitialBuilding(state, 'townhouse', cx + 3, cy);
   const house2 = placeInitialBuilding(state, 'townhouse', cx, cy + 3);
+  const house3 = placeInitialBuilding(state, 'townhouse', cx, Math.max(2, cy - 6));
+  const house4 = placeInitialBuilding(state, 'townhouse', cx + 3, Math.max(2, cy - 6));
 
   const starterRoads: [number, number][] = [
     [cx - 1, cy], [cx - 1, cy + 1], [cx - 1, cy + 2], [cx, cy + 2], [cx + 1, cy + 2],
-    [cx + 2, cy + 2], [cx + 2, cy + 1], [cx + 2, cy], [cx + 2, cy - 1], [cx + 3, cy + 2], [cx + 4, cy + 2],
+    [cx + 2, cy + 2], [cx + 2, cy + 1], [cx + 2, cy], [cx + 2, cy - 1], [cx + 2, cy - 2],
+    [cx + 2, cy - 3], [cx + 2, cy - 4], [cx + 2, cy - 5],
+    [cx + 3, cy + 2], [cx + 4, cy + 2], [cx + 2, cy + 3], [cx + 2, cy + 4],
   ];
   for (const [rx, ry] of starterRoads) {
     const t = getTile(state, rx, ry);
@@ -358,7 +406,7 @@ export function createInitialGameState(options?: {
     }
   }
 
-  for (const house of [house1, house2]) {
+  for (const house of [house1, house2, house3, house4]) {
     for (let i = 0; i < BUILDINGS.townhouse.housingCapacity; i++) {
       state.townies.push(spawnTownie(state, house));
     }

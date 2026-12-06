@@ -100,6 +100,10 @@ export function buildBuildingDetailHtml(def: BuildingDef): string {
   const placementRules: string[] = [];
   if (def.type === 'road' || def.type === 'cobble_road') {
     placementRules.push('不可建於水域、礦脈或已有建築地塊');
+  } else if (def.type === 'palisade' || def.type === 'stone_wall') {
+    placementRules.push('1×1 支援兩點連線拖曳築牆（石城牆可直接覆蓋木柵升級）；阻擋山賊通行');
+  } else if (def.isGate) {
+    placementRules.push('1×1 城門：友軍與商隊自由通行，山賊視同封閉城牆阻隔');
   } else {
     placementRules.push(`占地 ${def.width}×${def.height} 格，須建於非水域/礦脈空地`);
   }
@@ -114,10 +118,13 @@ export function buildBuildingDetailHtml(def: BuildingDef): string {
   if (def.isGatherer) placementRules.push('周邊 12 格內有森林即可伐木（樹木隨季節再生）');
 
   const metaParts: string[] = [];
-  if (def.workersNeeded > 0) metaParts.push(`人力 ${def.workersNeeded} 人`);
+  if (def.workersNeeded > 0) metaParts.push(`基礎崗位 ${def.workersNeeded} 人（可調降為 1 人）`);
+  else if (def.type === 'watchtower') metaParts.push('進駐兵營完訓士兵 (2/3/4 名)');
   else metaParts.push('免派常駐工人');
   if (def.housingCapacity > 0) metaParts.push(`容納 ${def.housingCapacity} 人口`);
   if (def.storageCapacity) metaParts.push(`倉儲 +${def.storageCapacity} 格`);
+  if (def.inputMax >= 24) metaParts.push(`軍需專倉 ${def.inputMax} 格`);
+  if (def.wallHp) metaParts.push(`城防耐久 ${def.wallHp} HP`);
   if (def.happinessBonus) metaParts.push(`民心 +${def.happinessBonus}`);
   if (def.fireRisk) metaParts.push(`火險 ×${def.fireRisk}`);
   metaParts.push(TAXED_BUILDINGS.has(def.type) ? '納入稅收/商業收益' : '免徵稅（生產/公共）');

@@ -1,5 +1,14 @@
-import { BuildingType, DepositType, ResourceType, SeasonType } from '../core/types';
+import { BuildingType, DepositType, RaiderClass, ResourceType, SeasonType, SoldierClass } from '../core/types';
 import { RESOURCE_LIST, TUNIC_COLORS } from '../simulation/ResourceDef';
+import {
+  bakeBarracks,
+  bakeGatehouse,
+  bakePalisade,
+  bakeRaiderSprite,
+  bakeSoldierSprite,
+  bakeStoneWall,
+  bakeWatchtower,
+} from './sprites/MilitarySprites';
 
 export interface BakedSprite {
   canvas: HTMLCanvasElement;
@@ -2749,6 +2758,8 @@ export class SpriteBank {
   private trees = new Map<string, BakedSprite>();
   private deposits = new Map<string, BakedSprite>();
   private townies = new Map<string, BakedSprite>();
+  private soldiers = new Map<string, BakedSprite>();
+  private raiders = new Map<string, BakedSprite>();
   private wildlife = new Map<string, BakedSprite>();
   private bundles = new Map<ResourceType, BakedSprite>();
   private flames: BakedSprite[] = [];
@@ -2833,6 +2844,11 @@ export class SpriteBank {
     this.buildings.set('arena', bakeArena());
     this.buildings.set('cathedral', bakeCathedral());
     this.buildings.set('town_hall', bakeTownHall());
+    this.buildings.set('palisade', bakePalisade());
+    this.buildings.set('stone_wall', bakeStoneWall());
+    this.buildings.set('gatehouse', bakeGatehouse());
+    this.buildings.set('barracks', bakeBarracks());
+    this.buildings.set('watchtower', bakeWatchtower());
 
     this.flames = [bakeFireFlame(0), bakeFireFlame(1)];
 
@@ -2854,6 +2870,16 @@ export class SpriteBank {
     for (const col of TUNIC_COLORS) {
       this.townies.set(`${col}_0`, bakeTownie(col, 0));
       this.townies.set(`${col}_1`, bakeTownie(col, 1));
+    }
+
+    for (const cls of ['archer', 'swordsman', 'heavy_guard'] as SoldierClass[]) {
+      this.soldiers.set(`${cls}_0`, bakeSoldierSprite(cls, 0));
+      this.soldiers.set(`${cls}_1`, bakeSoldierSprite(cls, 1));
+    }
+
+    for (const cls of ['bandit_scout', 'raider_axe', 'raider_chief'] as RaiderClass[]) {
+      this.raiders.set(`${cls}_0`, bakeRaiderSprite(cls, 0));
+      this.raiders.set(`${cls}_1`, bakeRaiderSprite(cls, 1));
     }
 
     for (const res of RESOURCE_LIST) {
@@ -2913,6 +2939,16 @@ export class SpriteBank {
     this.ensureBaked();
     const key = `${tunicColor}_${stepFrame % 2}`;
     return this.townies.get(key) ?? this.townies.get(`${TUNIC_COLORS[0]}_0`)!;
+  }
+
+  getSoldier(cls: SoldierClass, stepFrame: number): BakedSprite {
+    this.ensureBaked();
+    return this.soldiers.get(`${cls}_${stepFrame % 2}`)!;
+  }
+
+  getRaider(cls: RaiderClass, stepFrame: number): BakedSprite {
+    this.ensureBaked();
+    return this.raiders.get(`${cls}_${stepFrame % 2}`)!;
   }
 
   getWildlife(species: 'deer' | 'boar', stepFrame: number): BakedSprite {

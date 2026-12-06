@@ -19,6 +19,7 @@ import {
   getSingleTradingPostStagingCap,
   getTradingPostPendingIn,
 } from './TradeSystem';
+import { MILITARY_RATION_PRIORITY } from '../data/buildings/military';
 
 export function getBufferAmount(
   buf: Partial<Record<ResourceType, number>>,
@@ -126,7 +127,55 @@ export function rebalanceWorkers(state: GameState): void {
     while (b.assignedWorkerIds.length < target && freeWorkers.length > 0) {
       const candidate = freeWorkers.shift()!;
       candidate.workBuildingId = b.id;
+      candidate.coverBuildingId = null;
       b.assignedWorkerIds.push(candidate.id);
+    }
+  }
+
+  // Assign alternating shiftSlot (0 | 1) across workers at each building for shift rotation
+  const buildingMap = new Map(state.buildings.map((b) => [b.id, b]));
+  for (const b of state.buildings) {
+    if (b.assignedWorkerIds.length === 0) continue;
+    b.assignedWorkerIds.forEach((wid, idx) => {
+      const w = townieMap.get(wid);
+      if (w) w.shiftSlot = idx % 2 === 0 ? 0 : 1;
+    });
+  }
+
+  // Release relief cover when target building is gone/stopped or has an active original worker back on duty
+  for (const t of state.townies) {
+    if (!t.coverBuildingId) continue;
+    const cb = buildingMap.get(t.coverBuildingId);
+    if (!cb || !cb.isConstructed || cb.isOnFire || cb.isDamaged || (cb.targetWorkers ?? 0) <= 0) {
+      t.coverBuildingId = null;
+      continue;
+    }
+    const hasHealthyOriginal = cb.assignedWorkerIds.some((id) => {
+      const ow = townieMap.get(id);
+      return ow && !ow.isSick && ow.state !== 'RESTING' && ow.state !== 'LEISURING' && ow.state !== 'HEALING';
+    });
+    if (hasHealthyOriginal) {
+      t.coverBuildingId = null;
+    }
+  }
+}
+
+export function absorbSelfUpgradeMaterials(dst: BuildingInstance): void {
+  if (!dst.isUpgrading) return;
+  if (!dst.constructionDelivered) dst.constructionDelivered = {};
+  const reqs = getRequiredSiteMaterials(dst);
+  for (const r of reqs) {
+    const curRem = r.required - r.delivered;
+    if (curRem <= 0) continue;
+    const availSelf =
+      getBufferAmount(dst.outputBuffer, r.resource) -
+      getBufferAmount(dst.reservedOut, r.resource);
+    if (availSelf > 0) {
+      const take = Math.min(curRem, availSelf);
+      addBufferAmount(dst.outputBuffer, r.resource, -take);
+      dst.constructionDelivered[r.resource] =
+        (dst.constructionDelivered[r.resource] ?? 0) + take;
+      r.delivered += take;
     }
   }
 }
@@ -134,13 +183,27 @@ export function rebalanceWorkers(state: GameState): void {
 export function findBuildingToConstruct(
   state: GameState,
   gx: number,
-  gy: number
+  gy: number,
+  excludeStaffedSite = false
 ): BuildingInstance | null {
+  const activeBuilders = new Map<string, number>();
+  for (const t of state.townies) {
+    if ((t.state === 'BUILDING' || t.state === 'WALK_TO_BUILD') && t.job?.targetBuildingId) {
+      activeBuilders.set(
+        t.job.targetBuildingId,
+        (activeBuilders.get(t.job.targetBuildingId) ?? 0) + 1
+      );
+    }
+  }
+
   let best: BuildingInstance | null = null;
+  let bestHasBuilder = true;
   let bestDist = Infinity;
+
   for (const b of state.buildings) {
     const needsWork = !b.isConstructed || Boolean(b.isUpgrading);
     if (!needsWork || b.isOnFire || b.unreachableCooldown > 0) continue;
+    absorbSelfUpgradeMaterials(b);
     if (!hasAllSiteMaterials(b)) {
       const missing = getMissingSiteMaterialHint(b);
       if (missing) {
@@ -148,10 +211,18 @@ export function findBuildingToConstruct(
       }
       continue;
     }
+    const count = activeBuilders.get(b.id) ?? 0;
+    if (excludeStaffedSite && count > 0) continue;
+    const hasBuilder = count > 0;
     const d = Math.hypot(b.x + b.width * 0.5 - gx, b.y + b.height * 0.5 - gy);
-    if (d < bestDist) {
-      bestDist = d;
+    if (
+      best === null ||
+      (bestHasBuilder && !hasBuilder) ||
+      (hasBuilder === bestHasBuilder && d < bestDist)
+    ) {
       best = b;
+      bestHasBuilder = hasBuilder;
+      bestDist = d;
     }
   }
   return best;
@@ -228,7 +299,7 @@ export function releaseJobReservations(state: GameState, townie: TownieInstance)
   }
 }
 
-function tryCreateSupplyJob(
+export function tryCreateSupplyJob(
   state: GameState,
   warehouse: BuildingInstance,
   dst: BuildingInstance,
@@ -457,6 +528,45 @@ export function findBestHaulJob(
 
   for (const dst of supplyTargets) {
     if (!dst.isConstructed || dst.isOnFire || dst.isDamaged || dst.isUpgrading || dst.unreachableCooldown > 0) {
+      continue;
+    }
+    if (dst.type === 'barracks' || dst.type === 'watchtower') {
+      const cap = BUILDINGS[dst.type].inputMax;
+      let totalUsed = 0;
+      for (const v of Object.values(dst.inputBuffer)) totalUsed += v ?? 0;
+      for (const v of Object.values(dst.reservedIn)) totalUsed += v ?? 0;
+      const space = cap - totalUsed;
+      if (space > 0) {
+        const rationTarget = dst.type === 'barracks' ? 12 : 6;
+        let currentRations = 0;
+        for (const r of MILITARY_RATION_PRIORITY) {
+          currentRations += getBufferAmount(dst.inputBuffer, r) + getBufferAmount(dst.reservedIn, r);
+        }
+        if (currentRations < rationTarget) {
+          for (const r of MILITARY_RATION_PRIORITY) {
+            const job = tryCreateSupplyJob(state, warehouse, dst, r, Math.min(6, rationTarget - currentRations, space));
+            if (job) return job;
+          }
+        }
+        const gearPlan: Array<[ResourceType, number]> =
+          dst.type === 'barracks'
+            ? [
+                ['arrows', 12],
+                ['sword', 4],
+                ['armor', 3],
+              ]
+            : [
+                ['arrows', 12],
+                ['sword', 2],
+              ];
+        for (const [res, targetAmt] of gearPlan) {
+          const cur = getBufferAmount(dst.inputBuffer, res) + getBufferAmount(dst.reservedIn, res);
+          if (cur < targetAmt) {
+            const job = tryCreateSupplyJob(state, warehouse, dst, res, Math.min(4, targetAmt - cur, space));
+            if (job) return job;
+          }
+        }
+      }
       continue;
     }
     const def = BUILDINGS[dst.type];

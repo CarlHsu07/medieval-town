@@ -1,6 +1,6 @@
 export const TILE_W = 64;
 export const TILE_H = 32;
-export const MAP_SIZE = 48;
+export const MAP_SIZE = 96;
 export const LOGIC_HZ = 10;
 export const LOGIC_DT = 1 / LOGIC_HZ;
 export const DAY_DURATION_SEC = 30; // 1 game day = 30 seconds at 1x speed
@@ -8,8 +8,8 @@ export const DAYS_PER_SEASON = 4;
 
 export type TerrainType = 'grass' | 'water' | 'forest' | 'stone' | 'clay';
 export type DepositType = 'stone' | 'clay' | 'iron' | 'gold';
-export type TerrainPreset = 'valley' | 'plains' | 'archipelago' | 'highlands';
-export type MapSizePreset = 32 | 48 | 64 | 80;
+export type TerrainPreset = 'valley' | 'plains' | 'archipelago' | 'highlands' | 'borderlands';
+export type MapSizePreset = 32 | 48 | 64 | 80 | 96 | 128 | 160;
 export type DifficultyPreset = 'easy' | 'normal' | 'hard';
 export type SeasonType = 'spring' | 'summer' | 'autumn' | 'winter';
 export type ResourceCategory = 'build' | 'food' | 'craft' | 'military';
@@ -19,6 +19,7 @@ export interface NewGameOptions {
   mapSize: MapSizePreset;
   terrain: TerrainPreset;
   difficulty?: DifficultyPreset;
+  peaceMode?: boolean;
   seed?: number;
   townName?: string;
 }
@@ -75,7 +76,7 @@ export type ResourceType =
   | 'sword'
   | 'armor';
 
-export type BuildingCategory = 'road' | 'civic' | 'gather' | 'industry' | 'craft' | 'hub';
+export type BuildingCategory = 'road' | 'civic' | 'gather' | 'industry' | 'craft' | 'hub' | 'military';
 
 export type BuildingType =
   | 'road'
@@ -142,10 +143,33 @@ export type BuildingType =
   | 'market'
   | 'trading_post'
   | 'exchequer'
-  | 'town_hall';
+  | 'town_hall'
+  | 'palisade'
+  | 'stone_wall'
+  | 'gatehouse'
+  | 'barracks'
+  | 'watchtower';
 
 export function isHousingBuildingType(type: BuildingType): boolean {
   return type === 'cottage' || type === 'townhouse' || type === 'manor_house';
+}
+
+export function isWallBuildingType(type: BuildingType): boolean {
+  return type === 'palisade' || type === 'stone_wall' || type === 'gatehouse';
+}
+
+export function isWallLineBuildingType(type: BuildingType): boolean {
+  return type === 'palisade' || type === 'stone_wall';
+}
+
+export function isMilitaryBuildingType(type: BuildingType): boolean {
+  return (
+    type === 'palisade' ||
+    type === 'stone_wall' ||
+    type === 'gatehouse' ||
+    type === 'barracks' ||
+    type === 'watchtower'
+  );
 }
 
 export type ToolMode =
@@ -201,6 +225,7 @@ export type BuildUiCategory =
   | 'mining'
   | 'food_drink'
   | 'craft_war'
+  | 'defense'
   | 'commerce_fest';
 
 export type ResourceCost = Partial<Record<ResourceType | 'gold', number>>;
@@ -258,6 +283,11 @@ export interface BuildingDef {
   sanitationPower?: number;
   serviceCapacity?: number;
   dailyCommerceGold?: number;
+  wallHp?: number;
+  isWall?: boolean;
+  isGate?: boolean;
+  defenseRadius?: number;
+  garrisonCapacity?: number;
   icon: string;
 }
 
@@ -295,6 +325,12 @@ export interface BuildingInstance {
   assignedWorkerIds: string[];
   statusText: string;
   unreachableCooldown: number;
+  wallHp?: number;
+  wallMaxHp?: number;
+  soldierTargets?: Partial<Record<SoldierClass, number>>;
+  trainingQueueClass?: SoldierClass;
+  trainingProgress?: number;
+  assignedSoldierIds?: string[];
 }
 
 export type TownieRoleType = 'worker' | 'homemaker';
@@ -326,7 +362,9 @@ export type TownieState =
   | 'WALK_TO_HUNT'
   | 'HUNTING'
   | 'WALK_TO_EAT'
-  | 'EATING';
+  | 'EATING'
+  | 'WALK_TO_SHELTER'
+  | 'SHELTERING';
 
 export type TownieJobKind =
   | 'build'
@@ -340,7 +378,8 @@ export type TownieJobKind =
   | 'work'
   | 'chop'
   | 'hunt'
-  | 'eat';
+  | 'eat'
+  | 'shelter';
 
 export interface TownieJob {
   kind: TownieJobKind;
@@ -363,6 +402,8 @@ export interface TownieInstance {
   roleType?: TownieRoleType;
   homeBuildingId: string;
   workBuildingId: string | null;
+  coverBuildingId?: string | null;
+  shiftSlot?: 0 | 1;
   tunicColor: string;
   x: number;
   y: number;
@@ -595,10 +636,87 @@ export interface AlmanacState {
   healingsCompleted: number;
   festivalsHosted?: number;
   tournamentsHeld?: number;
+  raidsDefended?: number;
   unlockedMilestones: string[];
   unlockedAchievements: string[];
   eventsLog: ChronicleEntry[];
   activeEvent: SeasonalEventInstance | null;
+}
+
+export type SoldierClass = 'archer' | 'swordsman' | 'heavy_guard';
+export type SoldierState = 'PATROL' | 'GARRISON' | 'INTERCEPT' | 'WOUNDED' | 'HEALING';
+
+export interface SoldierUnit {
+  id: string;
+  name: string;
+  soldierClass: SoldierClass;
+  barracksId: string;
+  stationBuildingId: string | null;
+  x: number;
+  y: number;
+  prevX: number;
+  prevY: number;
+  path: GridPoint[];
+  facing: number;
+  walkPhase: number;
+  hp: number;
+  maxHp: number;
+  state: SoldierState;
+  attackCooldown: number;
+  gearDurability: number;
+  targetRaiderId?: string | null;
+  patrolAngle?: number;
+}
+
+export type RaiderClass = 'bandit_scout' | 'raider_axe' | 'raider_chief';
+export type RaidDirection = 'north' | 'south' | 'east' | 'west';
+
+export interface RaiderUnit {
+  id: string;
+  raiderClass: RaiderClass;
+  x: number;
+  y: number;
+  prevX: number;
+  prevY: number;
+  path: GridPoint[];
+  facing: number;
+  walkPhase: number;
+  hp: number;
+  maxHp: number;
+  damage: number;
+  speed: number;
+  targetBuildingId: string | null;
+  attackCooldown: number;
+  lootCarriedGold: number;
+  lootCarriedGoods: number;
+  retreating: boolean;
+}
+
+export interface ProjectileFx {
+  id: number;
+  fromGx: number;
+  fromGy: number;
+  toGx: number;
+  toGy: number;
+  progress: number;
+  color: string;
+}
+
+export interface DefenseState {
+  peaceMode: boolean;
+  alarmActive: boolean;
+  threatLevel: number;
+  graceDaysLeft: number;
+  raidWarningDays: number;
+  raidWarningDir?: RaidDirection;
+  raidActive: boolean;
+  raidDayStarted?: number;
+  raidWaveCount: number;
+  raidsDefended: number;
+  raidsLost: number;
+  soldiers: SoldierUnit[];
+  raiders: RaiderUnit[];
+  recentReports: string[];
 }
 
 export interface GameState {
@@ -628,4 +746,5 @@ export interface GameState {
   economy: EconomyState;
   trade?: TradeState;
   almanac?: AlmanacState;
+  defense?: DefenseState;
 }

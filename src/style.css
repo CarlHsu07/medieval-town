@@ -404,6 +404,17 @@ body {
   animation: pulseGlow 1.5s infinite;
 }
 
+.action-btn.active {
+  background: rgba(185, 28, 28, 0.85);
+  border-color: #f87171;
+  color: #fee2e2;
+}
+
+.action-btn.alert-pulse {
+  animation: pulseGlow 1.2s infinite;
+  border-color: #ef4444;
+}
+
 /* Fixed Single-Line Dedicated Message Bar + Hotspot Pill */
 #msg-row {
   position: fixed;

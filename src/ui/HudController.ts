@@ -5,10 +5,12 @@ import {
   GameState,
   GridPoint,
   isHousingBuildingType,
+  isWallBuildingType,
   MapSizePreset,
   NewGameOptions,
   ResourceCategory,
   ResourceType,
+  SoldierClass,
   TerrainPreset,
   ToolMode,
   TradeCart,
@@ -18,7 +20,14 @@ import { LogCategory, MessageLog } from '../core/MessageLog';
 import { UpdateCheckResult, UpdateManager } from '../core/UpdateManager';
 import { APP_VERSION } from '../core/version';
 import { SoundSynth } from '../audio/SoundSynth';
-import { BUILDINGS, RESOURCES } from '../simulation/ResourceDef';
+import { BUILD_UI_CATEGORIES, BUILDINGS, RESOURCES } from '../simulation/ResourceDef';
+import { SOLDIER_SPECS } from '../data/buildings/military';
+import {
+  getBarracksSoldierCapacity,
+  getDefenseSummary,
+  getWatchtowerGarrisonCapacity,
+  getWatchtowerRange,
+} from '../simulation/DefenseSystem';
 import {
   canAfford,
   getActiveRecipe,
@@ -84,6 +93,7 @@ import { renderSettingsModal } from './modals/SettingsModal';
 import { renderLogModal, renderTaxModal } from './modals/TaxModal';
 import { renderBuildCatalogModal } from './modals/BuildCatalogModal';
 import { ManualChapter, renderManualModal } from './modals/ManualModal';
+import { renderDefenseModal } from './modals/DefenseModal';
 
 export interface HudCallbacks {
   getState: () => GameState;
@@ -126,6 +136,9 @@ export interface HudCallbacks {
     threshold: number | undefined
   ) => void;
   onRepairBuilding: (buildingId: string) => void;
+  onSetBarracksSoldierTarget: (barracksId: string, cls: SoldierClass, target: number) => void;
+  onTogglePeaceMode: (peace: boolean) => void;
+  onToggleAlarm: () => void;
   getSelection: () => {
     buildingId: string | null;
     townieId: string | null;
@@ -159,7 +172,8 @@ type ModalKind =
   | 'almanac'
   | 'hotspots'
   | 'build_catalog'
-  | 'manual';
+  | 'manual'
+  | 'defense';
 
 export class HudController {
   private catalogCategory: BuildUiCategory = 'gather';
@@ -181,9 +195,10 @@ export class HudController {
   private preTradeSpeed: number | null = null;
   private settingsTab: 'general' | 'guide' | 'changelog' = 'general';
   private volumeSliderLocked = true;
-  private selectedMapSize: MapSizePreset = 48;
+  private selectedMapSize: MapSizePreset = 96;
   private selectedTerrain: TerrainPreset = 'valley';
   private selectedDifficulty: DifficultyPreset = 'normal';
+  private selectedPeaceMode = false;
   private isOnHome = true;
   private activeModal: ModalKind | null = null;
   private taxTab: 'morale' | 'fiscal' = 'fiscal';
@@ -416,6 +431,18 @@ export class HudController {
         });
       });
 
+    document.getElementById('setup-enemy-group')
+      ?.querySelectorAll<HTMLButtonElement>('.setup-opt')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.sound.playClick();
+          this.selectedPeaceMode = btn.dataset.peace === 'true';
+          document.getElementById('setup-enemy-group')
+            ?.querySelectorAll('.setup-opt')
+            .forEach((b) => b.classList.toggle('active', b === btn));
+        });
+      });
+
     this.el('btn-home-continue').addEventListener('click', async () => {
       this.sound.playClick();
       let loaded = await loadFromSlot(AUTOSAVE_SLOT);
@@ -447,11 +474,15 @@ export class HudController {
         mapSize: this.selectedMapSize,
         terrain: this.selectedTerrain,
         difficulty: this.selectedDifficulty,
+        peaceMode: this.selectedPeaceMode,
         seed: Date.now() & 0x7fffffff,
         townName,
       });
       this.enterGame();
-      this.pushLog('info', `新王國「${townName}」已建立！點選下方建築開始規劃你的小鎮`);
+      this.pushLog(
+        'info',
+        `新王國「${townName}」已建立（${this.selectedPeaceMode ? '🕊️ 和平模式' : '⚔️ 敵襲模式'}）！點選下方建築開始規劃小鎮`
+      );
     });
 
     this.el('btn-home-load').addEventListener('click', () => {
@@ -522,7 +553,7 @@ export class HudController {
     catalogBtn.innerHTML = `
       <span class="b-icon">🏗️</span>
       <span class="b-name">建造目錄</span>
-      <span class="b-cost">7類 · ${Object.keys(BUILDINGS).length}座</span>
+      <span class="b-cost">${BUILD_UI_CATEGORIES.length}類 · ${Object.keys(BUILDINGS).length}座</span>
     `;
     catalogBtn.title = '開啟完整分類建造目錄（含？詳細配方說明）';
     catalogBtn.addEventListener('click', () => {
@@ -611,6 +642,13 @@ export class HudController {
       this.sound.playClick();
       this.resourceFilter = 'food';
       this.openModal('resources');
+    });
+    document.getElementById('btn-defense')?.addEventListener('click', () => {
+      this.sound.playClick();
+      this.openModal('defense');
+    });
+    document.getElementById('btn-alarm')?.addEventListener('click', () => {
+      this.cb.onToggleAlarm();
     });
     this.el('btn-trade').addEventListener('click', () => {
       this.sound.playClick();
@@ -727,6 +765,21 @@ export class HudController {
     const carrierEl = this.el('res-carriers');
     carrierEl.textContent = `📦${freeCarriers}`;
     carrierEl.classList.toggle('warn', freeCarriers === 0 && hasPendingMaterials);
+
+    const defBtn = document.getElementById('btn-defense');
+    const alarmBtn = document.getElementById('btn-alarm');
+    const defSum = getDefenseSummary(state);
+    if (defBtn) {
+      defBtn.classList.toggle('alert-pulse', defSum.raidActive || defSum.raidWarningDays > 0);
+      defBtn.title = defSum.peaceMode
+        ? '城防軍備（和平模式中）'
+        : `城防軍備｜現役 ${defSum.totalSoldiers} 兵 · 威脅 ${defSum.threatLevel}%`;
+    }
+    if (alarmBtn) {
+      alarmBtn.classList.toggle('active', defSum.alarmActive);
+      alarmBtn.classList.toggle('alert-pulse', defSum.alarmActive);
+      alarmBtn.textContent = defSum.alarmActive ? '🚨' : '🔔';
+    }
 
     this.el('res-happy').textContent = `${Math.round(state.economy.happiness)}%`;
     this.el('res-log').textContent = String(state.resources.log);
@@ -1125,6 +1178,55 @@ export class HudController {
               : `暫無（第 ${state.trade?.nextArrivalDay ?? state.day + 1} 天抵達）`;
           detailsHtml += `<div class="insp-row"><span>駐留商隊</span><strong>${mText}</strong></div>`;
           detailsHtml += `<div class="insp-row"><span>待運容量 / 自動委託</span><strong>📦 ${pendingTotal}/${postCap} 格 · ${lvl >= 2 ? '✅ Lv.2+已解鎖' : '🔒 Lv.2解鎖'}</strong></div>`;
+        } else if (isWallBuildingType(b.type)) {
+          const wHp = Math.round(b.wallHp ?? def.wallHp ?? 120);
+          const wMax = Math.round(b.wallMaxHp ?? def.wallHp ?? 120);
+          detailsHtml += `<div class="insp-row"><span>🛡️ 城防結構耐久</span><strong style="color:${wHp < wMax * 0.5 ? '#fca5a5' : '#86efac'}">${wHp} / ${wMax} HP</strong></div>`;
+          if (def.isGate) {
+            detailsHtml += `<div class="insp-row"><span>通行控制</span><strong>✅ 友軍與商隊通行 · ⛔ 阻隔山賊</strong></div>`;
+          }
+        } else if (b.type === 'barracks') {
+          const cap = getBarracksSoldierCapacity(b);
+          const curSoldiers = (state.defense?.soldiers ?? []).filter((s) => s.barracksId === b.id);
+          const targets = b.soldierTargets ?? { archer: 2, swordsman: 2, heavy_guard: 1 };
+          const rows = (['archer', 'swordsman', 'heavy_guard'] as SoldierClass[])
+            .map((cls) => {
+              const sp = SOLDIER_SPECS[cls];
+              const activeCnt = curSoldiers.filter((s) => s.soldierClass === cls).length;
+              const tgt = targets[cls] ?? 0;
+              return `
+                <div class="insp-row">
+                  <span>${sp.icon} ${sp.name}（現役 ${activeCnt}）</span>
+                  <span class="worker-ctrl">
+                    <button class="worker-btn" data-barrack-cls="${cls}" data-barrack-delta="-1">−</button>
+                    <strong>目標 ${tgt}</strong>
+                    <button class="worker-btn" data-barrack-cls="${cls}" data-barrack-delta="1">＋</button>
+                  </span>
+                </div>
+              `;
+            })
+            .join('');
+          detailsHtml += `
+            <div class="insp-row"><span>⚔️ 兵營駐訓人數（40格軍需倉）</span><strong>${curSoldiers.length} / ${cap} 兵</strong></div>
+            ${rows}
+            <div class="insp-row"><span>軍糧／弓箭／刀劍／防具</span><strong>🏹${getBufferAmount(b.inputBuffer, 'arrows')} ⚔️${getBufferAmount(b.inputBuffer, 'sword')} 🛡️${getBufferAmount(b.inputBuffer, 'armor')}</strong></div>
+          `;
+          if ((b.trainingProgress ?? 0) > 0) {
+            detailsHtml += `
+              <div class="insp-progress">
+                <div class="insp-progress-fill" style="width:${Math.round((b.trainingProgress ?? 0) * 100)}%;background:#60a5fa"></div>
+              </div>
+            `;
+          }
+        } else if (b.type === 'watchtower') {
+          const cap = getWatchtowerGarrisonCapacity(b);
+          const garrison = (b.assignedSoldierIds ?? []).length;
+          const range = getWatchtowerRange(b);
+          detailsHtml += `
+            <div class="insp-row"><span>🗼 哨塔駐防士兵</span><strong>${garrison} / ${cap} 名</strong></div>
+            <div class="insp-row"><span>🎯 守禦射程（24格軍需倉）</span><strong>${range} 格</strong></div>
+            <div class="insp-row"><span>塔內軍需儲備</span><strong>🏹${getBufferAmount(b.inputBuffer, 'arrows')} ⚔️${getBufferAmount(b.inputBuffer, 'sword')}</strong></div>
+          `;
         }
         const aggInputs = getBuildingRequiredInputs(b);
         if (aggInputs.primary.length > 0) {
@@ -1202,6 +1304,7 @@ export class HudController {
           ${b.isConstructed && (b.pestDaysLeft ?? 0) > 0 ? `<button class="btn-small btn-primary" id="insp-cure-pest-btn" ${(state.resources.herbs ?? 0) < 1 ? 'disabled style="opacity:0.5"' : ''}>🌿 藥草驅蟲 (-1🌿)</button>` : ''}
           ${(def.storageCapacity ?? 0) > 0 && b.isConstructed ? `<button class="btn-small btn-primary" id="insp-all-res-btn">📦 物資明細</button>` : ''}
           ${b.type === 'trading_post' && b.isConstructed ? `<button class="btn-small btn-primary" id="insp-open-trade-btn">🐎 開啟貿易</button>` : ''}
+          ${(b.type === 'barracks' || b.type === 'watchtower') && b.isConstructed ? `<button class="btn-small btn-primary" id="insp-open-defense-btn">🛡️ 軍防總覽</button>` : ''}
           ${b.type === 'exchequer' && b.isConstructed ? `<button class="btn-small btn-primary" id="insp-open-tax-btn">⚖️ 國庫鑄條</button>` : ''}
           ${canManualRepair ? `<button class="btn-small btn-primary" id="insp-repair-btn" ${repairAffordable ? '' : 'disabled style="opacity:0.5"'}>🛠️ ${b.isDamaged ? '急修' : '修繕'} (${repairCostText})</button>` : ''}
           ${b.isUpgrading ? `<button class="btn-small btn-danger" id="insp-cancel-upg-btn">❌ 取消升級</button>` : ''}
@@ -1218,6 +1321,19 @@ export class HudController {
 
       this.applyInspectorHtml(panel, html, () => {
         this.el('insp-close-btn').addEventListener('click', () => this.cb.clearSelection());
+        this.el('insp-open-defense-btn')?.addEventListener('click', () => {
+          this.sound.playClick();
+          this.openModal('defense');
+        });
+        panel.querySelectorAll<HTMLButtonElement>('[data-barrack-cls]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const cls = btn.dataset.barrackCls as SoldierClass;
+            const delta = Number(btn.dataset.barrackDelta ?? 0);
+            const curTgt = b.soldierTargets?.[cls] ?? 0;
+            this.cb.onSetBarracksSoldierTarget(b.id, cls, curTgt + delta);
+            this.refreshInspector();
+          });
+        });
         this.el('insp-cure-pest-btn')?.addEventListener('click', () => {
           this.sound.playClick();
           treatCropPest(state, this.bus, b.id);
@@ -1688,8 +1804,21 @@ export class HudController {
           this.manualChapter = 'intro';
           this.openModal('manual');
         },
+        onTogglePeaceMode: this.cb.onTogglePeaceMode,
         onClose: () => this.closeModal(),
         onLog: (cat, msg) => this.pushLog(cat, msg),
+      });
+    } else if (this.activeModal === 'defense') {
+      renderDefenseModal(content, {
+        getState: this.cb.getState,
+        onTogglePeaceMode: this.cb.onTogglePeaceMode,
+        onToggleAlarm: this.cb.onToggleAlarm,
+        onSelectBuilding: (buildingId, gx, gy) => {
+          this.cb.onPanToGrid(gx, gy);
+          this.cb.onSelectBuilding(buildingId);
+        },
+        onClose: () => this.closeModal(),
+        onPlayClick: () => this.sound.playClick(),
       });
     } else if (this.activeModal === 'resources') {
       renderResourcesModal(content, {

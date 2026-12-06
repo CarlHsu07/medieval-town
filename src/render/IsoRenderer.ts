@@ -5,13 +5,16 @@ import {
   GameState,
   GridPoint,
   isHousingBuildingType,
+  isWallBuildingType,
+  isWallLineBuildingType,
+  ProjectileFx,
   SmokeParticle,
   TILE_H,
   TILE_W,
   ToolMode,
   TownieInstance,
 } from '../core/types';
-import { getFootprintDiamond, gridCenterToWorld, gridToWorld } from '../world/IsoMath';
+import { getFootprintDiamond, gridCenterToWorld, gridToWorld, worldToGrid } from '../world/IsoMath';
 import {
   getTile,
   getTileDepositType,
@@ -28,6 +31,7 @@ import {
   hasAllSiteMaterials,
   isRoadBuildingType,
 } from '../simulation/BuildingSystem';
+import { getWatchtowerRange } from '../simulation/DefenseSystem';
 import { Camera2D } from './Camera2D';
 import { TerrainCache } from './TerrainCache';
 import { SpriteBank } from './SpriteBank';
@@ -61,7 +65,9 @@ export class IsoRenderer {
   private floatingTexts: FloatingText[] = [];
   private smokeParticles: SmokeParticle[] = [];
   private weatherParticles: WeatherParticle[] = [];
+  private projectiles: ProjectileFx[] = [];
   private nextFloatId = 1;
+  private nextProjId = 1;
   private timeSec = 0;
   private powerSaver = false;
   private seasonFxEnabled = true;
@@ -85,10 +91,24 @@ export class IsoRenderer {
     this.terrainCache.markDirty();
   }
 
+  spawnProjectile(fromGx: number, fromGy: number, toGx: number, toGy: number, color = '#fde047'): void {
+    if (this.powerSaver && this.projectiles.length >= 16) return;
+    this.projectiles.push({
+      id: this.nextProjId++,
+      fromGx,
+      fromGy,
+      toGx,
+      toGy,
+      progress: 0,
+      color,
+    });
+  }
+
   clearFrameResources(): void {
     this.floatingTexts = [];
     this.smokeParticles = [];
     this.weatherParticles = [];
+    this.projectiles = [];
     this.terrainCache.dispose();
   }
 
@@ -145,12 +165,34 @@ export class IsoRenderer {
     ctx.scale(camera.zoom, camera.zoom);
     ctx.imageSmoothingEnabled = false;
 
-    // 2. Blit Offscreen Micro-Pixel Terrain Cache (with 2.8s smooth seasonal cross-fade)
+    // Compute camera world & grid bounds once for chunked terrain + entity culling (O(visible))
+    const viewTL = camera.screenToWorld(-140, -170);
+    const viewTR = camera.screenToWorld(camera.viewportW + 140, -170);
+    const viewBL = camera.screenToWorld(-140, camera.viewportH + 190);
+    const viewBR = camera.screenToWorld(camera.viewportW + 140, camera.viewportH + 190);
+    const minWX = Math.min(viewTL.x, viewTR.x, viewBL.x, viewBR.x);
+    const maxWX = Math.max(viewTL.x, viewTR.x, viewBL.x, viewBR.x);
+    const minWY = Math.min(viewTL.y, viewTR.y, viewBL.y, viewBR.y);
+    const maxWY = Math.max(viewTL.y, viewTR.y, viewBL.y, viewBR.y);
+    const inView = (wx: number, wy: number): boolean =>
+      wx >= minWX && wx <= maxWX && wy >= minWY && wy <= maxWY;
+
+    const gTL = worldToGrid(viewTL.x, viewTL.y);
+    const gTR = worldToGrid(viewTR.x, viewTR.y);
+    const gBL = worldToGrid(viewBL.x, viewBL.y);
+    const gBR = worldToGrid(viewBR.x, viewBR.y);
+    const minGx = Math.max(0, Math.min(gTL.x, gTR.x, gBL.x, gBR.x) - 3);
+    const maxGx = Math.min(state.mapSize - 1, Math.max(gTL.x, gTR.x, gBL.x, gBR.x) + 3);
+    const minGy = Math.max(0, Math.min(gTL.y, gTR.y, gBL.y, gBR.y) - 3);
+    const maxGy = Math.min(state.mapSize - 1, Math.max(gTL.y, gTR.y, gBL.y, gBR.y) + 3);
+
+    // 2. Blit Offscreen Chunked Micro-Pixel Terrain Cache (with 2.8s smooth seasonal cross-fade)
     this.terrainCache.renderToContext(
       ctx,
       state,
       realDt,
-      !this.powerSaver && this.seasonFxEnabled
+      !this.powerSaver && this.seasonFxEnabled,
+      { minWX, maxWX, minWY, maxWY }
     );
 
     // 2.5 Highlight matching mineral veins or shoreline tiles during specialized placement preview
@@ -163,40 +205,47 @@ export class IsoRenderer {
             ? def.requiresDeposit
             : [def.requiresDeposit]
           : [];
-        for (const t of state.tiles) {
-          if (def.requiresDeposit) {
-            const dep = getTileDepositType(t);
-            if (dep && deps.includes(dep) && (t.depositAmount ?? 1) > 0) {
+        for (let y = minGy; y <= maxGy; y++) {
+          for (let x = minGx; x <= maxGx; x++) {
+            const t = getTile(state, x, y);
+            if (!t) continue;
+            if (def.requiresDeposit) {
+              const dep = getTileDepositType(t);
+              if (dep && deps.includes(dep) && (t.depositAmount ?? 1) > 0) {
+                this.drawTileOutline(
+                  ctx,
+                  t.x,
+                  t.y,
+                  `rgba(250, 204, 21, ${pulse.toFixed(2)})`,
+                  '#facc15'
+                );
+              }
+            } else if (
+              def.requiresWaterAdjacent &&
+              t.terrain !== 'water' &&
+              t.terrain !== 'stone' &&
+              t.terrain !== 'clay' &&
+              t.buildingId === null &&
+              isAdjacentToWater(state, t.x, t.y, 1, 1)
+            ) {
               this.drawTileOutline(
                 ctx,
                 t.x,
                 t.y,
-                `rgba(250, 204, 21, ${pulse.toFixed(2)})`,
-                '#facc15'
+                `rgba(56, 189, 248, ${(pulse * 0.9).toFixed(2)})`,
+                '#38bdf8'
               );
             }
-          } else if (
-            def.requiresWaterAdjacent &&
-            t.terrain !== 'water' &&
-            t.terrain !== 'stone' &&
-            t.terrain !== 'clay' &&
-            t.buildingId === null &&
-            isAdjacentToWater(state, t.x, t.y, 1, 1)
-          ) {
-            this.drawTileOutline(
-              ctx,
-              t.x,
-              t.y,
-              `rgba(56, 189, 248, ${(pulse * 0.9).toFixed(2)})`,
-              '#38bdf8'
-            );
           }
         }
       }
     }
 
-    // 3. Road Start-to-End Plan Overlay or Demolish/Hover outline
-    if (toolMode.kind === 'build' && isRoadBuildingType(toolMode.buildingType)) {
+    // 3. Road / Wall Line Start-to-End Plan Overlay or Demolish/Hover outline
+    if (
+      toolMode.kind === 'build' &&
+      (isRoadBuildingType(toolMode.buildingType) || isWallLineBuildingType(toolMode.buildingType))
+    ) {
       this.drawRoadPlanOverlay(
         ctx,
         state,
@@ -223,62 +272,52 @@ export class IsoRenderer {
     }
 
     // 4. Collect all dynamic micro-pixel sprites with viewport culling and topological Z-sort
-    const viewTL = camera.screenToWorld(-140, -170);
-    const viewBR = camera.screenToWorld(camera.viewportW + 140, camera.viewportH + 190);
-    const minWX = Math.min(viewTL.x, viewBR.x);
-    const maxWX = Math.max(viewTL.x, viewBR.x);
-    const minWY = Math.min(viewTL.y, viewBR.y);
-    const maxWY = Math.max(viewTL.y, viewBR.y);
-    const inView = (wx: number, wy: number): boolean =>
-      wx >= minWX && wx <= maxWX && wy >= minWY && wy <= maxWY;
-
     const items: RenderableItem[] = [];
     const season = state.season ?? 'spring';
 
-    // Forest trees & rocky stone veins (pre-baked Hi-Bit sprites)
-    for (const tile of state.tiles) {
-      if (tile.buildingId !== null) continue;
-      if (tile.terrain === 'forest') {
-        const tx = tile.x;
-        const ty = tile.y;
-        const c = gridCenterToWorld(tx, ty);
-        if (!inView(c.x, c.y)) continue;
-        const sprite = this.sprites.getTree(tile.variant, tile.treeHealth, season);
-        const dx = Math.round(c.x - sprite.anchorX);
-        const dy = Math.round(c.y - sprite.anchorY);
-        items.push({
-          minX: tx,
-          maxX: tx + 1,
-          minY: ty,
-          maxY: ty + 1,
-          depth: tx + ty + 1.5,
-          draw: (ctx2) => {
-            ctx2.drawImage(sprite.canvas, dx, dy);
-          },
-        });
-      }
-      const dep = getTileDepositType(tile);
-      if (dep && tile.buildingId === null && getTileRoadTier(tile) === 0) {
-        const tx = tile.x;
-        const ty = tile.y;
-        const c = gridCenterToWorld(tx, ty);
-        if (!inView(c.x, c.y)) continue;
-        const sprite = this.sprites.getDepositVein(tile.variant, dep);
-        const dx = Math.round(c.x - sprite.anchorX);
-        const dy = Math.round(c.y - sprite.anchorY);
-        items.push({
-          minX: tx,
-          maxX: tx + 1,
-          minY: ty,
-          maxY: ty + 1,
-          depth: tx + ty + 0.35,
-          draw: (ctx2) => {
-            ctx2.save();
-            ctx2.globalAlpha = 0.85;
-            ctx2.drawImage(sprite.canvas, dx, dy);
-            ctx2.restore();
-          },
-        });
+    // Forest trees & rocky stone veins (O(visible) viewport grid culling)
+    for (let ty = minGy; ty <= maxGy; ty++) {
+      for (let tx = minGx; tx <= maxGx; tx++) {
+        const tile = getTile(state, tx, ty);
+        if (!tile || tile.buildingId !== null) continue;
+        if (tile.terrain === 'forest') {
+          const c = gridCenterToWorld(tx, ty);
+          if (!inView(c.x, c.y)) continue;
+          const sprite = this.sprites.getTree(tile.variant, tile.treeHealth, season);
+          const dx = Math.round(c.x - sprite.anchorX);
+          const dy = Math.round(c.y - sprite.anchorY);
+          items.push({
+            minX: tx,
+            maxX: tx + 1,
+            minY: ty,
+            maxY: ty + 1,
+            depth: tx + ty + 1.5,
+            draw: (ctx2) => {
+              ctx2.drawImage(sprite.canvas, dx, dy);
+            },
+          });
+        }
+        const dep = getTileDepositType(tile);
+        if (dep && getTileRoadTier(tile) === 0) {
+          const c = gridCenterToWorld(tx, ty);
+          if (!inView(c.x, c.y)) continue;
+          const sprite = this.sprites.getDepositVein(tile.variant, dep);
+          const dx = Math.round(c.x - sprite.anchorX);
+          const dy = Math.round(c.y - sprite.anchorY);
+          items.push({
+            minX: tx,
+            maxX: tx + 1,
+            minY: ty,
+            maxY: ty + 1,
+            depth: tx + ty + 0.35,
+            draw: (ctx2) => {
+              ctx2.save();
+              ctx2.globalAlpha = 0.85;
+              ctx2.drawImage(sprite.canvas, dx, dy);
+              ctx2.restore();
+            },
+          });
+        }
       }
     }
 
@@ -302,6 +341,13 @@ export class IsoRenderer {
           b.x + b.width * 0.5,
           b.y + b.height * 0.5,
           getFireProtectionRadius(b)
+        );
+      } else if (selected && (b.type === 'watchtower' || b.type === 'barracks')) {
+        this.drawProtectionRadius(
+          ctx,
+          b.x + b.width * 0.5,
+          b.y + b.height * 0.5,
+          b.type === 'watchtower' ? getWatchtowerRange(b) : 10
         );
       }
 
@@ -461,6 +507,20 @@ export class IsoRenderer {
             ctx2.textAlign = 'center';
             ctx2.fillText('⏸', Math.round(anchor.x), Math.round(anchor.y - 29));
           }
+          if (isWallBuildingType(b.type) && b.wallMaxHp && (b.wallHp ?? b.wallMaxHp) < b.wallMaxHp) {
+            const barW = 24;
+            const bx = Math.round(anchor.x - barW * 0.5);
+            const by = Math.round(anchor.y - 24);
+            ctx2.fillStyle = '#1f140c';
+            ctx2.fillRect(bx, by, barW, 4);
+            ctx2.fillStyle = '#93c5fd';
+            ctx2.fillRect(
+              bx + 1,
+              by + 1,
+              Math.round(((barW - 2) * Math.max(0, b.wallHp ?? 0)) / b.wallMaxHp),
+              2
+            );
+          }
           if (b.isWorking && b.productionProgress > 0) {
             const barW = 34;
             const bx = Math.round(anchor.x - barW * 0.5);
@@ -559,6 +619,64 @@ export class IsoRenderer {
       });
     }
 
+    // Garrisoned & Patrol Soldiers
+    for (const s of state.defense?.soldiers ?? []) {
+      const ix = s.prevX + (s.x - s.prevX) * alpha;
+      const iy = s.prevY + (s.y - s.prevY) * alpha;
+      const pos = gridCenterToWorld(ix, iy);
+      if (!inView(pos.x, pos.y)) continue;
+      const isMoving = s.path.length > 0;
+      const stepFrame = isMoving ? Math.floor(s.walkPhase) % 2 : 0;
+      const sprite = this.sprites.getSoldier(s.soldierClass, stepFrame);
+      const px = Math.round(pos.x);
+      const py = Math.round(pos.y);
+
+      items.push({
+        minX: ix + 0.35,
+        maxX: ix + 0.65,
+        minY: iy + 0.35,
+        maxY: iy + 0.65,
+        depth: ix + iy + 1.05,
+        draw: (ctx2) => {
+          ctx2.drawImage(sprite.canvas, px - sprite.anchorX, py - sprite.anchorY);
+          if (s.hp < s.maxHp) {
+            ctx2.fillStyle = '#1f140c';
+            ctx2.fillRect(px - 8, py - 24, 16, 3);
+            ctx2.fillStyle = s.state === 'WOUNDED' || s.state === 'HEALING' ? '#fbbf24' : '#38bdf8';
+            ctx2.fillRect(px - 7, py - 23, Math.round((14 * Math.max(0, s.hp)) / s.maxHp), 1.5);
+          }
+        },
+      });
+    }
+
+    // Active Raiders
+    for (const rd of state.defense?.raiders ?? []) {
+      const ix = rd.prevX + (rd.x - rd.prevX) * alpha;
+      const iy = rd.prevY + (rd.y - rd.prevY) * alpha;
+      const pos = gridCenterToWorld(ix, iy);
+      if (!inView(pos.x, pos.y)) continue;
+      const isMoving = rd.path.length > 0;
+      const stepFrame = isMoving ? Math.floor(rd.walkPhase) % 2 : 0;
+      const sprite = this.sprites.getRaider(rd.raiderClass, stepFrame);
+      const px = Math.round(pos.x);
+      const py = Math.round(pos.y);
+
+      items.push({
+        minX: ix + 0.35,
+        maxX: ix + 0.65,
+        minY: iy + 0.35,
+        maxY: iy + 0.65,
+        depth: ix + iy + 1.1,
+        draw: (ctx2) => {
+          ctx2.drawImage(sprite.canvas, px - sprite.anchorX, py - sprite.anchorY);
+          ctx2.fillStyle = '#1f140c';
+          ctx2.fillRect(px - 9, py - 25, 18, 3.5);
+          ctx2.fillStyle = '#ef4444';
+          ctx2.fillRect(px - 8, py - 24, Math.round((16 * Math.max(0, rd.hp)) / rd.maxHp), 1.8);
+        },
+      });
+    }
+
     // Cycle-free topological isometric depth sort
     const sortedItems = sortIsometricItems(items);
     for (const item of sortedItems) {
@@ -566,7 +684,11 @@ export class IsoRenderer {
     }
 
     // 5. Building Placement Ghost Preview (with per-tile validity grid + center crosshair + pre-baked sprite)
-    if (toolMode.kind === 'build' && !isRoadBuildingType(toolMode.buildingType)) {
+    if (
+      toolMode.kind === 'build' &&
+      !isRoadBuildingType(toolMode.buildingType) &&
+      !isWallLineBuildingType(toolMode.buildingType)
+    ) {
       const def = BUILDINGS[toolMode.buildingType];
       const anchorPt =
         preview.buildingAnchor ??
@@ -585,6 +707,13 @@ export class IsoRenderer {
             anchorPt.x + def.width * 0.5,
             anchorPt.y + def.height * 0.5,
             def.fireProtectionRadius
+          );
+        } else if ((toolMode.buildingType === 'watchtower' || toolMode.buildingType === 'barracks') && def.defenseRadius) {
+          this.drawProtectionRadius(
+            ctx,
+            anchorPt.x + def.width * 0.5,
+            anchorPt.y + def.height * 0.5,
+            def.defenseRadius
           );
         }
 
@@ -655,6 +784,20 @@ export class IsoRenderer {
         sz,
         sz
       );
+    }
+
+    // 6.5 Combat projectiles (arrows & bolts)
+    for (const pr of this.projectiles) {
+      const p0 = gridCenterToWorld(pr.fromGx - 0.5, pr.fromGy - 0.5);
+      const p1 = gridCenterToWorld(pr.toGx - 0.5, pr.toGy - 0.5);
+      const t = pr.progress;
+      const arc = Math.sin(t * Math.PI) * 18;
+      const cx = p0.x + (p1.x - p0.x) * t;
+      const cy = p0.y - 14 + (p1.y - 10 - (p0.y - 14)) * t - arc;
+      ctx.save();
+      ctx.fillStyle = pr.color;
+      ctx.fillRect(Math.round(cx) - 2, Math.round(cy) - 2, 4, 4);
+      ctx.restore();
     }
 
     // 7. Floating feedback texts
@@ -920,6 +1063,12 @@ export class IsoRenderer {
     canvasW: number,
     canvasH: number
   ): void {
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      this.projectiles[i].progress += dt * 4.5;
+      if (this.projectiles[i].progress >= 1) {
+        this.projectiles.splice(i, 1);
+      }
+    }
     for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
       this.floatingTexts[i].age += dt;
       if (this.floatingTexts[i].age >= this.floatingTexts[i].maxAge) {
