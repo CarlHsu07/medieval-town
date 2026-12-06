@@ -79,7 +79,9 @@ export type BuildingCategory = 'road' | 'civic' | 'gather' | 'industry' | 'craft
 export type BuildingType =
   | 'road'
   | 'cobble_road'
+  | 'cottage'
   | 'townhouse'
+  | 'manor_house'
   | 'labor_camp'
   | 'well'
   | 'fire_tower'
@@ -139,6 +141,10 @@ export type BuildingType =
   | 'trading_post'
   | 'exchequer'
   | 'town_hall';
+
+export function isHousingBuildingType(type: BuildingType): boolean {
+  return type === 'cottage' || type === 'townhouse' || type === 'manor_house';
+}
 
 export type ToolMode =
   | { kind: 'inspect' }
@@ -232,6 +238,7 @@ export interface BuildingDef {
   storageCapacity?: number;
   storagePool?: StoragePoolType;
   goldCapacity?: number;
+  dailySalaryPerWorker?: number;
   fireProtectionRadius?: number;
   fireRisk?: number;
   fatigueTier?: FatigueTier;
@@ -460,6 +467,9 @@ export interface EconomyState {
   inflationPct?: number; // 0..60 economic inflation %
   sanitationPct?: number; // 0..100 town cleanliness %
   autoRecastThresholdPct?: number; // 0 = off, else e.g. 85% vault threshold
+  recastBatchCount?: number; // user-adjustable manual/one-shot batch bars
+  lastDaySalaries?: number; // gold paid daily for staffed public & administrative roles
+  unpaidSalaryDays?: number; // consecutive days unable to cover full salaries
   totalTaxCollected?: number;
   totalTradeGold?: number;
 }
@@ -514,6 +524,18 @@ export interface PendingTradeDelivery {
   unitPrice: number;
 }
 
+export interface OutgoingExpedition {
+  id: string;
+  leaderName: string;
+  departDay: number;
+  returnDay: number;
+  escortCost: number;
+  sellItems: Partial<Record<ResourceType, number>>;
+  buyItems: Partial<Record<ResourceType, number>>;
+  expectedSellGold: number;
+  paidBuyGold: number;
+}
+
 export interface TradeCart {
   sell: Partial<Record<ResourceType, number>>;
   buy: Partial<Record<ResourceType, number>>;
@@ -532,6 +554,7 @@ export interface TradeState {
   activeMerchant: VisitingMerchant | null; // primary / backwards-compatible pointer to activeMerchants[0]
   activeMerchants?: VisitingMerchant[];
   pendingDeliveries?: PendingTradeDelivery[];
+  activeExpeditions?: OutgoingExpedition[];
   stagedTargets: Partial<Record<ResourceType, number>>;
   autoStageExcess?: boolean;
   offers: CaravanOffer[];

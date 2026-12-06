@@ -4,6 +4,7 @@ import {
   BuildingType,
   DepositType,
   GameState,
+  isHousingBuildingType,
   NamedBuildingRecipe,
   ResourceCost,
   ResourceType,
@@ -310,9 +311,9 @@ export function getGoldCapacity(state: GameState): number {
     if (!b.isConstructed || b.isDamaged) continue;
     const lvl = b.level ?? 1;
     if (b.type === 'town_hall') {
-      cap += 2000 + Math.max(0, lvl - 1) * 1250;
+      cap += 2000 * Math.pow(2, Math.max(0, lvl - 1));
     } else if (b.type === 'treasury_vault') {
-      cap += lvl === 1 ? 2500 : lvl === 2 ? 5000 : 8000;
+      cap += 6000 * Math.pow(2, Math.max(0, lvl - 1));
     }
   }
   return cap;
@@ -982,6 +983,9 @@ export function tickEnvironmentRegrowth(state: GameState, dt: number): void {
   for (const b of state.buildings) {
     if (b.unreachableCooldown > 0) {
       b.unreachableCooldown = Math.max(0, b.unreachableCooldown - dt);
+      if (b.unreachableCooldown === 0 && b.statusText.includes('無法抵達')) {
+        b.statusText = b.isConstructed ? '待機中' : '等待施工';
+      }
     }
     if (!b.isConstructed || b.isOnFire || b.isDamaged) continue;
     const def = BUILDINGS[b.type];
@@ -1098,7 +1102,7 @@ export function getUpgradeCost(b: BuildingInstance): ResourceCost {
   if (lvl >= 2) {
     cost.tools = Math.max(cost.tools ?? 0, 2);
     cost.iron_goods = Math.max(cost.iron_goods ?? 0, 2);
-    if (b.type === 'townhouse') {
+    if (isHousingBuildingType(b.type)) {
       cost.furniture = Math.max(cost.furniture ?? 0, 1);
     }
   }
@@ -1139,7 +1143,7 @@ export function completeBuildingUpgrade(
   b.statusText = b.targetWorkers === 0 && def.workersNeeded > 0 ? '已停工（未指派人力）' : '待機中';
 
   if (def.housingCapacity > 0) {
-    const newResidents = 2;
+    const newResidents = Math.max(1, Math.ceil(def.housingCapacity * 0.5));
     for (let i = 0; i < newResidents; i++) {
       state.townies.push(spawnTownie(state, b));
     }
@@ -1487,7 +1491,7 @@ export function tickFires(
     const ageMult = getAgeStageInfo(b.condition ?? 100).fireMult;
     const baseRisk = def.fireRisk ?? (ageMult > 1.3 ? 0.25 : 0);
     if (baseRisk <= 0) continue;
-    if (!b.isWorking && b.type !== 'townhouse' && ageMult < 2.0) continue;
+    if (!b.isWorking && !isHousingBuildingType(b.type) && ageMult < 2.0) continue;
     const protection = isProtectedByFireTower(state, b) ? 0.25 : 1;
     const prob = baseRisk * 0.0005 * seasonMods.fireRiskMult * ageMult * protection * dt;
     if (Math.random() < prob) {

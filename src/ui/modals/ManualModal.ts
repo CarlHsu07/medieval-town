@@ -289,7 +289,7 @@ export function renderManualModal(
       `<button class="tab-btn ${c.id === chapter ? 'active' : ''}" data-manual-ch="${c.id}">${c.icon} ${c.label}</button>`
   ).join('');
 
-  content.classList.add('modal-wide');
+  content.classList.add('modal-wide', 'modal-fixed-height');
   content.innerHTML = `
     <div class="modal-header">
       <h3>📘 中世紀小鎮 — 完整領主百科手冊</h3>
@@ -310,6 +310,7 @@ export function renderManualModal(
       deps.setChapter(btn.dataset.manualCh as ManualChapter);
       deps.setSearch('');
       renderManualModal(content, deps);
+      content.querySelector('.modal-scroll-body')?.classList.add('tab-pane-anim');
     });
   });
 

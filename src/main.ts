@@ -26,6 +26,7 @@ import {
   upgradeBuilding,
 } from './simulation/BuildingSystem';
 import {
+  dispatchExpedition,
   executeManualTrade,
   executeTradeCart,
   setAutoTradeRule,
@@ -150,6 +151,9 @@ function bootstrap(): void {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.imageSmoothingEnabled = false;
     camera.resize(w, h);
+    if (!isPlaying) {
+      renderer.clearScreen(ctx, w, h);
+    }
   };
 
   resizeCanvas();
@@ -244,6 +248,7 @@ function bootstrap(): void {
       }
     },
     (alpha, realDt) => {
+      if (!isPlaying) return;
       camera.updateInertia(realDt);
       renderer.render(
         ctx,
@@ -266,7 +271,7 @@ function bootstrap(): void {
   );
   loop.setPowerSaver(powerSaver);
 
-  new PointerManager(canvas, camera, {
+  const pointerMgr = new PointerManager(canvas, camera, {
     onHoverTile: (tile) => {
       hoverTile = tile;
       if (
@@ -537,6 +542,7 @@ function bootstrap(): void {
       executeManualTrade(state, bus, res, side, amount);
     },
     onExecuteTradeCart: (cart, merchantId) => executeTradeCart(state, bus, cart, merchantId),
+    onDispatchExpedition: (cart) => dispatchExpedition(state, bus, cart),
     onSetAutoTradeRule: (res, sellAbove, buyBelow) => {
       setAutoTradeRule(state, bus, res, { sellAbove, buyBelow });
     },
@@ -711,13 +717,23 @@ function bootstrap(): void {
     },
     onEnterGame: () => {
       isPlaying = true;
+      renderer.markTerrainDirty();
+      minimap.invalidate();
+      loop.start();
     },
     onExitToHome: () => {
       isPlaying = false;
+      loop.stop();
+      pointerMgr.resetPointers();
       toolMode = { kind: 'inspect' };
       clearPreview();
+      hoverTile = null;
       selectedBuildingId = null;
       selectedTownieId = null;
+      selectedTile = null;
+      renderer.clearFrameResources();
+      renderer.clearScreen(ctx, camera.viewportW, camera.viewportH);
+      minimap.invalidate();
     },
   });
 
@@ -767,7 +783,6 @@ function bootstrap(): void {
 
   updater.initServiceWorker();
   updater.checkForUpdates();
-  loop.start();
 }
 
 bootstrap();

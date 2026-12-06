@@ -464,12 +464,16 @@ function sanitizeLoadedState(state: GameState): GameState {
     r[resKey] ??= 0;
   }
 
+  const isPre280Save = state.economy.lastDaySalaries === undefined;
   state.economy.civicBonus ??= 0;
   state.economy.toolWearAccum ??= 0;
   state.economy.basketWearAccum ??= 0;
   state.economy.inflationPct ??= 0;
   state.economy.sanitationPct ??= 100;
   state.economy.autoRecastThresholdPct ??= 0;
+  state.economy.recastBatchCount ??= 1;
+  state.economy.lastDaySalaries ??= 0;
+  state.economy.unpaidSalaryDays ??= 0;
   if (state.economy.taxRatePct === undefined) {
     const lvlMap: Record<string, number> = {
       very_low: 50,
@@ -488,6 +492,7 @@ function sanitizeLoadedState(state: GameState): GameState {
     state.trade.activeMerchants = state.trade.activeMerchant ? [state.trade.activeMerchant] : [];
   }
   state.trade.activeMerchant = state.trade.activeMerchants[0] ?? null;
+  state.trade.activeExpeditions ??= [];
   state.trade.pendingDeliveries ??= [];
   state.trade.stagedTargets ??= {};
   state.trade.autoStageExcess ??= true;
@@ -525,6 +530,9 @@ function sanitizeLoadedState(state: GameState): GameState {
   for (const b of state.buildings) {
     b.level ??= 1;
     b.targetWorkers ??= BUILDINGS[b.type]?.workersNeeded ?? 0;
+    if (isPre280Save && b.type === 'town_hall' && b.targetWorkers === 0) {
+      b.targetWorkers = BUILDINGS.town_hall.workersNeeded;
+    }
     const def = BUILDINGS[b.type];
     if (def?.recipes && !b.selectedRecipeId) {
       b.selectedRecipeId = def.recipes[0]?.id;

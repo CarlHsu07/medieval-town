@@ -92,6 +92,17 @@ export class TerrainCache {
     this.dirty = true;
   }
 
+  dispose(): void {
+    this.dirty = true;
+    this.lastMapSize = -1;
+    this.lastSeason = null;
+    this.transitionTimer = 0;
+    this.canvas.width = 0;
+    this.canvas.height = 0;
+    this.prevCanvas.width = 0;
+    this.prevCanvas.height = 0;
+  }
+
   ensureBuilt(state: GameState): HTMLCanvasElement {
     const season = state.season ?? 'spring';
     if (!this.dirty && this.lastMapSize === state.mapSize && this.lastSeason === season) {

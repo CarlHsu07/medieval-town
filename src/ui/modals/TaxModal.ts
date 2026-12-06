@@ -1,20 +1,25 @@
-import { GameState } from '../../core/types';
+import { GameState, isHousingBuildingType } from '../../core/types';
 import { EventBus } from '../../core/EventBus';
 import { LogCategory, MessageLog } from '../../core/MessageLog';
 import { getGoldCapacity } from '../../simulation/BuildingSystem';
 import {
   COIN_RECAST_COST,
+  computeDailySalariesSummary,
   computeDetailedMorale,
   computeSanitationSummary,
   getEffectiveInflationMult,
   getEffectiveTaxRatePct,
+  getGoldBarAvailableSpace,
   getServiceCapacitySummary,
   getTaxHappinessDelta,
   getTaxRateLabel,
   getToolsEfficiencyInfo,
+  getTownHallTaxMult,
   hasActiveExchequer,
   hasActiveTreasuryVault,
+  recastExcessGoldOneShot,
   recastGoldToBar,
+  setRecastBatchCount,
   setTaxRatePct,
 } from '../../simulation/EconomySystem';
 
@@ -25,22 +30,25 @@ export interface TaxModalOptions {
 
 function estimateDailyTaxRevenue(state: GameState, taxRatePct: number): number {
   const rate = taxRatePct / 100;
-  if (rate <= 0) return 0;
+  const hallMult = getTownHallTaxMult(state);
   let est = 0;
   for (const b of state.buildings) {
     if (!b.isConstructed || b.isDamaged || b.isOnFire) continue;
     const lvl = b.level ?? 1;
-    if (b.type === 'townhouse') {
+    if (isHousingBuildingType(b.type)) {
+      if (rate <= 0) continue;
       const residents = state.townies.filter((t) => t.homeBuildingId === b.id).length;
-      est += residents * 3 * rate;
+      est += residents * 3 * rate * hallMult;
     } else if (b.type === 'market') {
-      est += 8 * lvl * rate;
+      est += 8 * lvl;
     } else if (b.type === 'tavern') {
-      est += 9 * lvl * rate;
+      est += 9 * lvl;
+    } else if (b.type === 'bathhouse') {
+      est += 6 * lvl;
     } else if (b.type === 'grand_plaza') {
-      est += 12 * lvl * rate;
+      est += 12 * lvl;
     } else if (b.type === 'arena') {
-      est += 14 * lvl * rate;
+      est += 14 * lvl;
     }
   }
   return Math.round(est);
@@ -61,6 +69,7 @@ export function renderTaxModal(
   const san = computeSanitationSummary(state);
   const svc = getServiceCapacitySummary(state);
   const toolInfo = getToolsEfficiencyInfo(state);
+  const salarySummary = computeDailySalariesSummary(state);
   const h = Math.round(state.economy.happiness);
   const bonusText =
     h >= 80 ? '高昂（全鎮效率 +15%）' : h < 30 ? '不滿（全鎮怠工 -35%）' : '平穩（標準效率）';
@@ -72,6 +81,13 @@ export function renderTaxModal(
   const exchOk = hasActiveExchequer(state);
   const vaultOk = hasActiveTreasuryVault(state);
   const autoThreshold = state.economy.autoRecastThresholdPct ?? 0;
+  const batchCount = Math.max(1, Math.min(20, Math.floor(state.economy.recastBatchCount ?? 1)));
+  const excessTargetKeep = Math.floor(goldCap * 0.7);
+  const excessBarsAvail = Math.min(
+    Math.floor(Math.max(0, goldCur - excessTargetKeep) / COIN_RECAST_COST),
+    getGoldBarAvailableSpace(state)
+  );
+  const unpaidDays = state.economy.unpaidSalaryDays ?? 0;
 
   let bodyHtml = '';
 
@@ -118,6 +134,15 @@ export function renderTaxModal(
       s.cap === 0
         ? `${label}未建`
         : `${label} ${s.cap}/${svc.pop}(${Math.round(s.ratio * 100)}%${s.crowded ? '⚠️' : ''})`;
+    const salaryLinesHtml =
+      salarySummary.lines.length === 0
+        ? `<div style="font-size:11px;color:var(--parchment-dim)">目前無支薪駐守人員（行政與公職機構無人駐守時不支薪亦無效應）。</div>`
+        : salarySummary.lines
+            .map(
+              (l) =>
+                `<span style="display:inline-block;margin:2px 6px 2px 0;font-size:10.5px;padding:2px 6px;border-radius:6px;background:rgba(0,0,0,0.28);border:1px solid rgba(180,138,86,0.3)">${l.icon} ${l.name}×${l.staffedWorkers}：<strong>-${l.subtotal}💰</strong></span>`
+            )
+            .join('');
 
     bodyHtml = `
       <div class="tax-slider-card">
@@ -150,7 +175,22 @@ export function renderTaxModal(
       </div>
 
       <div class="morale-overview-box">
-        <div><strong>🏦 皇家國庫與通貨膨脹管理</strong></div>
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <strong>📜 行政與公職薪俸明細</strong>
+          <span style="color:${unpaidDays > 0 ? '#fca5a5' : '#fde68a'};font-weight:700">
+            -${salarySummary.totalDailySalary} 💰/日（${salarySummary.staffedCount} 人）
+          </span>
+        </div>
+        <div style="margin-top:4px">${salaryLinesHtml}</div>
+        ${
+          unpaidDays > 0
+            ? `<div style="font-size:10.5px;color:#fca5a5;margin-top:3px">⚠️ 昨日欠薪！市政廳 +25% 徵稅與度支財政署效能暫停中（請補足國庫金幣）。</div>`
+            : `<div style="font-size:10.5px;color:var(--parchment-dim);margin-top:3px">昨日實付薪俸：-${state.economy.lastDaySalaries ?? 0} 💰 · 每日收稅後自動扣薪，不足則暫停行政加成。</div>`
+        }
+      </div>
+
+      <div class="morale-overview-box">
+        <div><strong>🏦 皇家國庫與金幣重鑄調節</strong></div>
         <div style="font-size:11.5px;margin-top:3px">
           金幣庫存：<strong>${goldCur} / ${goldCap} 💰</strong>（${Math.min(100, Math.round((goldCur / Math.max(1, goldCap)) * 100))}%）
         </div>
@@ -160,13 +200,35 @@ export function renderTaxModal(
         <div style="font-size:11px;color:var(--parchment-dim);margin-top:2px">
           服務容量：${fmtSvc('🍺酒館/澡堂', svc.tavern)} · ${fmtSvc('⛪信仰', svc.faith)} · ${fmtSvc('🎪慶典', svc.festive)}
         </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
-          <button class="btn-small btn-primary" id="btn-recast-gold" ${!exchOk || !vaultOk || goldCur < COIN_RECAST_COST ? 'disabled style="opacity:0.55"' : ''}>
-            🔥 回收 ${COIN_RECAST_COST}💰 → 重鑄 1 🟨金條 (-6%通膨)
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px">
+          <span style="font-size:11px;color:var(--parchment-dim)">單批重鑄量：</span>
+          <button class="btn-small" id="btn-recast-batch-minus">－</button>
+          <strong id="recast-batch-val">${batchCount} 根 (${batchCount * COIN_RECAST_COST}💰)</strong>
+          <button class="btn-small" id="btn-recast-batch-plus">＋</button>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">
+          <button class="btn-small btn-primary" id="btn-recast-gold" ${!exchOk || !vaultOk || goldCur < COIN_RECAST_COST * batchCount ? 'disabled style="opacity:0.55"' : ''}>
+            🔥 重鑄 ${batchCount} 🟨金條 (-${batchCount * COIN_RECAST_COST}💰 / -${batchCount * 6}%通膨)
           </button>
-          <button class="btn-small ${autoThreshold > 0 ? 'btn-primary' : ''}" id="btn-toggle-auto-recast" ${!exchOk || !vaultOk ? 'disabled style="opacity:0.55"' : ''}>
-            ${autoThreshold > 0 ? `⚙️ 滿庫 ${autoThreshold}% 自動鑄條：開` : '⚙️ 滿庫 85% 自動鑄條：關'}
+          <button class="btn-small" id="btn-recast-oneshot" ${!exchOk || !vaultOk || excessBarsAvail <= 0 ? 'disabled style="opacity:0.55"' : ''}>
+            ⚡ 單次回收超額金幣 (${excessBarsAvail > 0 ? `可鑄 ${excessBarsAvail} 條` : '未超70%水位'})
           </button>
+        </div>
+        <div style="margin-top:8px">
+          <div style="display:flex;justify-content:space-between;font-size:11px">
+            <span>⚙️ 自動鑄條水位：<strong>${autoThreshold > 0 ? `超過 ${autoThreshold}% (${Math.floor(goldCap * (autoThreshold / 100))}💰)` : '已關閉'}</strong></span>
+          </div>
+          <input
+            id="auto-recast-slider"
+            class="tax-slider-input"
+            type="range"
+            min="0"
+            max="95"
+            step="5"
+            value="${autoThreshold}"
+            ${!exchOk || !vaultOk ? 'disabled' : ''}
+          />
+          <div style="font-size:10px;color:var(--parchment-dim)">0%=關閉；設為 60%～95% 時每日滿線將自動回收並重鑄 ${batchCount} 根金條</div>
         </div>
         ${
           !exchOk || !vaultOk
@@ -177,6 +239,7 @@ export function renderTaxModal(
     `;
   }
 
+  content.classList.add('modal-fixed-height');
   content.innerHTML = `
     <div class="modal-header">
       <h3>${tab === 'morale' ? '😊 城鎮民心與衛生明細' : '⚖️ 稅率與王國財政管理'}</h3>
@@ -196,6 +259,7 @@ export function renderTaxModal(
       const nextTab = (btn.dataset.tmTab as 'morale' | 'fiscal') ?? 'fiscal';
       options.onSetTab?.(nextTab);
       renderTaxModal(content, state, bus, onClose, onPlayClick, { ...options, tab: nextTab });
+      content.querySelector('.modal-scroll-body')?.classList.add('tab-pane-anim');
     });
   });
 
@@ -233,19 +297,39 @@ export function renderTaxModal(
     });
   });
 
-  content.querySelector('#btn-recast-gold')?.addEventListener('click', () => {
+  content.querySelector('#btn-recast-batch-minus')?.addEventListener('click', () => {
     onPlayClick();
-    recastGoldToBar(state, bus, 1);
+    setRecastBatchCount(state, bus, batchCount - 1);
     renderTaxModal(content, state, bus, onClose, onPlayClick, options);
   });
 
-  content.querySelector('#btn-toggle-auto-recast')?.addEventListener('click', () => {
+  content.querySelector('#btn-recast-batch-plus')?.addEventListener('click', () => {
     onPlayClick();
-    state.economy.autoRecastThresholdPct = (state.economy.autoRecastThresholdPct ?? 0) > 0 ? 0 : 85;
+    setRecastBatchCount(state, bus, batchCount + 1);
+    renderTaxModal(content, state, bus, onClose, onPlayClick, options);
+  });
+
+  content.querySelector('#btn-recast-gold')?.addEventListener('click', () => {
+    onPlayClick();
+    recastGoldToBar(state, bus, batchCount);
+    renderTaxModal(content, state, bus, onClose, onPlayClick, options);
+  });
+
+  content.querySelector('#btn-recast-oneshot')?.addEventListener('click', () => {
+    onPlayClick();
+    recastExcessGoldOneShot(state, bus, 0.7);
+    renderTaxModal(content, state, bus, onClose, onPlayClick, options);
+  });
+
+  const autoSlider = content.querySelector<HTMLInputElement>('#auto-recast-slider');
+  autoSlider?.addEventListener('change', () => {
+    const val = Number(autoSlider.value);
+    const nextVal = val > 0 && val < 50 ? 50 : val;
+    state.economy.autoRecastThresholdPct = nextVal;
     bus.emit('log:message', {
       message:
-        state.economy.autoRecastThresholdPct > 0
-          ? '⚙️ 已啟用度支署自動鑄條（金幣達庫容 85% 時自動重鑄 1 根金條）'
+        nextVal > 0
+          ? `⚙️ 已設定自動鑄條水位 ${nextVal}%（每次重鑄 ${state.economy.recastBatchCount ?? 1} 根金條）`
           : '⚙️ 已關閉度支署自動鑄條',
       category: 'economy',
     });

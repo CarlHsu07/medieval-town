@@ -1,6 +1,6 @@
-import { GameState, SeasonType } from '../core/types';
+import { GameState, isHousingBuildingType, SeasonType } from '../core/types';
 import { EventBus } from '../core/EventBus';
-import { RESOURCE_LIST } from './ResourceDef';
+import { BUILDINGS, RESOURCE_LIST } from './ResourceDef';
 import { addGoldCapped } from './BuildingSystem';
 import { createDefaultAlmanacState, spawnTownie } from './GameState';
 
@@ -158,12 +158,16 @@ export function triggerSeasonalEvent(
   state.almanac ??= createDefaultAlmanacState(state.townies.length);
   if (season === 'spring') {
     // If there is spare housing capacity & good happiness, a settler arrives
+    const getHouseCap = (b: { type: keyof typeof BUILDINGS; level?: number }) => {
+      const baseCap = BUILDINGS[b.type].housingCapacity;
+      return baseCap + Math.max(0, (b.level ?? 1) - 1) * Math.max(1, Math.ceil(baseCap * 0.5));
+    };
     const totalCap = state.buildings
-      .filter((b) => b.type === 'townhouse' && b.isConstructed)
-      .reduce((acc, b) => acc + 3 + Math.max(0, (b.level ?? 1) - 1) * 2, 0);
+      .filter((b) => isHousingBuildingType(b.type) && b.isConstructed)
+      .reduce((acc, b) => acc + getHouseCap(b), 0);
     const spareHouse = state.buildings.find((b) => {
-      if (b.type !== 'townhouse' || !b.isConstructed) return false;
-      const cap = 3 + Math.max(0, (b.level ?? 1) - 1) * 2;
+      if (!isHousingBuildingType(b.type) || !b.isConstructed) return false;
+      const cap = getHouseCap(b);
       const cur = state.townies.filter((t) => t.homeBuildingId === b.id).length;
       return cur < cap;
     });

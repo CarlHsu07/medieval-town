@@ -64,6 +64,7 @@ import { findBestHaulJob, getHaulBatchLimit, getNearestFoodHub } from '../src/si
 import {
   COIN_RECAST_COST,
   computeCivicHappinessBonus,
+  computeDailySalariesSummary,
   computeDetailedMorale,
   computeSanitationSummary,
   getEffectiveInflationMult,
@@ -71,7 +72,11 @@ import {
   getServiceCapacitySummary,
   getToolsEfficiencyInfo,
   getTotalFoodCount,
+  getTownHallTaxMult,
+  hasActiveExchequer,
+  recastExcessGoldOneShot,
   recastGoldToBar,
+  setRecastBatchCount,
   setTaxLevel,
   setTaxRatePct,
   tickEconomy,
@@ -79,13 +84,17 @@ import {
   tickWeatherDaily,
 } from '../src/simulation/EconomySystem';
 import {
+  dispatchExpedition,
   executeManualTrade,
   executeTradeCart,
   getCaravanWaitDays,
+  getExpeditionStats,
+  getMaxWishlistCount,
   getPendingDeliveryQty,
   getTradingPostStagedAmount,
   getTradingPostStats,
   isAutoTradeUnlocked,
+  previewExpedition,
   previewTradeCart,
   setAutoTradeRule,
   spawnVisitingCaravans,
@@ -1946,10 +1955,10 @@ describe('v2.7.0 Vineyard Bugfix, 6-Pillar Morale, Sanitation, Farm Ecology, Tax
     const ex = state.buildings.find((b) => b.type === 'exchequer')!;
     completeBuildingConstruction(state, bus, tv);
     completeBuildingConstruction(state, bus, ex);
-    assert.equal(getGoldCapacity(state), 5500, 'Base 1000 + Town Hall 2000 + Vault 2500 = 5500 gold cap');
+    assert.equal(getGoldCapacity(state), 9000, 'Base 1000 + Town Hall 2000 + Vault 6000 = 9000 gold cap');
 
     // Recasting requires assigned official in Exchequer
-    state.resources.gold = 5000;
+    state.resources.gold = 7800;
     state.economy.inflationPct = 20;
     assert.equal(recastGoldToBar(state, bus, 1), false, 'Idle exchequer without official cannot recast');
     assert.ok(getEffectiveInflationMult(state) > 1.15);
@@ -1969,6 +1978,186 @@ describe('v2.7.0 Vineyard Bugfix, 6-Pillar Morale, Sanitation, Farm Ecology, Tax
     assert.equal(state.resources.gold_bar, barsBefore + 2, 'Auto-recast should trigger above 80% capacity');
   });
 });
+
+describe('v2.8.0 Pathfinding Recovery, Multi-Housing, Doubling Vaults, Salaries, Wishlist & Expeditions', () => {
+  const clearGrassPlot = (state: ReturnType<typeof makeTestState>, x: number, y: number, w = 4, h = 4) => {
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) {
+        const t = getTile(state, x + dx, y + dy);
+        if (t) {
+          t.terrain = 'grass';
+          t.buildingId = null;
+          t.hasRoad = false;
+          t.roadTier = 0;
+        }
+      }
+    }
+  };
+
+  it('fixes cobbler/building reachability: escapes unwalkable tiles cleanly and clears stale cooldown status', () => {
+    const state = makeTestState();
+    const bus = new EventBus();
+    state.resources.gold = 1200;
+    state.resources.plank = 100;
+    state.resources.stone = 60;
+    state.resources.leather = 20;
+
+    clearGrassPlot(state, 10, 10, 4, 4);
+    assert.equal(placeBuilding(state, bus, 'cobbler', 11, 11), true);
+    const cobbler = state.buildings.find((b) => b.type === 'cobbler')!;
+    completeBuildingConstruction(state, bus, cobbler);
+
+    // Put a townie inside an unwalkable tile (building footprint): A* from that tile still recovers cleanly
+    const worker = state.townies.find((t) => (t.roleType ?? 'worker') === 'worker')!;
+    worker.x = cobbler.x;
+    worker.y = cobbler.y;
+    const path = findPathToAny(state, { x: worker.x, y: worker.y }, [{ x: cobbler.x, y: cobbler.y - 1 }]);
+    assert.ok(path !== null, 'Pathfinder should escape unwalkable start tile to reachable cobbler access');
+
+    // Stale unreachable text clears when unreachableCooldown expires
+    cobbler.unreachableCooldown = 0.5;
+    cobbler.statusText = '無法抵達建築！';
+    tickEnvironmentRegrowth(state, 1.0);
+    assert.equal(cobbler.unreachableCooldown, 0);
+    assert.equal(cobbler.statusText, '待機中');
+  });
+
+  it('supports 1x1 cottage and 3x3 manor_house alongside townhouse with tax, upgrade scaling, and catalog registration', () => {
+    const state = makeTestState();
+    const bus = new EventBus();
+    state.resources.gold = 2000;
+    state.resources.plank = 200;
+    state.resources.stone = 200;
+    state.resources.furniture = 20;
+    state.resources.tools = 20;
+    state.resources.iron_goods = 20;
+
+    assert.equal(BUILDINGS.cottage.width, 1);
+    assert.equal(BUILDINGS.cottage.height, 1);
+    assert.equal(BUILDINGS.cottage.housingCapacity, 2);
+    assert.equal(BUILDINGS.manor_house.width, 3);
+    assert.equal(BUILDINGS.manor_house.height, 3);
+    assert.equal(BUILDINGS.manor_house.housingCapacity, 8);
+    assert.equal(BUILD_MENU_ORDER.length, Object.keys(BUILDINGS).length);
+
+    const popBefore = state.townies.length;
+    clearGrassPlot(state, 6, 6, 6, 6);
+    assert.equal(placeBuilding(state, bus, 'cottage', 6, 6), true);
+    assert.equal(placeBuilding(state, bus, 'manor_house', 8, 6), true);
+    const cot = state.buildings.find((b) => b.type === 'cottage')!;
+    const man = state.buildings.find((b) => b.type === 'manor_house')!;
+    completeBuildingConstruction(state, bus, cot);
+    completeBuildingConstruction(state, bus, man);
+    assert.equal(state.townies.length, popBefore + 2 + 8, 'Cottage (+2) and Manor House (+8) spawn residents');
+
+    // Upgrade manor_house adds 4 more residents
+    completeBuildingUpgrade(state, bus, man);
+    assert.equal(state.townies.length, popBefore + 2 + 8 + 4, 'Upgrading Manor House spawns 4 residents');
+  });
+
+  it('doubles gold vault capacity per level, pays daily admin salaries, and supports batch & one-shot coin recasting', () => {
+    const state = makeTestState();
+    const bus = new EventBus();
+    state.resources.gold = 2000;
+    state.resources.plank = 250;
+    state.resources.stone = 250;
+    state.resources.iron_ingot = 40;
+
+    clearGrassPlot(state, 5, 5, 3, 3);
+    clearGrassPlot(state, 9, 5, 3, 3);
+    clearGrassPlot(state, 5, 9, 3, 3);
+    assert.equal(placeBuilding(state, bus, 'town_hall', 5, 5), true);
+    assert.equal(placeBuilding(state, bus, 'treasury_vault', 9, 5), true);
+    assert.equal(placeBuilding(state, bus, 'exchequer', 5, 9), true);
+    const th = state.buildings.find((b) => b.type === 'town_hall')!;
+    const tv = state.buildings.find((b) => b.type === 'treasury_vault')!;
+    const ex = state.buildings.find((b) => b.type === 'exchequer')!;
+    completeBuildingConstruction(state, bus, th);
+    completeBuildingConstruction(state, bus, tv);
+    completeBuildingConstruction(state, bus, ex);
+
+    assert.equal(getGoldCapacity(state), 9000);
+    th.level = 2; // 4000
+    tv.level = 2; // 12000
+    assert.equal(getGoldCapacity(state), 1000 + 4000 + 12000, 'Lv.2 doubles Town Hall (4000) & Vault (12000)');
+    th.level = 3; // 8000
+    tv.level = 3; // 24000
+    assert.equal(getGoldCapacity(state), 1000 + 8000 + 24000, 'Lv.3 doubles Town Hall (8000) & Vault (24000)');
+
+    // Staff Town Hall (Lv.3) and Exchequer (Lv.1) to test daily salaries & tax boost suspension
+    th.assignedWorkerIds = [state.townies[0].id, state.townies[1].id];
+    ex.assignedWorkerIds = [state.townies[2].id];
+    const sal = computeDailySalariesSummary(state);
+    assert.ok(sal.totalDailySalary > 0);
+    assert.equal(getTownHallTaxMult(state), 1.25);
+
+    // One-shot & batch recasting
+    state.resources.gold = 30000;
+    const castCount = recastExcessGoldOneShot(state, bus, 0.7);
+    assert.ok(castCount >= 5, 'One-shot excess recasting converts surplus above 70% into gold bars');
+    setRecastBatchCount(state, bus, 3);
+    assert.equal(state.economy.recastBatchCount, 3);
+
+    // Insufficient treasury for daily salary suspends bonuses cleanly
+    state.resources.gold = 0;
+    setTaxRatePct(state, bus, 0);
+    state.dayProgress = 0.99;
+    tickEconomy(state, bus, 1.0);
+    assert.ok((state.economy.unpaidSalaryDays ?? 0) >= 1);
+    assert.equal(hasActiveExchequer(state), false, 'Unpaid salaries suspend exchequer active status');
+    assert.equal(getTownHallTaxMult(state), 1.0, 'Unpaid salaries suspend town_hall 25% tax boost');
+  });
+
+  it('expands trade wishlist up to 12 items (2.5x supply) and resolves 2-day self-dispatched expeditions', () => {
+    const state = makeTestState();
+    const bus = new EventBus();
+    state.resources.gold = 2000;
+    state.resources.plank = 80;
+    state.resources.stone = 60;
+    state.resources.bread = 50;
+
+    clearGrassPlot(state, 5, 5, 3, 3);
+    clearGrassPlot(state, 9, 5, 3, 3);
+    assert.equal(placeBuilding(state, bus, 'trading_post', 5, 5), true);
+    assert.equal(placeBuilding(state, bus, 'trading_post', 9, 5), true);
+    for (const b of state.buildings) completeBuildingConstruction(state, bus, b);
+
+    const posts = state.buildings.filter((b) => b.type === 'trading_post');
+    posts[0].assignedWorkerIds.push(state.townies[0].id);
+    posts[1].assignedWorkerIds.push(state.townies[1].id);
+
+    const wishCap = getMaxWishlistCount(state);
+    assert.equal(wishCap, 10, '2 trading posts unlock 10 wishlist slots');
+    for (const r of ['stone', 'iron_ore', 'gold_ore', 'clay', 'charcoal', 'grapes', 'honey', 'wool'] as const) {
+      assert.equal(toggleRequestedResource(state, bus, r), true);
+    }
+
+    const merchants = spawnVisitingCaravans(state);
+    assert.ok(merchants.length >= 2);
+    const ironOffer = merchants[0].selling.find((s) => s.resource === 'iron_ore');
+    assert.ok(ironOffer && ironOffer.maxStock >= 20, 'Wishlist stock scales up at 2.5x');
+
+    // Dispatch player expedition buying depleted minerals and selling bread
+    const expStats = getExpeditionStats(state);
+    assert.equal(expStats.maxConcurrent, 2);
+    const pv = previewExpedition(state, { sell: { bread: 10 }, buy: { iron_ore: 12, stone: 10 } });
+    assert.equal(pv.canDispatch, true);
+
+    const ironBefore = state.resources.iron_ore;
+    const stoneBefore = state.resources.stone;
+    assert.equal(dispatchExpedition(state, bus, { sell: { bread: 10 }, buy: { iron_ore: 12, stone: 10 } }), true);
+    assert.equal(state.resources.bread, 40);
+    assert.equal(state.trade.activeExpeditions?.length, 1);
+
+    // Advance 2 days -> expedition arrives home with income + ore
+    state.day += 2;
+    tickTradeDaily(state, bus);
+    assert.equal(state.trade.activeExpeditions?.length, 0);
+    assert.equal(state.resources.iron_ore, ironBefore + 12);
+    assert.equal(state.resources.stone, stoneBefore + 10);
+  });
+});
+
 
 
 

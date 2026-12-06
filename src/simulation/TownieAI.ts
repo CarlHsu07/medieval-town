@@ -1,4 +1,4 @@
-import { BuildingInstance, GameState, GridPoint, ResourceType, TownieInstance } from '../core/types';
+import { BuildingInstance, GameState, GridPoint, isHousingBuildingType, ResourceType, TownieInstance } from '../core/types';
 import { EventBus } from '../core/EventBus';
 import { BUILDINGS, RESOURCES } from './ResourceDef';
 import {
@@ -33,15 +33,28 @@ import { getProductivityMultiplier, getToolsEfficiencyInfo, getWeatherInfo } fro
 import {
   consumeNearbyDeposit,
   findNearestForestTile,
+  findNearestWalkableTile,
   findNearestWildlife,
   getBuildingAccessTiles,
   getNearbyDepositSummary,
   getTile,
   getTileRoadTier,
+  isTileWalkable,
 } from '../world/WorldMap';
 import { findPathToAny } from '../world/Pathfinder';
 
 const BASE_WALK_SPEED = 2.5; // tiles per second on grass
+
+function isBuildingIsolated(state: GameState, b: BuildingInstance, access: GridPoint[]): boolean {
+  if (access.length === 0) return true;
+  const hub =
+    state.buildings.find((x) => x.id !== b.id && x.type === 'town_hall' && x.isConstructed) ??
+    getNearestWarehouse(state, b.x, b.y);
+  if (!hub || hub.id === b.id) return false;
+  const hubAccess = getBuildingAccessTiles(state, hub);
+  if (hubAccess.length === 0) return false;
+  return findPathToAny(state, hubAccess[0], access) === null;
+}
 
 export function cancelTownieJob(state: GameState, townieId: string): void {
   const townie = state.townies.find((t) => t.id === townieId);
@@ -259,6 +272,17 @@ export function getCropSiteModifiers(
 }
 
 function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus): void {
+  const rx = Math.round(townie.x);
+  const ry = Math.round(townie.y);
+  if (!isTileWalkable(state, rx, ry)) {
+    const safe = findNearestWalkableTile(state, townie.x, townie.y, 4);
+    if (safe) {
+      townie.x = safe.x;
+      townie.y = safe.y;
+      townie.prevX = safe.x;
+      townie.prevY = safe.y;
+    }
+  }
   const isWorker = (townie.roleType ?? 'worker') === 'worker';
 
   // 1. Hunger check: eat most perishable food first (raw_meat -> fish -> bread -> sausage -> cured_meat -> smoked_fish)
@@ -607,8 +631,8 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
           ? `⬆️ 升級施工中 (${Math.floor((site.upgradeProgress ?? 0) * 100)}%)`
           : `居民前往施工 (${Math.floor(site.constructionProgress * 100)}%)`;
         return;
-      } else {
-        site.unreachableCooldown = 5;
+      } else if (isBuildingIsolated(state, site, access)) {
+        site.unreachableCooldown = 4;
         site.statusText = '無法抵達工地！';
       }
     }
@@ -803,7 +827,7 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
         const cropMod = getCropSiteModifiers(state, wb);
         const compostMissingHouse =
           wb.type === 'compost_yard' &&
-          !state.buildings.some((b) => b.type === 'townhouse' && b.isConstructed);
+          !state.buildings.some((b) => isHousingBuildingType(b.type) && b.isConstructed);
 
         let depositExhausted = false;
         if (def.requiresDeposit) {
@@ -852,8 +876,8 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
             townie.state = 'WALK_TO_WORK';
             wb.statusText = '工人前往上工';
             return;
-          } else {
-            wb.unreachableCooldown = 5;
+          } else if (isBuildingIsolated(state, wb, access)) {
+            wb.unreachableCooldown = 4;
             wb.statusText = '無法抵達建築！';
           }
         }
@@ -877,7 +901,9 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
         townie.job = haulJob;
         releaseJobReservations(state, townie);
         townie.job = null;
-        src.unreachableCooldown = 5;
+        if (isBuildingIsolated(state, src, access)) {
+          src.unreachableCooldown = 4;
+        }
       }
     }
   }
@@ -944,7 +970,8 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
         const isCamp = restTarget?.type === 'labor_camp';
         const homeHasHomemaker =
           !isCamp &&
-          restTarget?.type === 'townhouse' &&
+          !!restTarget &&
+          isHousingBuildingType(restTarget.type) &&
           state.townies.some(
             (t) => t.homeBuildingId === restTarget.id && (t.roleType ?? 'worker') === 'homemaker'
           );
@@ -1681,7 +1708,9 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           townie.state = 'WALK_TO_DELIVER';
           bus.emit('hud:update');
         } else {
-          dst.unreachableCooldown = 5;
+          if (isBuildingIsolated(state, dst, access)) {
+            dst.unreachableCooldown = 4;
+          }
           cancelTownieJob(state, townie.id);
         }
         break;

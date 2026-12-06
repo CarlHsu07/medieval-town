@@ -113,6 +113,7 @@ function renderCloudBannerHtml(): string {
 }
 
 export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps): Promise<void> {
+  content.classList.add('modal-fixed-height');
   content.innerHTML = `
     <div class="modal-header">
       <h3>💾 城鎮存檔管理</h3>

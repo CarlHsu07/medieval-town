@@ -1,5 +1,22 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v2.8.0 (固定分頁視窗高度與動畫、返回首頁資源釋放、修復製鞋鋪無法抵達與多商隊切換、自家遠征商隊、1×1/3×3 多尺寸民宅、倍增金庫／單次批量重鑄 & 公職薪俸)
+- **Fixed Modal Height, Tab Transitions & Return-to-Home Lifecycle (`style.css` / `main.ts` / `GameLoop` / `IsoRenderer.ts` / `TerrainCache.ts` / `PointerManager.ts` / `HudController.ts`)**:
+  - `.modal-fixed-height` 與 `.tab-pane-anim` 套用至 `SettingsModal`、`TradeModal`、`TaxModal`、`ManualModal`、`ResourcesModal` 與 `SaveModal`，固定分頁視窗高度防止上下置中跳動，並加入切換淡入滑動轉場。
+  - 返回首頁（`showHome` / `onExitToHome`）立即停止 `GameLoop`、重置指標狀態（`resetPointers`）、清空 `#game-canvas` 並釋放 `TerrainCache` 離屏快取與粒子，同時延後 `loop.start()` 至實際進入遊戲（`onEnterGame`），徹底避免首頁畫布殘留凍結。
+- **Pathfinding Recovery & Eliminated False Unreachable Locks (`Pathfinder.ts` / `WorldMap.ts` / `TownieAI.ts` / `BuildingSystem.ts`)**:
+  - 修正 A* 啟發式乘數為可接受下界 `0.5`（對應石板路代價 `0.5`）、擴大搜尋預算為 `max(2500, size*size*2)`，並新增 `findNearestWalkableTile()` 讓起點位於不可走格的居民自動脫困。
+  - 導入 `isBuildingIsolated()` 判定：僅在建築無存取格或樞紐無法連通時才標記 `unreachableCooldown`，避免單一卡點居民連累整個工坊（如 `cobbler` 製鞋鋪）；冷卻歸零時同步清除過期 `無法抵達` 狀態文字。
+- **Multi-Merchant Switching Fix, Self-Dispatched Expeditions & Expanded Wishlist (`TradeSystem.ts` / `TradeModal.ts` / `HudController.ts`)**:
+  - 以根層 `#modal-content` 事件委派處理 `[data-pick-merchant]` 並於 `refreshTradeModalLive` 同步維護 `data-merchant-key`，修復即時重繪覆蓋橫幅導致多商隊切換按鈕無效的問題。
+  - 許願清單上限提升至 `min(12, 6 + builtCount * 2)`（最多 12 項），來訪商隊以 `2.5×`／`2.0×` 跨車隊優先供貨。
+  - 新增「🧭 自家商隊」第 4 分頁（`dispatchExpedition` / `previewExpedition` / `tickTradeDaily`）：支援玩家主動外銷領地商品（`1.25×`）並從遠方礦區穩定買回石料、鐵礦、金礦與稀缺物資（往返 2 天），解決後期礦脈枯竭導致產線停擺的問題。
+- **Diverse Housing Sizes (`types.ts` / `ResourceDef.ts` / `SpriteBank.ts` / `EconomySystem.ts` / `AlmanacSystem.ts` / `BuildCatalogModal.ts`)**:
+  - 新增 `cottage`（`🏡 巷弄小屋`，`1×1`、容納 2 人）與 `manor_house`（`🏰 莊園宅邸`，`3×3`、容納 8 人、`+2` 民心 / 上限 4），並以 `isHousingBuildingType()` 整合所有住宅稅收、取暖、升級人口成長與春募檢定。
+- **Doubling Gold Vaults, Batch/One-Shot Recasting & Admin Salaries (`ResourceDef.ts` / `BuildingSystem.ts` / `EconomySystem.ts` / `TaxModal.ts` / `SaveManager.ts`)**:
+  - `getGoldCapacity()` 調整為初始 `1,000` ＋ `town_hall`（`2,000 / 4,000 / 8,000`）＋ `treasury_vault`（`6,000 / 12,000 / 24,000`）隨升級倍增；新增單批重鑄數量可調（1–20 根）、自動重鑄水位滑桿與一鍵 `recastExcessGoldOneShot()` 超額回收。
+  - `town_hall`（2 人 × `4💰`）、`exchequer`（2 人 × `5💰`）、`trading_post`（1 人 × `3💰`）、`fire_tower`（2 人 × `2💰`）與 `infirmary`（1 人 × `4💰`）導入駐守支薪制（每升 1 級 `+1💰`/日），欠薪時暫停市政廳 `+25%` 徵稅與度支財政署效能並扣 `6` 民心；舊存檔於載入時自動為市政廳補設預設編制。
+
 ## v2.7.0 (葡萄園砍樹 Bug 修復、六大維度民心與住宅期望、衛生堆肥×澡堂×肥皂與農業地力天候蟲害、0-180% 連續稅率、編織籃／四大專倉／金庫通膨重鑄與視窗轉場動畫)
 - **Vineyard / Apiary / Dairy Bugfix (`ResourceDef.ts` / `TownieAI.ts`)**:
   - 移除 `vineyard`、`apiary`、`dairy_farm` 上誤植的 `isGatherer: true` 標記，並在 `TownieAI.ts` 嚴格限定僅 `wb.type === 'woodcutter'` 可執行 `WALK_TO_CHOP` 伐木採集，徹底解決葡萄園與養蜂／乳牛場工人誤去砍樹的問題。

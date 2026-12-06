@@ -6,6 +6,7 @@ import {
   MerchantArchetypeId,
   MerchantBuyDemand,
   MerchantSellOffer,
+  OutgoingExpedition,
   PendingTradeDelivery,
   ResourceType,
   SeasonType,
@@ -96,6 +97,7 @@ export function ensureTradeState(state: GameState) {
     state.trade.activeMerchants = state.trade.activeMerchant ? [state.trade.activeMerchant] : [];
   }
   state.trade.activeMerchant = state.trade.activeMerchants[0] ?? null;
+  state.trade.activeExpeditions ??= [];
   state.trade.pendingDeliveries ??= [];
   state.trade.stagedTargets ??= {};
   state.trade.autoStageExcess ??= true;
@@ -106,7 +108,12 @@ export function ensureTradeState(state: GameState) {
   return state.trade;
 }
 
-export const MAX_TRADE_WISHLIST = 4;
+export const MAX_TRADE_WISHLIST = 12;
+
+export function getMaxWishlistCount(state: GameState): number {
+  const built = getOperationalTradingPosts(state).length;
+  return Math.min(MAX_TRADE_WISHLIST, 6 + built * 2);
+}
 
 export function toggleRequestedResource(
   state: GameState,
@@ -123,7 +130,7 @@ export function toggleRequestedResource(
     bus.emit('hud:update');
     return true;
   }
-  if (list.length >= MAX_TRADE_WISHLIST) {
+  if (list.length >= getMaxWishlistCount(state)) {
     return false;
   }
   list.push(res);
@@ -349,20 +356,30 @@ function buildMerchantInstance(
   const buyShift = (state.day + 1 + slotIndex * 2) % spec.buyPool.length;
 
   const rawInf = Math.max(0, state.economy.inflationPct ?? 0);
-  const exchActive = state.buildings.some(
-    (b) => b.type === 'exchequer' && b.isConstructed && !b.isDamaged && !b.isOnFire && b.assignedWorkerIds.length > 0
-  );
+  const exchActive =
+    (state.economy.unpaidSalaryDays ?? 0) === 0 &&
+    state.buildings.some(
+      (b) =>
+        b.type === 'exchequer' &&
+        b.isConstructed &&
+        !b.isDamaged &&
+        !b.isOnFire &&
+        b.assignedWorkerIds.length > 0 &&
+        (b.targetWorkers ?? 1) > 0
+    );
   const infMult = 1 + (exchActive ? rawInf * 0.5 : rawInf) / 100;
 
   const selling: MerchantSellOffer[] = [];
   const requested = state.trade?.requestedResources ?? [];
-  if (slotIndex === 0 && requested.length > 0) {
-    for (const res of requested) {
-      if (RESOURCES[res].nonWarehouse) continue;
+  if (requested.length > 0) {
+    requested.forEach((res, idx) => {
+      if (RESOURCES[res].nonWarehouse) return;
+      if (slotIndex > 0 && idx % 2 !== slotIndex % 2) return;
       const base = RESOURCES[res].basePrice ?? 5;
       const price = Math.max(2, Math.round(base * 1.12 * infMult));
       const { sellStock } = getBaseQuotaForResource(res);
-      const maxStock = Math.max(6, Math.round(sellStock * scale * 1.5));
+      const mult = slotIndex === 0 ? 2.5 : 2.0;
+      const maxStock = Math.max(10, Math.round(sellStock * scale * mult));
       selling.push({
         resource: res,
         price,
@@ -370,7 +387,7 @@ function buildMerchantInstance(
         maxStock,
         discount: false,
       });
-    }
+    });
   }
   for (let i = 0; i < sellCount; i++) {
     const res = spec.sellPool[(sellShift + i) % spec.sellPool.length];
@@ -854,8 +871,280 @@ export function toggleAutoTradeRuleEnabled(
   return next;
 }
 
+export const EXPEDITION_IMPORT_POOL: ResourceType[] = [
+  'stone',
+  'iron_ore',
+  'gold_ore',
+  'clay',
+  'charcoal',
+  'iron_ingot',
+  'log',
+  'plank',
+  'wool',
+  'hide',
+  'herbs',
+  'wheat',
+  'grapes',
+  'tools',
+  'pottery',
+];
+
+export interface ExpeditionStats {
+  builtCount: number;
+  mannedCount: number;
+  maxConcurrent: number;
+  activeCount: number;
+  cargoCapacity: number;
+  tripDays: number;
+  baseEscortFee: number;
+  hasBasketBonus: boolean;
+}
+
+export function getExpeditionStats(state: GameState): ExpeditionStats {
+  const stats = getTradingPostStats(state);
+  const trade = ensureTradeState(state);
+  const hasBasketBonus = (state.resources.baskets ?? 0) > 0;
+  const cargoCapacity =
+    stats.builtCount <= 0
+      ? 0
+      : 60 +
+        Math.max(0, stats.maxLevel - 1) * 35 +
+        Math.max(0, stats.mannedCount - 1) * 30 +
+        (hasBasketBonus ? 25 : 0);
+  const maxConcurrent = stats.mannedCount > 0 ? Math.min(3, stats.mannedCount) : 0;
+  return {
+    builtCount: stats.builtCount,
+    mannedCount: stats.mannedCount,
+    maxConcurrent,
+    activeCount: (trade.activeExpeditions ?? []).length,
+    cargoCapacity,
+    tripDays: 2,
+    baseEscortFee: 25,
+    hasBasketBonus,
+  };
+}
+
+export function getExpeditionPrice(
+  state: GameState,
+  res: ResourceType
+): { sellPrice: number; buyPrice: number } {
+  const base = RESOURCES[res].basePrice ?? 5;
+  const stats = getTradingPostStats(state);
+  const eventBonus = state.almanac?.activeEvent?.id === 'harvest_caravan' ? 1.2 : 1.0;
+  const rawInf = Math.max(0, state.economy.inflationPct ?? 0);
+  const exchActive =
+    (state.economy.unpaidSalaryDays ?? 0) === 0 &&
+    state.buildings.some(
+      (b) =>
+        b.type === 'exchequer' &&
+        b.isConstructed &&
+        !b.isDamaged &&
+        !b.isOnFire &&
+        b.assignedWorkerIds.length > 0 &&
+        (b.targetWorkers ?? 1) > 0
+    );
+  const infMult = 1 + (exchActive ? rawInf * 0.5 : rawInf) / 100;
+  return {
+    sellPrice: Math.max(1, Math.round(base * 1.25 * stats.sellBonusMult * eventBonus)),
+    buyPrice: Math.max(2, Math.round(base * 1.15 * infMult)),
+  };
+}
+
+export interface ExpeditionPreview {
+  canDispatch: boolean;
+  blockReason?: string;
+  sellItems: { resource: ResourceType; qty: number; unitPrice: number; subtotal: number }[];
+  buyItems: { resource: ResourceType; qty: number; unitPrice: number; subtotal: number }[];
+  expectedGoldIncome: number;
+  buyCostGold: number;
+  escortFee: number;
+  upfrontGoldCost: number;
+  sellUnits: number;
+  buyUnits: number;
+  cargoCapacity: number;
+  tripDays: number;
+}
+
+export function previewExpedition(state: GameState, cart: TradeCart): ExpeditionPreview {
+  const expStats = getExpeditionStats(state);
+  const sellItems: ExpeditionPreview['sellItems'] = [];
+  const buyItems: ExpeditionPreview['buyItems'] = [];
+  let expectedGoldIncome = 0;
+  let buyCostGold = 0;
+  let sellUnits = 0;
+  let buyUnits = 0;
+  const issues: string[] = [];
+
+  for (const [k, rawQty] of Object.entries(cart.sell ?? {})) {
+    const qty = Math.floor(rawQty ?? 0);
+    if (qty <= 0) continue;
+    const res = k as ResourceType;
+    if (RESOURCES[res].nonWarehouse) continue;
+    const avail = getAvailableSellStock(state, res);
+    if (qty > avail) {
+      issues.push(`${RESOURCES[res].name} 可派出庫存不足 (${avail}/${qty})`);
+    }
+    const { sellPrice } = getExpeditionPrice(state, res);
+    const subtotal = qty * sellPrice;
+    expectedGoldIncome += subtotal;
+    sellUnits += qty;
+    sellItems.push({ resource: res, qty, unitPrice: sellPrice, subtotal });
+  }
+
+  for (const [k, rawQty] of Object.entries(cart.buy ?? {})) {
+    const qty = Math.floor(rawQty ?? 0);
+    if (qty <= 0) continue;
+    const res = k as ResourceType;
+    if (RESOURCES[res].nonWarehouse) continue;
+    const { buyPrice } = getExpeditionPrice(state, res);
+    const subtotal = qty * buyPrice;
+    buyCostGold += subtotal;
+    buyUnits += qty;
+    buyItems.push({ resource: res, qty, unitPrice: buyPrice, subtotal });
+  }
+
+  const escortFee =
+    sellUnits + buyUnits > 0
+      ? expStats.baseEscortFee + Math.floor((sellUnits + buyUnits) * 0.4)
+      : 0;
+  const upfrontGoldCost = buyCostGold + escortFee;
+  const whSpace = Math.max(0, getWarehouseCapacity(state) - getTotalStoredResources(state));
+
+  let blockReason: string | undefined;
+  if (expStats.builtCount <= 0) {
+    blockReason = '請先興建「🐎 馬車驛站」';
+  } else if (expStats.mannedCount <= 0) {
+    blockReason = '請為「🐎 馬車驛站」指派人員方可派遣自家商隊';
+  } else if (expStats.activeCount >= expStats.maxConcurrent) {
+    blockReason = `遠征商隊上限已滿 (${expStats.activeCount}/${expStats.maxConcurrent})，可擴建驛站增加名額`;
+  } else if (sellUnits + buyUnits <= 0) {
+    blockReason = '請先挑選要外銷的商品或遠方採購的礦產物資';
+  } else if (issues.length > 0) {
+    blockReason = issues[0];
+  } else if (sellUnits > expStats.cargoCapacity) {
+    blockReason = `外銷載貨超過商隊上限 (${sellUnits}/${expStats.cargoCapacity})`;
+  } else if (buyUnits > expStats.cargoCapacity) {
+    blockReason = `返程採購超過商隊上限 (${buyUnits}/${expStats.cargoCapacity})`;
+  } else if (upfrontGoldCost > state.resources.gold) {
+    blockReason = `金幣不足支付護衛費與採購預付款（需 ${upfrontGoldCost} 💰）`;
+  } else if (buyUnits > whSpace + sellUnits) {
+    blockReason = `倉庫預計剩餘空間不足容納返程貨物（剩餘 ${whSpace} 格）`;
+  }
+
+  return {
+    canDispatch: !blockReason,
+    blockReason,
+    sellItems,
+    buyItems,
+    expectedGoldIncome,
+    buyCostGold,
+    escortFee,
+    upfrontGoldCost,
+    sellUnits,
+    buyUnits,
+    cargoCapacity: expStats.cargoCapacity,
+    tripDays: expStats.tripDays,
+  };
+}
+
+export function dispatchExpedition(
+  state: GameState,
+  bus: EventBus,
+  cart: TradeCart
+): boolean {
+  const trade = ensureTradeState(state);
+  const p = previewExpedition(state, cart);
+  if (!p.canDispatch) {
+    if (p.blockReason) {
+      bus.emit('log:message', { message: `🧭 無法派出自家商隊：${p.blockReason}`, category: 'alert' });
+    }
+    return false;
+  }
+
+  state.resources.gold = Math.max(0, state.resources.gold - p.upfrontGoldCost);
+  for (const s of p.sellItems) {
+    const whTake = Math.min(state.resources[s.resource] ?? 0, s.qty);
+    state.resources[s.resource] = Math.max(0, (state.resources[s.resource] ?? 0) - whTake);
+    const bufTake = s.qty - whTake;
+    if (bufTake > 0) deductStagedFromTradingPosts(state, s.resource, bufTake);
+  }
+
+  const id = `exp_${state.day}_${(trade.activeExpeditions?.length ?? 0) + 1}_${Math.floor(Math.random() * 1000)}`;
+  const leaders = ['羅蘭', '格雷戈', '瑪麗亞', '卡斯帕', '阿爾文', '露西亞'];
+  const leaderName = leaders[(state.day + (trade.activeExpeditions?.length ?? 0)) % leaders.length];
+  const sellRecord: Partial<Record<ResourceType, number>> = {};
+  for (const s of p.sellItems) sellRecord[s.resource] = s.qty;
+  const buyRecord: Partial<Record<ResourceType, number>> = {};
+  for (const b of p.buyItems) buyRecord[b.resource] = b.qty;
+
+  const exp: OutgoingExpedition = {
+    id,
+    leaderName,
+    departDay: state.day,
+    returnDay: state.day + p.tripDays,
+    escortCost: p.escortFee,
+    sellItems: sellRecord,
+    buyItems: buyRecord,
+    expectedSellGold: p.expectedGoldIncome,
+    paidBuyGold: p.buyCostGold,
+  };
+  trade.activeExpeditions ??= [];
+  trade.activeExpeditions.push(exp);
+
+  const summaryParts: string[] = [];
+  if (p.sellItems.length > 0) summaryParts.push(`外銷 ${p.sellUnits} 貨`);
+  if (p.buyItems.length > 0) summaryParts.push(`採購 ${p.buyUnits} 貨`);
+  bus.emit('log:message', {
+    message: `🧭 已派出自家遠征商隊「${leaderName}隊」（${summaryParts.join('、')}，預付 ${p.upfrontGoldCost}💰），預計第 ${exp.returnDay} 天凱旋！`,
+    category: 'economy',
+  });
+  bus.emit('sound:play', 'coin');
+  bus.emit('hud:update');
+  return true;
+}
+
+function resolveArrivedExpeditions(state: GameState, bus: EventBus): void {
+  const trade = ensureTradeState(state);
+  const active = trade.activeExpeditions ?? [];
+  if (active.length === 0) return;
+
+  const remaining: OutgoingExpedition[] = [];
+  for (const exp of active) {
+    if (state.day < exp.returnDay) {
+      remaining.push(exp);
+      continue;
+    }
+
+    let gainedGold = 0;
+    if (exp.expectedSellGold > 0) {
+      const gRes = addGoldCapped(state, bus, exp.expectedSellGold);
+      gainedGold = gRes.added;
+    }
+    const boughtEntries = Object.entries(exp.buyItems ?? {}) as [ResourceType, number][];
+    for (const [res, rawQty] of boughtEntries) {
+      const qty = Math.floor(rawQty ?? 0);
+      if (qty <= 0 || RESOURCES[res].nonWarehouse) continue;
+      state.resources[res] = (state.resources[res] ?? 0) + qty;
+    }
+    state.economy.totalTradeGold =
+      (state.economy.totalTradeGold ?? 0) + gainedGold + exp.paidBuyGold;
+
+    const buyDesc = boughtEntries
+      .filter(([, q]) => (q ?? 0) > 0)
+      .map(([res, q]) => `${RESOURCES[res].name}×${q}`)
+      .join('、');
+    bus.emit('sound:play', 'coin');
+    bus.emit('log:message', {
+      message: `🧭 自家遠征商隊「${exp.leaderName}隊」滿載凱旋！${gainedGold > 0 ? `銷貨入帳 +${gainedGold}💰` : ''}${gainedGold > 0 && buyDesc ? '；' : ''}${buyDesc ? `帶回 ${buyDesc}` : ''}`,
+      category: 'economy',
+    });
+  }
+  trade.activeExpeditions = remaining;
+}
+
 export function tickTradeDaily(state: GameState, bus: EventBus): void {
   const trade = ensureTradeState(state);
+  resolveArrivedExpeditions(state, bus);
   trade.dailyUnitsUsed = 0;
   const stats = getTradingPostStats(state);
 

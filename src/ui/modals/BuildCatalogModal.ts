@@ -30,9 +30,12 @@ export interface BuildCatalogModalDeps {
 }
 
 const TAXED_BUILDINGS = new Set<BuildingType>([
+  'cottage',
   'townhouse',
+  'manor_house',
   'market',
   'tavern',
+  'bathhouse',
   'grand_plaza',
   'arena',
 ]);

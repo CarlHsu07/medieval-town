@@ -408,6 +408,75 @@ function bakeTownhouse(): BakedSprite {
   return { canvas, anchorX: ax, anchorY: ay };
 }
 
+function bakeCottage(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(76, 80);
+  const ax = 38;
+  const ay = 40;
+
+  drawGroundPad(ctx, ax, ay, 1, 1, 'rgba(92,76,50,0.48)', 'rgba(72,58,36,0.38)');
+  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.18, 0.68, 0.66, 0, 5, 'stone');
+  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.18, 0.68, 0.66, 5, 12, 'timber');
+  drawPixelGableRoof(ctx, ax, ay, 0.13, 0.15, 0.74, 0.72, 16, 12, 'thatch', 'timber');
+
+  const ch = isoPt(ax, ay, 0.34, 0.34, 24);
+  drawPixelChimney(ctx, ch[0], ch[1], 9);
+
+  const w1 = isoPt(ax, ay, 0.42, 0.86, 8);
+  drawPixelWindow(ctx, w1[0] - 2, w1[1] - 3, true);
+
+  const door = isoPt(ax, ay, 0.78, 0.64, 0);
+  drawPixelDoor(ctx, door[0] - 2, door[1] - 8, 4, 8);
+
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeManorHouse(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(212, 184);
+  const ax = 106;
+  const ay = 78;
+
+  // Noble stone courtyard pad
+  drawGroundPad(ctx, ax, ay, 3, 3, 'rgba(116,104,88,0.58)', 'rgba(88,78,64,0.45)');
+
+  // Courtyard low stone balustrade & hedges
+  drawPixelIsoBox(ctx, ax, ay, 0.14, 2.52, 1.35, 0.24, 0, 5, 'stone');
+  drawPixelIsoBox(ctx, ax, ay, 2.52, 0.18, 0.24, 1.12, 0, 5, 'stone');
+
+  // Grand main estate wing (stone base + upper Tudor timber + slate-blue roof)
+  drawPixelIsoBox(ctx, ax, ay, 0.22, 0.2, 2.15, 1.28, 0, 10, 'stone');
+  drawPixelIsoBox(ctx, ax, ay, 0.22, 0.2, 2.15, 1.28, 10, 22, 'timber');
+  drawPixelGableRoof(ctx, ax, ay, 0.18, 0.16, 2.23, 1.36, 31, 20, 'shingle_blue', 'timber');
+
+  // Protruding stately east wing
+  drawPixelIsoBox(ctx, ax, ay, 1.56, 1.15, 1.16, 1.46, 0, 8, 'stone');
+  drawPixelIsoBox(ctx, ax, ay, 1.56, 1.15, 1.16, 1.46, 8, 18, 'timber');
+  drawPixelGableRoof(ctx, ax, ay, 1.52, 1.12, 1.24, 1.52, 25, 16, 'shingle_blue', 'timber');
+
+  // Dual Manor Chimneys
+  const ch1 = isoPt(ax, ay, 0.68, 0.55, 42);
+  drawPixelChimney(ctx, ch1[0], ch1[1], 14);
+  const ch2 = isoPt(ax, ay, 2.08, 1.55, 34);
+  drawPixelChimney(ctx, ch2[0], ch2[1], 12);
+
+  // Glowing estate windows
+  for (const [wx, wy, wz] of [
+    [0.58, 1.5, 14],
+    [1.12, 1.5, 14],
+    [1.92, 2.62, 11],
+    [2.36, 2.62, 11],
+    [2.72, 1.85, 12],
+  ] as const) {
+    const pt = isoPt(ax, ay, wx, wy, wz);
+    drawPixelWindow(ctx, pt[0] - 2, pt[1] - 3, true);
+  }
+
+  // Grand Manor Front Door
+  const door = isoPt(ax, ay, 2.15, 2.62, 0);
+  drawPixelDoor(ctx, door[0] - 3, door[1] - 11, 6, 11);
+
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
 function bakeWoodcutter(): BakedSprite {
   const { canvas, ctx } = makeCanvas(76, 80);
   const ax = 38;
@@ -2669,7 +2738,9 @@ export class SpriteBank {
     this.buildings.set('cellar', bakeCellar());
     this.buildings.set('treasury_vault', bakeTreasuryVault());
     this.buildings.set('exchequer', bakeExchequer());
+    this.buildings.set('cottage', bakeCottage());
     this.buildings.set('townhouse', bakeTownhouse());
+    this.buildings.set('manor_house', bakeManorHouse());
     this.buildings.set('labor_camp', bakeLaborCamp());
     this.buildings.set('compost_yard', bakeCompostYard());
     this.buildings.set('bathhouse', bakeBathhouse());

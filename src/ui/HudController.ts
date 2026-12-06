@@ -4,6 +4,7 @@ import {
   DifficultyPreset,
   GameState,
   GridPoint,
+  isHousingBuildingType,
   MapSizePreset,
   NewGameOptions,
   ResourceCategory,
@@ -111,6 +112,7 @@ export interface HudCallbacks {
   onSetManualResourceCap: (res: ResourceType, cap: number) => void;
   onManualTrade: (res: ResourceType, side: 'buy' | 'sell', amount: number) => void;
   onExecuteTradeCart: (cart: TradeCart, merchantId?: string) => boolean;
+  onDispatchExpedition: (cart: TradeCart) => boolean;
   onSetAutoTradeRule: (res: ResourceType, sellAbove?: number, buyBelow?: number) => void;
   onToggleAutoTradeRuleEnabled: (res: ResourceType) => boolean;
   onToggleRequestedResource: (res: ResourceType) => boolean;
@@ -249,6 +251,20 @@ export class HudController {
 
   showHome(): void {
     this.isOnHome = true;
+    if (this.seasonBannerTimeout !== null) {
+      window.clearTimeout(this.seasonBannerTimeout);
+      this.seasonBannerTimeout = null;
+    }
+    document.getElementById('season-banner')?.classList.add('hidden');
+    this.lastBannerSeason = null;
+    this.tradeCarts = {};
+    this.selectedMerchantId = null;
+    this.preTradeSpeed = null;
+    this.activeModal = null;
+    this.lastInspectorHtml = '';
+    this.el('inspector-panel').classList.add('hidden');
+    this.el('modal-backdrop').classList.add('hidden');
+    this.el('dialog-backdrop').classList.add('hidden');
     this.el('home-screen').classList.remove('hidden');
     this.el('hud-root').classList.add('hidden');
     this.refreshHomeContinueButton();
@@ -494,7 +510,7 @@ export class HudController {
     catalogBtn.innerHTML = `
       <span class="b-icon">🏗️</span>
       <span class="b-name">建造目錄</span>
-      <span class="b-cost">7類 · 48座</span>
+      <span class="b-cost">7類 · ${Object.keys(BUILDINGS).length}座</span>
     `;
     catalogBtn.title = '開啟完整分類建造目錄（含？詳細配方說明）';
     catalogBtn.addEventListener('click', () => {
@@ -775,9 +791,12 @@ export class HudController {
       if (this.tradeTab === 'market' && curMerchantKey !== domKey) {
         this.renderActiveModal();
       } else {
-        const activeCart = curM
-          ? (this.tradeCarts[curM.id] ??= { sell: {}, buy: {} })
-          : { sell: {}, buy: {} };
+        const activeCart =
+          this.tradeTab === 'expedition'
+            ? (this.tradeCarts['__expedition__'] ??= { sell: {}, buy: {} })
+            : curM
+              ? (this.tradeCarts[curM.id] ??= { sell: {}, buy: {} })
+              : { sell: {}, buy: {} };
         refreshTradeModalLive(content, state, activeCart, this.tradeTab, curM?.id ?? null);
       }
     }
@@ -1021,13 +1040,13 @@ export class HudController {
           `;
         }
         if (def.housingCapacity > 0) {
-          const cap = def.housingCapacity + (lvl - 1) * 2;
+          const cap = def.housingCapacity + (lvl - 1) * Math.max(1, Math.ceil(def.housingCapacity * 0.5));
           const resCount = state.townies.filter((t) => t.homeBuildingId === b.id).length;
           const taxRateFrac = getEffectiveTaxRatePct(state) / 100;
           const estTax = taxRateFrac <= 0 ? 0 : Math.max(1, Math.round(resCount * 3 * taxRateFrac * ageInfo.taxMult));
           detailsHtml += `<div class="insp-row"><span>入住居民</span><strong>${resCount} / ${cap}</strong></div>`;
           detailsHtml += `<div class="insp-row"><span>每日自動稅收</span><strong>+${estTax} 💰</strong></div>`;
-          if (b.type === 'townhouse') {
+          if (isHousingBuildingType(b.type)) {
             const fuelCap = 4 + Math.max(0, lvl - 1) * 2;
             const cFuel = getBufferAmount(b.inputBuffer, 'charcoal');
             const lFuel = getBufferAmount(b.inputBuffer, 'log');
@@ -1035,6 +1054,12 @@ export class HudController {
             const seasonTag = getSeasonModifiers(state.season).winterHeating ? '❄️ 冬季取暖消耗中' : '☀️ 非冬季備儲';
             detailsHtml += `<div class="insp-row"><span>🔥 暖爐燃料 (${seasonTag})</span><strong style="color:${totalFuel > 0 ? '#fde68a' : '#fca5a5'}">⚫${cFuel} 🪵${lFuel} / ${fuelCap}</strong></div>`;
           }
+        }
+        if (def.dailySalaryPerWorker) {
+          const perW = def.dailySalaryPerWorker + Math.max(0, lvl - 1);
+          const staffed = Math.min(b.assignedWorkerIds.length, targetW);
+          const unpaid = (state.economy.unpaidSalaryDays ?? 0) > 0;
+          detailsHtml += `<div class="insp-row"><span>📜 每日公職薪俸</span><strong style="color:${unpaid ? '#fca5a5' : '#fde68a'}">${staffed * perW} 💰/日 (${staffed}人×${perW}💰)${unpaid ? ' · ⚠️欠薪停效' : ''}</strong></div>`;
         }
         if (b.type === 'farm' || b.type === 'vineyard' || b.type === 'herb_garden') {
           const fert = Math.round(b.soilFertility ?? 85);
@@ -1556,7 +1581,7 @@ export class HudController {
 
   private renderActiveModal(): void {
     const content = this.el('modal-content');
-    content.classList.remove('modal-wide');
+    content.classList.remove('modal-wide', 'modal-fixed-height');
     if (this.activeModal === 'build_catalog') {
       renderBuildCatalogModal(content, {
         getState: this.cb.getState,
@@ -1687,6 +1712,7 @@ export class HudController {
         onClose: () => this.closeModal(),
         onPlayClick: () => this.sound.playClick(),
         onExecuteCart: this.cb.onExecuteTradeCart,
+        onDispatchExpedition: this.cb.onDispatchExpedition,
         onSetAutoRule: this.cb.onSetAutoTradeRule,
         onToggleAutoRuleEnabled: this.cb.onToggleAutoTradeRuleEnabled,
         onToggleRequestedResource: this.cb.onToggleRequestedResource,

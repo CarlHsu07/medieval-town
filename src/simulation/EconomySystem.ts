@@ -1,6 +1,7 @@
 import {
   DAY_DURATION_SEC,
   GameState,
+  isHousingBuildingType,
   MoraleBreakdownSnapshot,
   MoralePillarDetail,
   ResourceType,
@@ -427,7 +428,7 @@ function sumDiminishingBuildingBonus(state: GameState, type: keyof typeof BUILDI
 }
 
 export function computeAverageHouseLevel(state: GameState): number {
-  const houses = state.buildings.filter((b) => b.type === 'townhouse' && b.isConstructed);
+  const houses = state.buildings.filter((b) => isHousingBuildingType(b.type) && b.isConstructed);
   if (houses.length === 0) return 1.0;
   let weightedSum = 0;
   let totalRes = 0;
@@ -672,6 +673,7 @@ export function recalculateTargetHappiness(state: GameState): void {
 }
 
 export function hasActiveExchequer(state: GameState): boolean {
+  if ((state.economy.unpaidSalaryDays ?? 0) > 0) return false;
   return state.buildings.some(
     (b) =>
       b.type === 'exchequer' &&
@@ -695,6 +697,81 @@ export function getEffectiveInflationMult(state: GameState): number {
   return 1 + mitigated / 100;
 }
 
+export interface DailySalaryLine {
+  buildingId: string;
+  type: keyof typeof BUILDINGS;
+  name: string;
+  icon: string;
+  staffedWorkers: number;
+  dailyPerWorker: number;
+  subtotal: number;
+}
+
+export interface DailySalarySummary {
+  totalDailySalary: number;
+  staffedCount: number;
+  lines: DailySalaryLine[];
+}
+
+export function computeDailySalariesSummary(state: GameState): DailySalarySummary {
+  const lines: DailySalaryLine[] = [];
+  let totalDailySalary = 0;
+  let staffedCount = 0;
+
+  for (const b of state.buildings) {
+    if (!b.isConstructed || b.isDamaged || b.isOnFire) continue;
+    const def = BUILDINGS[b.type];
+    if (!def.dailySalaryPerWorker) continue;
+    const staffed = Math.min(b.assignedWorkerIds.length, b.targetWorkers ?? def.workersNeeded);
+    if (staffed <= 0) continue;
+    const dailyPerWorker = def.dailySalaryPerWorker + Math.max(0, (b.level ?? 1) - 1);
+    const subtotal = staffed * dailyPerWorker;
+    totalDailySalary += subtotal;
+    staffedCount += staffed;
+    lines.push({
+      buildingId: b.id,
+      type: b.type,
+      name: def.name,
+      icon: def.icon,
+      staffedWorkers: staffed,
+      dailyPerWorker,
+      subtotal,
+    });
+  }
+
+  return { totalDailySalary, staffedCount, lines };
+}
+
+export function getTownHallTaxMult(state: GameState): number {
+  if ((state.economy.unpaidSalaryDays ?? 0) > 0) return 1.0;
+  const hall = state.buildings.find(
+    (b) => b.type === 'town_hall' && b.isConstructed && !b.isDamaged && !b.isOnFire
+  );
+  if (!hall) return 1.0;
+  const def = BUILDINGS.town_hall;
+  const staffed = Math.min(hall.assignedWorkerIds.length, hall.targetWorkers ?? def.workersNeeded);
+  const ratio = Math.min(1, staffed / Math.max(1, def.workersNeeded));
+  return 1 + 0.25 * ratio;
+}
+
+export function setRecastBatchCount(state: GameState, bus: EventBus, count: number): void {
+  state.economy.recastBatchCount = Math.max(1, Math.min(20, Math.round(count)));
+  bus.emit('hud:update');
+}
+
+export function getGoldBarAvailableSpace(state: GameState): number {
+  const capPerRes = Math.min(
+    Math.max(80, Math.floor(getStoragePoolBreakdown(state).totalCap * 0.35)),
+    state.resourceCaps?.gold_bar ?? Infinity
+  );
+  const roomByRes = Math.max(0, capPerRes - (state.resources.gold_bar ?? 0));
+  const pools = getStoragePoolBreakdown(state);
+  const roomByVault =
+    Math.max(0, pools.metal.cap - pools.metal.used) +
+    Math.max(0, pools.general.cap - pools.general.used);
+  return Math.max(0, Math.min(roomByRes, roomByVault));
+}
+
 export function recastGoldToBar(
   state: GameState,
   bus: EventBus,
@@ -703,7 +780,7 @@ export function recastGoldToBar(
   const bars = Math.max(1, Math.floor(count));
   if (!hasActiveExchequer(state)) {
     bus.emit('log:message', {
-      message: '🏛️ 須有「度支財政署」竣工並指派官員駐守，方能授權回收金幣重鑄金條！',
+      message: '🏛️ 須有「度支財政署」竣工並指派支薪官員駐守，方能授權回收金幣重鑄金條！',
       category: 'alert',
     });
     bus.emit('sound:play', 'alert');
@@ -725,9 +802,9 @@ export function recastGoldToBar(
     });
     return false;
   }
-  if (!canStoreResource(state, 'gold_bar')) {
+  if (!canStoreResource(state, 'gold_bar') || getGoldBarAvailableSpace(state) < bars) {
     bus.emit('log:message', {
-      message: '🏦 金庫與倉庫空間已滿，無法存入新鑄金條！',
+      message: '🏦 金庫與倉庫空間不足，無法存入全部新鑄金條！',
       category: 'alert',
     });
     return false;
@@ -745,6 +822,37 @@ export function recastGoldToBar(
   bus.emit('sound:play', 'coin');
   bus.emit('hud:update');
   return true;
+}
+
+export function recastExcessGoldOneShot(
+  state: GameState,
+  bus: EventBus,
+  keepRatioPct = 0.7
+): number {
+  if (!hasActiveExchequer(state) || !hasActiveTreasuryVault(state)) {
+    recastGoldToBar(state, bus, 1);
+    return 0;
+  }
+  const goldCap = getGoldCapacity(state);
+  const keepGold = Math.floor(goldCap * Math.max(0.2, Math.min(0.95, keepRatioPct)));
+  const excess = Math.floor(state.resources.gold - keepGold);
+  const desiredBars = Math.floor(excess / COIN_RECAST_COST);
+  if (desiredBars <= 0) {
+    bus.emit('log:message', {
+      message: `💰 目前金幣 (${Math.floor(state.resources.gold)}) 尚未超出 ${Math.round(keepRatioPct * 100)}% 水位 (${keepGold}💰)，無需單次回收`,
+      category: 'info',
+    });
+    return 0;
+  }
+  const barsToCast = Math.min(desiredBars, getGoldBarAvailableSpace(state));
+  if (barsToCast <= 0) {
+    bus.emit('log:message', {
+      message: '🏦 金庫與倉庫剩餘格數不足，無法進行單次超額回收！',
+      category: 'alert',
+    });
+    return 0;
+  }
+  return recastGoldToBar(state, bus, barsToCast) ? barsToCast : 0;
 }
 
 export function tickInflationDaily(state: GameState, bus: EventBus): void {
@@ -775,7 +883,13 @@ export function tickInflationDaily(state: GameState, bus: EventBus): void {
     curGold >= Math.max(COIN_RECAST_COST, goldCap * (threshold / 100)) &&
     canStoreResource(state, 'gold_bar')
   ) {
-    recastGoldToBar(state, bus, 1);
+    const desiredBatch = Math.max(1, Math.min(20, Math.floor(state.economy.recastBatchCount ?? 1)));
+    const affordableBars = Math.floor(curGold / COIN_RECAST_COST);
+    const spaceBars = getGoldBarAvailableSpace(state);
+    const actualBars = Math.min(desiredBatch, affordableBars, spaceBars);
+    if (actualBars > 0) {
+      recastGoldToBar(state, bus, actualBars);
+    }
   }
 }
 
@@ -819,10 +933,7 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
 
     const taxRatePct = getEffectiveTaxRatePct(state);
     const taxMult = taxRatePct / 100;
-    const hasTownHall = state.buildings.some(
-      (b) => b.type === 'town_hall' && b.isConstructed && !b.isDamaged && !b.isOnFire
-    );
-    const townHallMult = hasTownHall ? 1.25 : 1.0;
+    const townHallMult = getTownHallTaxMult(state);
     const fairBonus = state.almanac?.activeEvent?.id === 'summer_fair' ? 1.35 : 1.0;
     const festMult = (state.festivalBuffDays ?? 0) > 0 ? 1.15 : 1.0;
     let totalTax = 0;
@@ -830,7 +941,7 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
     for (const b of state.buildings) {
       if (!b.isConstructed || b.isDamaged || b.isOnFire) continue;
       const ageTaxMult = getAgeStageInfo(b.condition ?? 100).taxMult;
-      if (b.type === 'townhouse') {
+      if (isHousingBuildingType(b.type)) {
         if (taxRatePct <= 0) continue;
         const residents = state.townies.filter((t) => t.homeBuildingId === b.id).length;
         if (residents <= 0) continue;
@@ -890,6 +1001,33 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       });
     }
 
+    // Pay daily salaries for administrative & public institutions
+    const salarySummary = computeDailySalariesSummary(state);
+    let paidSalary = 0;
+    if (salarySummary.totalDailySalary > 0) {
+      if (state.resources.gold >= salarySummary.totalDailySalary) {
+        state.resources.gold -= salarySummary.totalDailySalary;
+        paidSalary = salarySummary.totalDailySalary;
+        state.economy.unpaidSalaryDays = 0;
+        bus.emit('log:message', {
+          message: `📜 第 ${state.day} 天發放行政與公職薪俸 -${paidSalary}💰（駐守 ${salarySummary.staffedCount} 人）`,
+          category: 'economy',
+        });
+      } else {
+        paidSalary = Math.floor(state.resources.gold);
+        state.resources.gold = 0;
+        state.economy.unpaidSalaryDays = (state.economy.unpaidSalaryDays ?? 0) + 1;
+        state.economy.happiness = Math.max(0, state.economy.happiness - 6);
+        bus.emit('log:message', {
+          message: `⚠️ 國庫不足支付本日公職薪俸（需 ${salarySummary.totalDailySalary}💰），行政加成暫停且民心 -6！`,
+          category: 'alert',
+        });
+      }
+    } else {
+      state.economy.unpaidSalaryDays = 0;
+    }
+    state.economy.lastDaySalaries = paidSalary;
+
     tickInflationDaily(state, bus);
 
     // Daily leather boots wear
@@ -938,7 +1076,7 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
 
     // Furniture depreciation every 2 days
     if (state.day % 2 === 0 && (state.resources.furniture ?? 0) > 0) {
-      const houses = state.buildings.filter((b) => b.type === 'townhouse' && b.isConstructed).length;
+      const houses = state.buildings.filter((b) => isHousingBuildingType(b.type) && b.isConstructed).length;
       if (houses > 0) {
         const furnWear = Math.min(state.resources.furniture, Math.max(1, Math.ceil(houses / 4)));
         state.resources.furniture -= furnWear;
@@ -966,7 +1104,7 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
 
       for (const h of state.buildings) {
         if (heated >= heatNeeded) break;
-        if (h.type !== 'townhouse' || !h.isConstructed) continue;
+        if (!isHousingBuildingType(h.type) || !h.isConstructed) continue;
         if ((h.inputBuffer.charcoal ?? 0) > 0) {
           h.inputBuffer.charcoal = Math.max(0, (h.inputBuffer.charcoal ?? 0) - 1);
           heated += 1;

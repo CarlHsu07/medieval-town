@@ -4,6 +4,7 @@ import {
   FloatingText,
   GameState,
   GridPoint,
+  isHousingBuildingType,
   SmokeParticle,
   TILE_H,
   TILE_W,
@@ -82,6 +83,21 @@ export class IsoRenderer {
 
   markTerrainDirty(): void {
     this.terrainCache.markDirty();
+  }
+
+  clearFrameResources(): void {
+    this.floatingTexts = [];
+    this.smokeParticles = [];
+    this.weatherParticles = [];
+    this.terrainCache.dispose();
+  }
+
+  clearScreen(ctx: CanvasRenderingContext2D, canvasW: number, canvasH: number): void {
+    const bg = ctx.createLinearGradient(0, 0, 0, canvasH);
+    bg.addColorStop(0, '#142331');
+    bg.addColorStop(1, '#0b141e');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, canvasW, canvasH);
   }
 
   spawnFloatingText(gx: number, gy: number, text: string, color: string): void {
@@ -913,7 +929,7 @@ export class IsoRenderer {
 
     if (!this.powerSaver && Math.random() < dt * 4.5 && this.smokeParticles.length < 40) {
       const smokers = state.buildings.filter(
-        (b) => (b.type === 'bakery' && b.isWorking) || b.type === 'townhouse'
+        (b) => (b.type === 'bakery' && b.isWorking) || isHousingBuildingType(b.type)
       );
       if (smokers.length > 0) {
         const b = smokers[Math.floor(Math.random() * smokers.length)];

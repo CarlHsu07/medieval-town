@@ -1,5 +1,5 @@
 import { GameState, GridPoint } from '../core/types';
-import { getTile, getTileRoadTier, isInBounds, isTileWalkable, tileIndex } from './WorldMap';
+import { findNearestWalkableTile, getTile, getTileRoadTier, isInBounds, isTileWalkable, tileIndex } from './WorldMap';
 
 const DIRS: GridPoint[] = [
   { x: 1, y: 0 },
@@ -81,9 +81,15 @@ export function findPathToAny(
   if (goals.length === 0) return null;
 
   const size = state.mapSize;
-  const budget = maxIterations ?? Math.max(1200, size * size);
-  const sx = Math.max(0, Math.min(size - 1, Math.round(start.x)));
-  const sy = Math.max(0, Math.min(size - 1, Math.round(start.y)));
+  const budget = maxIterations ?? Math.max(2500, size * size * 2);
+  let sx = Math.max(0, Math.min(size - 1, Math.round(start.x)));
+  let sy = Math.max(0, Math.min(size - 1, Math.round(start.y)));
+  if (!isTileWalkable(state, sx, sy)) {
+    const safe = findNearestWalkableTile(state, sx, sy, 4);
+    if (!safe) return null;
+    sx = safe.x;
+    sy = safe.y;
+  }
 
   const goalSet = new Set<number>();
   for (const g of goals) {
@@ -101,7 +107,8 @@ export function findPathToAny(
   const heuristic = (x: number, y: number): number => {
     let minH = Infinity;
     for (const g of goals) {
-      const h = (Math.abs(x - g.x) + Math.abs(y - g.y)) * 0.65;
+      // ROAD_COSTS[2] (cobble road) is 0.5; heuristic must be <= 0.5 to remain admissible
+      const h = (Math.abs(x - g.x) + Math.abs(y - g.y)) * 0.5;
       if (h < minH) minH = h;
     }
     return minH;

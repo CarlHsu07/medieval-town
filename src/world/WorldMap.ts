@@ -299,6 +299,37 @@ export function isTileWalkable(state: GameState, x: number, y: number): boolean 
   return true;
 }
 
+export function findNearestWalkableTile(
+  state: GameState,
+  originX: number,
+  originY: number,
+  maxRadius = 4
+): GridPoint | null {
+  const cx = Math.max(0, Math.min(state.mapSize - 1, Math.round(originX)));
+  const cy = Math.max(0, Math.min(state.mapSize - 1, Math.round(originY)));
+  if (isTileWalkable(state, cx, cy)) return { x: cx, y: cy };
+
+  let best: GridPoint | null = null;
+  let bestDist = Infinity;
+  for (let r = 1; r <= maxRadius; r++) {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (!isTileWalkable(state, nx, ny)) continue;
+        const d = Math.hypot(nx - originX, ny - originY);
+        if (d < bestDist) {
+          bestDist = d;
+          best = { x: nx, y: ny };
+        }
+      }
+    }
+    if (best) return best;
+  }
+  return null;
+}
+
 export function isAdjacentToWater(
   state: GameState,
   gx: number,

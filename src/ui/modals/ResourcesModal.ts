@@ -154,6 +154,7 @@ export function renderResourcesModal(
     })
     .join('');
 
+  content.classList.add('modal-fixed-height');
   content.innerHTML = `
     <div class="modal-header">
       <h3>📦 倉庫物資總覽（共 ${RESOURCE_LIST.length} 種）</h3>
@@ -190,6 +191,7 @@ export function renderResourcesModal(
       deps.onPlayClick();
       deps.setFilter((btn.dataset.resCat as 'all' | ResourceCategory) ?? 'all');
       renderResourcesModal(content, deps);
+      content.querySelector('.modal-scroll-body')?.classList.add('tab-pane-anim');
     });
   });
 

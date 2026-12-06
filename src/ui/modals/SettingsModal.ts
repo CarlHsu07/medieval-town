@@ -156,6 +156,7 @@ export function renderSettingsModal(
     `;
   }
 
+  content.classList.add('modal-fixed-height');
   content.innerHTML = `
     <div class="modal-header">
       <h3>⚙️ 系統設定與說明</h3>
@@ -174,8 +175,10 @@ export function renderSettingsModal(
   content.querySelector('#modal-close-btn')?.addEventListener('click', deps.onClose);
   content.querySelectorAll<HTMLButtonElement>('[data-stab]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      deps.sound.playClick();
       deps.setTab(btn.dataset.stab as 'general' | 'guide' | 'changelog');
       renderSettingsModal(content, deps);
+      content.querySelector('.modal-scroll-body')?.classList.add('tab-pane-anim');
     });
   });
 

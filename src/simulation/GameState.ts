@@ -4,6 +4,7 @@ import {
   BuildingType,
   DifficultyPreset,
   GameState,
+  isHousingBuildingType,
   MAP_SIZE,
   MapSizePreset,
   TerrainPreset,
@@ -76,6 +77,7 @@ export function createDefaultTradeState(day = 1): TradeState {
     rules: {},
     requestedResources: [],
     dailyUnitsUsed: 0,
+    activeExpeditions: [],
   };
 }
 
@@ -144,7 +146,7 @@ export function createBuildingInstance(
       ? '等待搬運建材'
       : type === 'warehouse' || type === 'town_hall'
         ? '儲存物資中'
-        : type === 'townhouse'
+        : isHousingBuildingType(type)
           ? '居民安居'
           : type === 'labor_camp'
             ? '工寮待命（就近歇息）'
@@ -321,6 +323,9 @@ export function createInitialGameState(options?: {
       inflationPct: 0,
       sanitationPct: 100,
       autoRecastThresholdPct: 0,
+      recastBatchCount: 1,
+      lastDaySalaries: 0,
+      unpaidSalaryDays: 0,
       totalTaxCollected: 0,
       totalTradeGold: 0,
     },

@@ -193,4 +193,16 @@ export class PointerManager {
       { passive: false }
     );
   }
+
+  resetPointers(): void {
+    this.pointers.clear();
+    this.isDragging = false;
+    this.isDraggingPreview = false;
+    this.isPinching = false;
+    this.lastPinchDist = 0;
+    this.velX = 0;
+    this.velY = 0;
+    this.camera.setVelocity(0, 0);
+    this.callbacks.onHoverTile(null);
+  }
 }

@@ -2,15 +2,22 @@ import { GameState, ResourceType, TradeCart, VisitingMerchant } from '../../core
 import { RESOURCES, RESOURCE_LIST } from '../../simulation/ResourceDef';
 import { getTotalStoredResources, getWarehouseCapacity } from '../../simulation/BuildingSystem';
 import {
+  EXPEDITION_IMPORT_POOL,
   getAvailableSellStock,
+  getExpeditionPrice,
+  getExpeditionStats,
+  getMaxWishlistCount,
   getPendingDeliveryQty,
   getTradeQuote,
   getTradingPostStats,
   getVisitingMerchants,
+  previewExpedition,
   previewTradeCart,
 } from '../../simulation/TradeSystem';
 
-export type TradeModalTab = 'market' | 'auto' | 'wishlist';
+export type TradeModalTab = 'market' | 'expedition' | 'auto' | 'wishlist';
+
+const EXPEDITION_CART_KEY = '__expedition__';
 
 export interface TradeModalDeps {
   getState: () => GameState;
@@ -23,6 +30,7 @@ export interface TradeModalDeps {
   onClose: () => void;
   onPlayClick: () => void;
   onExecuteCart: (cart: TradeCart, merchantId: string) => boolean;
+  onDispatchExpedition: (cart: TradeCart) => boolean;
   onSetAutoRule: (res: ResourceType, sellAbove?: number, buyBelow?: number) => void;
   onToggleAutoRuleEnabled: (res: ResourceType) => boolean;
   onToggleRequestedResource: (res: ResourceType) => boolean;
@@ -31,6 +39,11 @@ export interface TradeModalDeps {
 const TRADEABLE_RESOURCES: ResourceType[] = RESOURCE_LIST.filter(
   (r) => !RESOURCES[r].nonWarehouse
 );
+
+const EXPEDITION_BUY_ORDER: ResourceType[] = [
+  ...EXPEDITION_IMPORT_POOL,
+  ...TRADEABLE_RESOURCES.filter((r) => !EXPEDITION_IMPORT_POOL.includes(r)),
+];
 
 function resolveActiveMerchant(
   state: GameState,
@@ -67,7 +80,7 @@ function buildMerchantBannerHtml(state: GameState, selectedId: string | null): s
           <strong>🐎 尚未興建馬車驛站</strong>
           <span class="quota-badge warn">⏸️ 交易暫停計時中</span>
         </div>
-        <div class="mb-desc">興建「🐎 馬車驛站」並指派人員後，即可接待商隊；升級至 Lv.2 / Lv.3 可解鎖自動貿易與更多同時來訪商人。</div>
+        <div class="mb-desc">興建「🐎 馬車驛站」並指派人員後，即可接待商隊與派出自家遠征商隊；升級可解鎖自動貿易與擴增商隊容量。</div>
       </div>
     `;
   }
@@ -120,10 +133,10 @@ function buildMerchantBannerHtml(state: GameState, selectedId: string | null): s
   return `
     <div class="merchant-banner away">
       <div class="mb-top">
-        <strong>🛤️ 目前無商隊駐留</strong>
+        <strong>🛤️ 目前無外來商隊駐留</strong>
         <span class="quota-badge">⏸️ 暫停中 · 預計第 ${nextDay} 天抵達（還有 ${eta} 天）</span>
       </div>
-      <div class="mb-desc">目前無商隊來訪，關窗後時間將繼續推進。升級驛站可同時吸引最多 3 位行商進駐。</div>
+      <div class="mb-desc">外來商隊正在趕路，您仍可切換至「🧭 自家商隊」主動派隊出征買礦或外銷商品。</div>
       <div class="mb-meta">
         <span>🐎 驛站 Lv.${stats.maxLevel}（上限 ${stats.maxMerchants} 商 / 容量 ${stats.stagingCapacity}）</span>
         <span>🏛️ 倉庫 ${getTotalStoredResources(state)}/${getWarehouseCapacity(state)}</span>
@@ -214,16 +227,97 @@ function buildCartFooterShell(
   `;
 }
 
+function patchExpeditionFooterInPlace(
+  content: HTMLElement,
+  state: GameState,
+  cart: TradeCart
+): void {
+  const footer = content.querySelector<HTMLElement>('#trade-exp-footer');
+  if (!footer) return;
+  const pv = previewExpedition(state, cart);
+
+  const upEl = footer.querySelector<HTMLElement>('[data-ef="upfront"]');
+  const incEl = footer.querySelector<HTMLElement>('[data-ef="income"]');
+  const feeEl = footer.querySelector<HTMLElement>('[data-ef="fee"]');
+  const loadEl = footer.querySelector<HTMLElement>('[data-ef="load"]');
+  const statusEl = footer.querySelector<HTMLElement>('#trade-ef-status');
+  const clearBtn = footer.querySelector<HTMLButtonElement>('#exp-cart-clear');
+  const confirmBtn = footer.querySelector<HTMLButtonElement>('#exp-cart-confirm');
+
+  if (upEl) upEl.textContent = `-${pv.upfrontGoldCost} 💰`;
+  if (incEl) incEl.textContent = `+${pv.expectedGoldIncome} 💰`;
+  if (feeEl) feeEl.textContent = `${pv.escortFee} 💰`;
+  if (loadEl) loadEl.textContent = `出${pv.sellUnits} / 歸${pv.buyUnits} (上限${pv.cargoCapacity})`;
+
+  if (statusEl) {
+    if (pv.sellUnits + pv.buyUnits === 0) {
+      statusEl.innerHTML = `<span class="cf-hint">挑選外銷品與遠方採購礦產物資，往返 ${pv.tripDays} 天後返鎮結算</span>`;
+    } else if (pv.canDispatch) {
+      statusEl.innerHTML = `<span class="cf-hint ok">✅ 整備就緒：預計第 ${state.day + pv.tripDays} 天凱旋帶回進帳＋物資</span>`;
+    } else {
+      statusEl.innerHTML = `<span class="cf-hint warn">⚠️ ${pv.blockReason ?? '無法派遣'}</span>`;
+    }
+  }
+  if (clearBtn) clearBtn.disabled = pv.sellUnits + pv.buyUnits === 0;
+  if (confirmBtn) confirmBtn.disabled = !pv.canDispatch;
+}
+
+function buildExpeditionFooterShell(state: GameState, cart: TradeCart): string {
+  const pv = previewExpedition(state, cart);
+  const statusHtml =
+    pv.sellUnits + pv.buyUnits === 0
+      ? `<span class="cf-hint">挑選外銷品與遠方採購礦產物資，往返 ${pv.tripDays} 天後返鎮結算</span>`
+      : pv.canDispatch
+        ? `<span class="cf-hint ok">✅ 整備就緒：預計第 ${state.day + pv.tripDays} 天凱旋帶回進帳＋物資</span>`
+        : `<span class="cf-hint warn">⚠️ ${pv.blockReason ?? '無法派遣'}</span>`;
+
+  return `
+    <div class="trade-cart-footer" id="trade-exp-footer">
+      <div class="cf-numbers">
+        <div class="cf-stat"><span>啟程預付</span><strong class="neg" data-ef="upfront">-${pv.upfrontGoldCost} 💰</strong></div>
+        <div class="cf-stat"><span>凱旋預計進帳</span><strong class="pos" data-ef="income">+${pv.expectedGoldIncome} 💰</strong></div>
+        <div class="cf-stat"><span>護衛運費</span><strong data-ef="fee">${pv.escortFee} 💰</strong></div>
+        <div class="cf-stat"><span>載貨規劃</span><strong data-ef="load">出${pv.sellUnits} / 歸${pv.buyUnits} (上限${pv.cargoCapacity})</strong></div>
+      </div>
+      <div class="cf-status" id="trade-ef-status">${statusHtml}</div>
+      <div class="cf-actions">
+        <button class="btn-small" id="exp-cart-clear" ${pv.sellUnits + pv.buyUnits === 0 ? 'disabled' : ''}>🔄 清空</button>
+        <button class="btn-small btn-primary cf-confirm" id="exp-cart-confirm" ${pv.canDispatch ? '' : 'disabled'}>🧭 派出遠征商隊 (${pv.tripDays}天)</button>
+      </div>
+    </div>
+  `;
+}
+
 export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): void {
+  (content as any).__tradeDeps = deps;
+  if (!(content as any).__tradeDelegatedBound) {
+    (content as any).__tradeDelegatedBound = true;
+    content.addEventListener('click', (ev) => {
+      const target = ev.target as HTMLElement | null;
+      const pickBtn = target?.closest<HTMLButtonElement>('[data-pick-merchant]');
+      if (pickBtn) {
+        const curDeps = (content as any).__tradeDeps as TradeModalDeps | undefined;
+        if (!curDeps) return;
+        curDeps.onPlayClick();
+        curDeps.setSelectedMerchantId(pickBtn.dataset.pickMerchant ?? null);
+        curDeps.setTab('market');
+        renderTradeModal(content, curDeps);
+        content.querySelector('#trade-scroll-body')?.classList.add('tab-pane-anim');
+      }
+    });
+  }
+
   const state = deps.getState();
   const tab = deps.getTab();
   const stats = getTradingPostStats(state);
+  const expStats = getExpeditionStats(state);
   const merchant = resolveActiveMerchant(state, deps.getSelectedMerchantId());
   if (merchant && deps.getSelectedMerchantId() !== merchant.id) {
     deps.setSelectedMerchantId(merchant.id);
   }
   const merchantId = merchant?.id ?? 'none';
   const cart = merchant ? deps.getCart(merchant.id) : { sell: {}, buy: {} };
+  const expCart = deps.getCart(EXPEDITION_CART_KEY);
 
   let bodyHtml = '';
 
@@ -232,10 +326,10 @@ export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): vo
       bodyHtml = `
         <div class="trade-empty-box">
           <div style="font-size:28px;margin-bottom:6px">🐪</div>
-          <div><strong>商隊目前正在趕集路上</strong></div>
+          <div><strong>外來商隊目前正在趕集路上</strong></div>
           <p style="font-size:11px;color:var(--parchment-dim);margin:6px 0 0">
             每次商隊進駐停留 2 天，關窗後時間會恢復推進。<br/>
-            升級馬車驛站至 Lv.2 / Lv.3 可同時吸引 2～3 位行商進駐並解鎖自動貿易！
+            若急需礦石或想主動外銷，可點上方「🧭 自家商隊」自行派出遠征車隊！
           </p>
         </div>
       `;
@@ -321,6 +415,115 @@ export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): vo
         <div class="trade-list">${buyRows}</div>
       `;
     }
+  } else if (tab === 'expedition') {
+    const activeExps = state.trade?.activeExpeditions ?? [];
+    const activeHtml =
+      activeExps.length > 0
+        ? `<div class="staging-top-box" style="margin-bottom:8px;border-color:rgba(250,204,21,0.5)">
+            <div style="font-size:11px;font-weight:700">🚚 遠征途中的自家商隊 (${activeExps.length}/${expStats.maxConcurrent})：</div>
+            ${activeExps
+              .map((ex, i) => {
+                const daysLeft = Math.max(1, ex.returnDay - state.day);
+                const buyEntries = Object.entries(ex.buyItems ?? {}) as [ResourceType, number][];
+                const sellEntries = Object.entries(ex.sellItems ?? {}) as [ResourceType, number][];
+                const buyTxt =
+                  buyEntries.length > 0
+                    ? `帶回 ${buyEntries.map(([res, q]) => `${RESOURCES[res].icon}${RESOURCES[res].name}×${q}`).join('、')}`
+                    : '';
+                const sellTxt =
+                  sellEntries.length > 0 ? `外銷收回 +${ex.expectedSellGold}💰` : '';
+                return `<div style="font-size:10.5px;margin-top:3px">• 「${ex.leaderName || `第 ${i + 1}`}隊」（剩 ${daysLeft} 天 / 第 ${ex.returnDay} 天凱旋）：${[sellTxt, buyTxt].filter(Boolean).join(' · ')}</div>`;
+              })
+              .join('')}
+          </div>`
+        : '';
+
+    const expSellCandidates = TRADEABLE_RESOURCES.filter(
+      (r) => getAvailableSellStock(state, r) > 0 || (expCart.sell[r] ?? 0) > 0
+    );
+    const expSellRows =
+      expSellCandidates.length === 0
+        ? `<div class="setting-sub" style="padding:8px 2px">目前倉庫尚無可外銷的存貨（可直接點下方遠方採購礦石物資）。</div>`
+        : expSellCandidates
+            .map((res) => {
+              const m = RESOURCES[res];
+              const avail = getAvailableSellStock(state, res);
+              const qty = Math.min(expCart.sell[res] ?? 0, avail);
+              const { sellPrice } = getExpeditionPrice(state, res);
+              return `
+                <div class="trade-row">
+                  <div class="trade-row-head">
+                    <div class="trade-title-part">
+                      <span>${m.htmlIcon} <strong>${m.name}</strong></span>
+                      <span class="trade-tag hot">遠銷 1.25×</span>
+                    </div>
+                    <div class="trade-info-part">
+                      <span class="trade-unit-price pos">+${sellPrice}💰</span>
+                      <span class="stage-badge ready" data-esell-avail="${res}">可派 ${avail}</span>
+                    </div>
+                  </div>
+                  <div class="trade-row-ctrl">
+                    <div class="trade-stepper">
+                      <button class="trade-step-btn" data-exp-sell="${res}" data-delta="-10">-10</button>
+                      <button class="trade-step-btn" data-exp-sell="${res}" data-delta="-1">-1</button>
+                      <span class="trade-step-val" data-exp-sell-val="${res}">${qty}</span>
+                      <button class="trade-step-btn" data-exp-sell="${res}" data-delta="1">+1</button>
+                      <button class="trade-step-btn" data-exp-sell="${res}" data-delta="10">+10</button>
+                      <button class="trade-step-btn max-btn" data-exp-sell-max="${res}">全</button>
+                    </div>
+                    <div class="cart-subtotal pos" data-exp-sell-sub="${res}">${qty > 0 ? `+${qty * sellPrice}💰` : '—'}</div>
+                  </div>
+                </div>
+              `;
+            })
+            .join('');
+
+    const expBuyRows = EXPEDITION_BUY_ORDER.map((res) => {
+      const m = RESOURCES[res];
+      const whQty = state.resources[res] ?? 0;
+      const qty = expCart.buy[res] ?? 0;
+      const { buyPrice } = getExpeditionPrice(state, res);
+      const isOre = res === 'stone' || res === 'iron_ore' || res === 'gold_ore' || res === 'clay' || res === 'iron_ingot' || res === 'charcoal';
+      return `
+        <div class="trade-row">
+          <div class="trade-row-head">
+            <div class="trade-title-part">
+              <span>${m.htmlIcon} <strong>${m.name}</strong></span>
+              ${isOre ? '<span class="trade-tag discount">⛏️ 礦產原料</span>' : ''}
+            </div>
+            <div class="trade-info-part">
+              <span class="trade-unit-price neg">-${buyPrice}💰</span>
+              <span class="stage-badge muted" data-ebuy-wh="${res}">倉庫 ${whQty}</span>
+            </div>
+          </div>
+          <div class="trade-row-ctrl">
+            <div class="trade-stepper">
+              <button class="trade-step-btn" data-exp-buy="${res}" data-delta="-10">-10</button>
+              <button class="trade-step-btn" data-exp-buy="${res}" data-delta="-1">-1</button>
+              <span class="trade-step-val" data-exp-buy-val="${res}">${qty}</span>
+              <button class="trade-step-btn" data-exp-buy="${res}" data-delta="1">+1</button>
+              <button class="trade-step-btn" data-exp-buy="${res}" data-delta="10">+10</button>
+              <button class="trade-step-btn max-btn" data-exp-buy-max="${res}">滿</button>
+            </div>
+            <div class="cart-subtotal neg" data-exp-buy-sub="${res}">${qty > 0 ? `-${qty * buyPrice}💰` : '—'}</div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    bodyHtml = `
+      <div class="staging-top-box">
+        <div style="font-size:11px">🧭 <strong>自家遠征商隊：</strong>主動外銷領地商品（售價 1.25×），並從遠方礦區穩定買回石料、鐵礦、金礦與稀缺物資！</div>
+        <div style="font-size:10px;color:var(--parchment-dim);margin-top:2px">
+          同時可派 <strong>${expStats.activeCount}/${expStats.maxConcurrent}</strong> 隊 · 單程載量 <strong>${expStats.cargoCapacity}</strong> 格${expStats.hasBasketBonus ? '（含🧺編織籃 +25）' : ''} · 往返 <strong>${expStats.tripDays}</strong> 天
+        </div>
+      </div>
+      ${activeHtml}
+      <div class="trade-sec-title">💰 派遣外銷貨物 <small>（離鎮時扣貨，凱旋入帳 1.25× 金幣）</small></div>
+      <div class="trade-list">${expSellRows}</div>
+      <div class="trade-sec-title" style="margin-top:10px">⛏️ 遠方採購補給 <small>（克服後期礦脈枯竭，凱旋直接入庫）</small></div>
+      <div class="trade-list">${expBuyRows}</div>
+    `;
   } else if (tab === 'auto') {
     if (!stats.autoTradeUnlocked) {
       bodyHtml = `
@@ -392,6 +595,7 @@ export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): vo
     }
   } else if (tab === 'wishlist') {
     const reqList = state.trade?.requestedResources ?? [];
+    const wishMax = getMaxWishlistCount(state);
     const wishCards = TRADEABLE_RESOURCES.map((r) => {
       const m = RESOURCES[r];
       const active = reqList.includes(r);
@@ -406,15 +610,17 @@ export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): vo
     }).join('');
     bodyHtml = `
       <div class="staging-top-box">
-        <div style="font-size:11px">📜 <strong>進口許願清單（已選 ${reqList.length} / 4 項）：</strong></div>
-        <div style="font-size:10px;color:var(--parchment-dim);margin-top:2px">勾選您急需的物資，下次商隊來訪時保證優先攜帶（+50% 庫存量）。多建馬車驛站可增加容量、同時駐留商人並縮短等待天數！</div>
+        <div style="font-size:11px">📜 <strong>進口許願清單（已選 ${reqList.length} / ${wishMax} 項）：</strong></div>
+        <div style="font-size:10px;color:var(--parchment-dim);margin-top:2px">勾選您急需的物資，下次所有來訪商隊都會跨車隊分批優先攜帶（<strong>2.5× 擴大配額</strong>）。增建驛站可將請求格數擴增至 12 項！</div>
       </div>
       <div class="setup-grid setup-grid-2" style="margin-top:6px">${wishCards}</div>
     `;
   }
 
   const wishCount = state.trade?.requestedResources?.length ?? 0;
+  const wishMax = getMaxWishlistCount(state);
 
+  content.classList.add('modal-fixed-height');
   content.innerHTML = `
     <div class="modal-header">
       <h3>🐎 馬車驛站與商隊貿易</h3>
@@ -425,15 +631,17 @@ export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): vo
         ${buildMerchantBannerHtml(state, merchant?.id ?? null)}
       </div>
       <div class="modal-tabs" style="margin-top:6px">
-        <button class="modal-tab ${tab === 'market' ? 'active' : ''}" data-trade-tab="market">🛒 商隊交易</button>
-        <button class="modal-tab ${tab === 'wishlist' ? 'active' : ''}" data-trade-tab="wishlist">📜 進口許願 (${wishCount}/4)</button>
-        <button class="modal-tab ${tab === 'auto' ? 'active' : ''}" data-trade-tab="auto">⚙️ 自動貿易${stats.autoTradeUnlocked ? '' : ' 🔒'}</button>
+        <button class="modal-tab ${tab === 'market' ? 'active' : ''}" data-trade-tab="market">🛒 外來商隊</button>
+        <button class="modal-tab ${tab === 'expedition' ? 'active' : ''}" data-trade-tab="expedition">🧭 自家商隊${expStats.activeCount > 0 ? ` (${expStats.activeCount})` : ''}</button>
+        <button class="modal-tab ${tab === 'wishlist' ? 'active' : ''}" data-trade-tab="wishlist">📜 許願 (${wishCount}/${wishMax})</button>
+        <button class="modal-tab ${tab === 'auto' ? 'active' : ''}" data-trade-tab="auto">⚙️ 自動${stats.autoTradeUnlocked ? '' : '🔒'}</button>
       </div>
     </div>
     <div class="modal-scroll-body" id="trade-scroll-body">
       ${bodyHtml}
     </div>
     ${tab === 'market' && merchant ? buildCartFooterShell(state, cart, merchant.id) : ''}
+    ${tab === 'expedition' ? buildExpeditionFooterShell(state, expCart) : ''}
   `;
 
   content.querySelector('#modal-close-btn')?.addEventListener('click', deps.onClose);
@@ -443,6 +651,7 @@ export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): vo
       deps.onPlayClick();
       deps.setTab(btn.dataset.tradeTab as TradeModalTab);
       renderTradeModal(content, deps);
+      content.querySelector('#trade-scroll-body')?.classList.add('tab-pane-anim');
     });
   });
 
@@ -451,14 +660,6 @@ export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): vo
       const res = btn.dataset.wishRes as ResourceType;
       deps.onPlayClick();
       deps.onToggleRequestedResource(res);
-      renderTradeModal(content, deps);
-    });
-  });
-
-  content.querySelectorAll<HTMLButtonElement>('[data-pick-merchant]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      deps.onPlayClick();
-      deps.setSelectedMerchantId(btn.dataset.pickMerchant ?? null);
       renderTradeModal(content, deps);
     });
   });
@@ -630,6 +831,137 @@ export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): vo
     }
   });
 
+  // Expedition steppers & dispatch handlers
+  const updateExpRowInPlace = (res: ResourceType, side: 'sell' | 'buy') => {
+    const curState = deps.getState();
+    const curCart = deps.getCart(EXPEDITION_CART_KEY);
+    const { sellPrice, buyPrice } = getExpeditionPrice(curState, res);
+    if (side === 'sell') {
+      const qty = curCart.sell[res] ?? 0;
+      const valEl = content.querySelector<HTMLElement>(`[data-exp-sell-val="${res}"]`);
+      const subEl = content.querySelector<HTMLElement>(`[data-exp-sell-sub="${res}"]`);
+      if (valEl) valEl.textContent = String(qty);
+      if (subEl) subEl.textContent = qty > 0 ? `+${qty * sellPrice}💰` : '—';
+    } else {
+      const qty = curCart.buy[res] ?? 0;
+      const valEl = content.querySelector<HTMLElement>(`[data-exp-buy-val="${res}"]`);
+      const subEl = content.querySelector<HTMLElement>(`[data-exp-buy-sub="${res}"]`);
+      if (valEl) valEl.textContent = String(qty);
+      if (subEl) subEl.textContent = qty > 0 ? `-${qty * buyPrice}💰` : '—';
+    }
+    patchExpeditionFooterInPlace(content, curState, curCart);
+  };
+
+  content.querySelectorAll<HTMLButtonElement>('[data-exp-sell]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const res = btn.dataset.expSell as ResourceType;
+      const delta = Number(btn.dataset.delta);
+      const curState = deps.getState();
+      const curCart = deps.getCart(EXPEDITION_CART_KEY);
+      const es = getExpeditionStats(curState);
+      const avail = getAvailableSellStock(curState, res);
+      const otherSell = Object.entries(curCart.sell).reduce(
+        (acc, [k, v]) => acc + (k === res ? 0 : Math.floor(v ?? 0)),
+        0
+      );
+      const maxQty = Math.max(0, Math.min(avail, es.cargoCapacity - otherSell));
+      const next = Math.max(0, Math.min(maxQty, (curCart.sell[res] ?? 0) + delta));
+      if (next <= 0) delete curCart.sell[res];
+      else curCart.sell[res] = next;
+      deps.setCart(EXPEDITION_CART_KEY, curCart);
+      deps.onPlayClick();
+      updateExpRowInPlace(res, 'sell');
+    });
+  });
+
+  content.querySelectorAll<HTMLButtonElement>('[data-exp-sell-max]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const res = btn.dataset.expSellMax as ResourceType;
+      const curState = deps.getState();
+      const curCart = deps.getCart(EXPEDITION_CART_KEY);
+      const es = getExpeditionStats(curState);
+      const avail = getAvailableSellStock(curState, res);
+      const otherSell = Object.entries(curCart.sell).reduce(
+        (acc, [k, v]) => acc + (k === res ? 0 : Math.floor(v ?? 0)),
+        0
+      );
+      const maxQty = Math.max(0, Math.min(avail, es.cargoCapacity - otherSell));
+      if (maxQty <= 0) delete curCart.sell[res];
+      else curCart.sell[res] = maxQty;
+      deps.setCart(EXPEDITION_CART_KEY, curCart);
+      deps.onPlayClick();
+      updateExpRowInPlace(res, 'sell');
+    });
+  });
+
+  content.querySelectorAll<HTMLButtonElement>('[data-exp-buy]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const res = btn.dataset.expBuy as ResourceType;
+      const delta = Number(btn.dataset.delta);
+      const curState = deps.getState();
+      const curCart = deps.getCart(EXPEDITION_CART_KEY);
+      const es = getExpeditionStats(curState);
+      const otherBuy = Object.entries(curCart.buy).reduce(
+        (acc, [k, v]) => acc + (k === res ? 0 : Math.floor(v ?? 0)),
+        0
+      );
+      const maxByCap = Math.max(0, es.cargoCapacity - otherBuy);
+      const next = Math.max(0, Math.min(maxByCap, (curCart.buy[res] ?? 0) + delta));
+      if (next <= 0) delete curCart.buy[res];
+      else curCart.buy[res] = next;
+      deps.setCart(EXPEDITION_CART_KEY, curCart);
+      deps.onPlayClick();
+      updateExpRowInPlace(res, 'buy');
+    });
+  });
+
+  content.querySelectorAll<HTMLButtonElement>('[data-exp-buy-max]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const res = btn.dataset.expBuyMax as ResourceType;
+      const curState = deps.getState();
+      const curCart = deps.getCart(EXPEDITION_CART_KEY);
+      const es = getExpeditionStats(curState);
+      const { buyPrice } = getExpeditionPrice(curState, res);
+      const otherBuy = Object.entries(curCart.buy).reduce(
+        (acc, [k, v]) => acc + (k === res ? 0 : Math.floor(v ?? 0)),
+        0
+      );
+      const maxByCap = Math.max(0, es.cargoCapacity - otherBuy);
+      const whSpace = Math.max(0, getWarehouseCapacity(curState) - getTotalStoredResources(curState));
+      const sellTotal = Object.values(curCart.sell).reduce((a, b) => a + Math.floor(b ?? 0), 0);
+      const maxByWh = Math.max(0, whSpace + sellTotal - otherBuy);
+      const otherGold = Object.entries(curCart.buy).reduce((acc, [k, v]) => {
+        if (k === res || !v) return acc;
+        return acc + getExpeditionPrice(curState, k as ResourceType).buyPrice * v;
+      }, 0);
+      const afford = Math.max(
+        0,
+        Math.floor((curState.resources.gold - es.baseEscortFee - otherGold) / (buyPrice + 0.5))
+      );
+      const maxQty = Math.max(0, Math.min(maxByCap, maxByWh, afford));
+      if (maxQty <= 0) delete curCart.buy[res];
+      else curCart.buy[res] = maxQty;
+      deps.setCart(EXPEDITION_CART_KEY, curCart);
+      deps.onPlayClick();
+      updateExpRowInPlace(res, 'buy');
+    });
+  });
+
+  content.querySelector('#exp-cart-clear')?.addEventListener('click', () => {
+    deps.onPlayClick();
+    const empty: TradeCart = { sell: {}, buy: {} };
+    deps.setCart(EXPEDITION_CART_KEY, empty);
+    renderTradeModal(content, deps);
+  });
+
+  content.querySelector('#exp-cart-confirm')?.addEventListener('click', () => {
+    const ok = deps.onDispatchExpedition(deps.getCart(EXPEDITION_CART_KEY));
+    if (ok) {
+      deps.setCart(EXPEDITION_CART_KEY, { sell: {}, buy: {} });
+      renderTradeModal(content, deps);
+    }
+  });
+
   // Auto-trade tab handlers (in-place updates only)
   const updateAutoRowInPlace = (res: ResourceType) => {
     const curState = deps.getState();
@@ -697,6 +1029,7 @@ export function refreshTradeModalLive(
   const banner = content.querySelector<HTMLElement>('#trade-merchant-banner');
   const merchant = resolveActiveMerchant(state, selectedMerchantId);
   if (banner) {
+    banner.setAttribute('data-merchant-key', merchant?.id ?? 'none');
     banner.innerHTML = buildMerchantBannerHtml(state, merchant?.id ?? null);
   }
 
@@ -745,6 +1078,14 @@ export function refreshTradeModalLive(
     }
 
     patchFooterInPlace(content, state, cart, merchant.id);
+  } else if (tab === 'expedition') {
+    for (const r of TRADEABLE_RESOURCES) {
+      const avEl = content.querySelector<HTMLElement>(`[data-esell-avail="${r}"]`);
+      const whEl = content.querySelector<HTMLElement>(`[data-ebuy-wh="${r}"]`);
+      if (avEl) avEl.textContent = `可派 ${getAvailableSellStock(state, r)}`;
+      if (whEl) whEl.textContent = `倉庫 ${state.resources[r] ?? 0}`;
+    }
+    patchExpeditionFooterInPlace(content, state, cart);
   } else if (tab === 'auto') {
     for (const r of TRADEABLE_RESOURCES) {
       const invEl = content.querySelector<HTMLElement>(`[data-auto-inv="${r}"]`);
