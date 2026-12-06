@@ -23,6 +23,9 @@ export interface NewGameOptions {
   townName?: string;
 }
 
+export type WeatherType = 'clear' | 'rain' | 'drought';
+export type StoragePoolType = 'general' | 'grain' | 'cellar' | 'metal';
+
 export type ResourceType =
   | 'water'
   | 'log'
@@ -55,6 +58,9 @@ export type ResourceType =
   | 'candles'
   | 'milk'
   | 'cheese'
+  | 'fertilizer'
+  | 'soap'
+  | 'baskets'
   | 'wool'
   | 'fabric'
   | 'clothes'
@@ -78,6 +84,8 @@ export type BuildingType =
   | 'well'
   | 'fire_tower'
   | 'repair_workshop'
+  | 'compost_yard'
+  | 'bathhouse'
   | 'herbary'
   | 'infirmary'
   | 'tavern'
@@ -111,6 +119,8 @@ export type BuildingType =
   | 'brewery'
   | 'winery'
   | 'chandler'
+  | 'soap_works'
+  | 'basket_shop'
   | 'cheese_dairy'
   | 'weaver'
   | 'tailor'
@@ -122,8 +132,12 @@ export type BuildingType =
   | 'fletcher'
   | 'armory'
   | 'warehouse'
+  | 'granary'
+  | 'cellar'
+  | 'treasury_vault'
   | 'market'
   | 'trading_post'
+  | 'exchequer'
   | 'town_hall';
 
 export type ToolMode =
@@ -216,6 +230,8 @@ export interface BuildingDef {
   workersNeeded: number;
   housingCapacity: number;
   storageCapacity?: number;
+  storagePool?: StoragePoolType;
+  goldCapacity?: number;
   fireProtectionRadius?: number;
   fireRisk?: number;
   fatigueTier?: FatigueTier;
@@ -229,6 +245,8 @@ export interface BuildingDef {
   requiresWaterAdjacent?: boolean;
   requiresDeposit?: DepositType | DepositType[];
   happinessBonus?: number;
+  happinessCap?: number;
+  sanitationPower?: number;
   serviceCapacity?: number;
   dailyCommerceGold?: number;
   icon: string;
@@ -253,6 +271,8 @@ export interface BuildingInstance {
   upgradeProgress?: number; // 0..1
   upgradeDurationSec?: number;
   condition?: number; // 0..100 aging/structural durability
+  soilFertility?: number; // 0..100 for farm/vineyard/herb_garden
+  pestDaysLeft?: number; // >0 when suffering crop pests/blight
   isOnFire?: boolean;
   fireProgress?: number; // 0..100 (reaches 100 -> damaged & paused)
   isDamaged?: boolean;
@@ -394,8 +414,40 @@ export type GlobalResources = Record<ResourceType, number> & {
   gold: number;
 };
 
+export type MoralePillarId =
+  | 'food'
+  | 'safety'
+  | 'dailyGoods'
+  | 'luxury'
+  | 'faith'
+  | 'entertainment';
+
+export interface MoralePillarDetail {
+  id: MoralePillarId;
+  icon: string;
+  label: string;
+  score: number; // realized contribution after scaling & caps
+  maxScore: number;
+  coveragePct: number; // 0..100 fulfillment percentage
+  summary: string;
+  hint?: string;
+}
+
+export interface MoraleBreakdownSnapshot {
+  baseHappiness: number;
+  avgHouseLevel: number;
+  housingExpectationPenalty: number;
+  taxDelta: number;
+  inflationPenalty: number;
+  crowdingPenalty: number;
+  sanitationPenalty: number;
+  pillars: MoralePillarDetail[];
+  netTarget: number;
+}
+
 export interface EconomyState {
   taxLevel: TaxLevelId;
+  taxRatePct?: number; // 0..180 continuous slider % (default 100)
   happiness: number;
   targetHappiness: number;
   foodSatisfaction: number;
@@ -404,6 +456,10 @@ export interface EconomyState {
   fedCountThisDay: number;
   hungryCountThisDay: number;
   toolWearAccum?: number;
+  basketWearAccum?: number;
+  inflationPct?: number; // 0..60 economic inflation %
+  sanitationPct?: number; // 0..100 town cleanliness %
+  autoRecastThresholdPct?: number; // 0 = off, else e.g. 85% vault threshold
   totalTaxCollected?: number;
   totalTradeGold?: number;
 }
@@ -519,6 +575,8 @@ export interface GameState {
   day: number;
   dayProgress: number;
   season: SeasonType;
+  weather?: WeatherType;
+  weatherRainStreak?: number;
   year: number;
   festivalBuffDays?: number;
   festivalTheme?: string;

@@ -14,7 +14,7 @@ import {
 } from '../core/types';
 import { EventBus } from '../core/EventBus';
 import { RESOURCES, RESOURCE_LIST } from './ResourceDef';
-import { getTotalStoredResources, getWarehouseCapacity } from './BuildingSystem';
+import { addGoldCapped, getTotalStoredResources, getWarehouseCapacity } from './BuildingSystem';
 import { createDefaultTradeState } from './GameState';
 
 interface MerchantArchetypeSpec {
@@ -348,13 +348,19 @@ function buildMerchantInstance(
   const sellShift = (state.day + slotIndex * 2) % spec.sellPool.length;
   const buyShift = (state.day + 1 + slotIndex * 2) % spec.buyPool.length;
 
+  const rawInf = Math.max(0, state.economy.inflationPct ?? 0);
+  const exchActive = state.buildings.some(
+    (b) => b.type === 'exchequer' && b.isConstructed && !b.isDamaged && !b.isOnFire && b.assignedWorkerIds.length > 0
+  );
+  const infMult = 1 + (exchActive ? rawInf * 0.5 : rawInf) / 100;
+
   const selling: MerchantSellOffer[] = [];
   const requested = state.trade?.requestedResources ?? [];
   if (slotIndex === 0 && requested.length > 0) {
     for (const res of requested) {
       if (RESOURCES[res].nonWarehouse) continue;
       const base = RESOURCES[res].basePrice ?? 5;
-      const price = Math.max(2, Math.round(base * 1.12));
+      const price = Math.max(2, Math.round(base * 1.12 * infMult));
       const { sellStock } = getBaseQuotaForResource(res);
       const maxStock = Math.max(6, Math.round(sellStock * scale * 1.5));
       selling.push({
@@ -371,7 +377,7 @@ function buildMerchantInstance(
     if (selling.some((s) => s.resource === res)) continue;
     const base = RESOURCES[res].basePrice ?? 5;
     const isDiscount = i % 2 === 0;
-    const price = Math.max(2, Math.round(base * (isDiscount ? 0.88 : 1.18)));
+    const price = Math.max(2, Math.round(base * (isDiscount ? 0.88 : 1.18) * infMult));
     const { sellStock } = getBaseQuotaForResource(res);
     const maxStock = Math.max(4, Math.round(sellStock * scale));
     selling.push({
@@ -686,9 +692,9 @@ export function executeTradeCart(
     const instantTaken = deductStagedFromTradingPosts(state, line.resource, line.qty);
     if (instantTaken > 0) {
       const earned = instantTaken * demand.price;
-      immediateIncome += earned;
-      state.resources.gold += earned;
-      state.economy.totalTradeGold = (state.economy.totalTradeGold ?? 0) + earned;
+      const gRes = addGoldCapped(state, bus, earned);
+      immediateIncome += gRes.added;
+      state.economy.totalTradeGold = (state.economy.totalTradeGold ?? 0) + gRes.added;
     }
 
     const toHaul = line.qty - instantTaken;
@@ -772,11 +778,11 @@ export function onTradingPostDeliveryArrived(
   trade.pendingDeliveries = deliveries.filter((d) => d.qtyRemaining > 0);
 
   if (paid > 0) {
-    state.resources.gold += paid;
-    state.economy.totalTradeGold = (state.economy.totalTradeGold ?? 0) + paid;
+    const gRes = addGoldCapped(state, bus, paid);
+    state.economy.totalTradeGold = (state.economy.totalTradeGold ?? 0) + gRes.added;
     bus.emit('sound:play', 'coin');
     bus.emit('log:message', {
-      message: `🐎 貨物 ${RESOURCES[res].name}×${amount - left} 送抵驛站，商隊撥款 +${paid}💰`,
+      message: `🐎 貨物 ${RESOURCES[res].name}×${amount - left} 送抵驛站，商隊撥款 +${gRes.added}💰`,
       category: 'economy',
     });
   }
@@ -941,11 +947,11 @@ export function tickTradeDaily(state: GameState, bus: EventBus): void {
 
           const earned = qty * demand.price;
           demand.quotaRemaining = Math.max(0, demand.quotaRemaining - qty);
-          state.resources.gold += earned;
-          soldGold += earned;
+          const gRes = addGoldCapped(state, bus, earned);
+          soldGold += gRes.added;
           remainingQuota -= qty;
           trade.dailyUnitsUsed += qty;
-          state.economy.totalTradeGold = (state.economy.totalTradeGold ?? 0) + earned;
+          state.economy.totalTradeGold = (state.economy.totalTradeGold ?? 0) + gRes.added;
         }
       }
     }

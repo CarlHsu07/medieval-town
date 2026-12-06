@@ -7,6 +7,7 @@ import { planRoadPath, findPathToAny } from '../src/world/Pathfinder';
 import { sortIsometricItems } from '../src/world/IsoSort';
 import { createInitialGameState, generateRandomTownName, MEDIEVAL_TOWN_NAMES } from '../src/simulation/GameState';
 import {
+  addGoldCapped,
   cancelBuildingUpgrade,
   canStoreResource,
   completeBuildingConstruction,
@@ -18,8 +19,10 @@ import {
   getArtisanRepairCost,
   getBuildingMaxWorkers,
   getBuildingRequiredInputs,
+  getGoldCapacity,
   getManualRepairCost,
   getRecipeForSlot,
+  getStoragePoolBreakdown,
   getUpgradeCost,
   getUpgradeDurationSec,
   getWarehouseCapacity,
@@ -36,10 +39,17 @@ import {
   tickEnvironmentRegrowth,
   tickFires,
   toggleResourceCapAuto,
+  treatCropPest,
   upgradeBuilding,
 } from '../src/simulation/BuildingSystem';
 import { computeSeasonForDay, syncSeasonState } from '../src/simulation/SeasonSystem';
-import { BUILD_MENU_ORDER, BUILD_UI_CATEGORIES, BUILDINGS } from '../src/simulation/ResourceDef';
+import {
+  BASKET_CARRYABLE_RESOURCES,
+  BUILD_MENU_ORDER,
+  BUILD_UI_CATEGORIES,
+  BUILDINGS,
+  getResourceStoragePool,
+} from '../src/simulation/ResourceDef';
 import {
   getConnectedDepositCluster,
   getForestWoodSummary,
@@ -50,14 +60,23 @@ import {
   isTileWalkable,
 } from '../src/world/WorldMap';
 import { cancelTownieJob, tickTownies } from '../src/simulation/TownieAI';
-import { findBestHaulJob, getNearestFoodHub } from '../src/simulation/LogisticsManager';
+import { findBestHaulJob, getHaulBatchLimit, getNearestFoodHub } from '../src/simulation/LogisticsManager';
 import {
+  COIN_RECAST_COST,
   computeCivicHappinessBonus,
+  computeDetailedMorale,
+  computeSanitationSummary,
+  getEffectiveInflationMult,
+  getEffectiveTaxRatePct,
   getServiceCapacitySummary,
   getToolsEfficiencyInfo,
   getTotalFoodCount,
+  recastGoldToBar,
   setTaxLevel,
+  setTaxRatePct,
   tickEconomy,
+  tickInflationDaily,
+  tickWeatherDaily,
 } from '../src/simulation/EconomySystem';
 import {
   executeManualTrade,
@@ -304,8 +323,8 @@ describe('Phase 2 Civic Happiness & Windmill-Bakery Flour Chain', () => {
       tickEconomy(state, bus, 0.1);
     }
 
-    assert.equal(state.economy.civicBonus, 12, 'Well (+4) + Market (+8) = +12 civic bonus');
-    assert.ok(state.economy.targetHappiness >= 75);
+    assert.equal(state.economy.civicBonus, 8, 'Well (+2) + Market (+5) + Clean Sanitation (+1) = +8 civic bonus');
+    assert.ok(state.economy.targetHappiness >= 70);
   });
 });
 
@@ -348,7 +367,7 @@ describe('v1.3 & v1.6 Complete Medieval Industries (Blacksmith, 3-Stage Textile,
     assert.ok(state.resources.clothes > clothesBefore, 'Weaver -> Tailor chain should produce clothes');
     assert.ok(state.resources.ale > aleBefore, 'Brewery should brew ale using on-demand water from Well');
     assert.equal(state.resources.water, 0, 'Water should stay at wells/workshops and never bloat warehouse');
-    assert.ok(state.economy.civicBonus >= 15, 'Town Hall should contribute +15 civic bonus');
+    assert.ok(state.economy.civicBonus >= 8, 'Town Hall & Sanitation should contribute >= +8 civic bonus');
   });
 });
 
@@ -1664,5 +1683,292 @@ describe('v2.6.0 Grape/Bee/Dairy Chains, Trade Wishlist/Multi-Post, Underground 
     }
   });
 });
+
+describe('v2.7.0 Vineyard Bugfix, 6-Pillar Morale, Sanitation, Farm Ecology, Tax Slider & Vault Economics', () => {
+  const clearGrassPlot = (state: ReturnType<typeof makeTestState>, x: number, y: number, w = 4, h = 4) => {
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) {
+        const t = getTile(state, x + dx, y + dy);
+        if (t) {
+          t.terrain = 'grass';
+          t.buildingId = null;
+          t.hasRoad = false;
+          t.roadTier = 0;
+        }
+      }
+    }
+  };
+
+  it('vineyard, apiary, and dairy_farm produce grapes/honey/milk without sending workers to chop trees', () => {
+    const state = makeTestState();
+    const bus = new EventBus();
+    state.resources.gold = 1200;
+    state.resources.log = 20;
+    state.resources.plank = 30;
+    state.resources.stone = 20;
+    state.resources.bread = 25;
+
+    // Ensure nearby forest tiles exist so a buggy isGatherer would trigger WALK_TO_CHOP
+    for (let y = 4; y <= 6; y++) {
+      for (let x = 4; x <= 6; x++) {
+        const t = getTile(state, x, y)!;
+        if (!t.buildingId) {
+          t.terrain = 'forest';
+          t.treeHealth = 100;
+        }
+      }
+    }
+
+    clearGrassPlot(state, 11, 14, 3, 3);
+    clearGrassPlot(state, 11, 17, 3, 3);
+    clearGrassPlot(state, 14, 11, 3, 3);
+
+    assert.equal(placeBuilding(state, bus, 'vineyard', 11, 14), true);
+    assert.equal(placeBuilding(state, bus, 'apiary', 11, 17), true);
+    assert.equal(placeBuilding(state, bus, 'dairy_farm', 14, 11), true);
+    const vy = state.buildings.find((b) => b.type === 'vineyard')!;
+    const ap = state.buildings.find((b) => b.type === 'apiary')!;
+    const df = state.buildings.find((b) => b.type === 'dairy_farm')!;
+    completeBuildingConstruction(state, bus, vy);
+    completeBuildingConstruction(state, bus, ap);
+    completeBuildingConstruction(state, bus, df);
+
+    assert.equal(BUILDINGS.vineyard.isGatherer, undefined);
+    assert.equal(BUILDINGS.apiary.isGatherer, undefined);
+    assert.equal(BUILDINGS.dairy_farm.isGatherer, undefined);
+
+    const grapesBefore = state.resources.grapes ?? 0;
+    const honeyBefore = state.resources.honey ?? 0;
+    const milkBefore = state.resources.milk ?? 0;
+    let sawWoodChopOnNonWoodcutter = false;
+
+    for (let i = 0; i < 1200; i++) {
+      state.tick += 1;
+      tickTownies(state, bus, 0.1);
+      for (const w of state.townies) {
+        if (w.state === 'WALK_TO_CHOP' || w.state === 'CHOPPING') {
+          const wb = state.buildings.find((b) => b.id === w.workBuildingId);
+          if (wb && wb.type !== 'woodcutter') sawWoodChopOnNonWoodcutter = true;
+        }
+      }
+    }
+
+    assert.equal(sawWoodChopOnNonWoodcutter, false, 'Non-woodcutter sites must never chop forest trees');
+    assert.ok((state.resources.grapes ?? 0) + (vy.outputBuffer.grapes ?? 0) > grapesBefore, 'Vineyard must produce grapes');
+    assert.ok((state.resources.honey ?? 0) + (ap.outputBuffer.honey ?? 0) > honeyBefore, 'Apiary must produce honey');
+    assert.ok((state.resources.milk ?? 0) + (df.outputBuffer.milk ?? 0) > milkBefore, 'Dairy farm must produce milk');
+  });
+
+  it('computes sanitation cleanly with compost_yard, bathhouse, and soap, lowering sickness risk', () => {
+    const state = makeTestState();
+    const bus = new EventBus();
+    state.resources.gold = 1200;
+    state.resources.plank = 120;
+    state.resources.stone = 100;
+
+    // Grow population to 30 so starter absorption alone shows strain
+    while (state.townies.length < 30) {
+      state.townies.push({ ...state.townies[0], id: `t_san_${state.townies.length}` });
+    }
+    const baseSan = computeSanitationSummary(state);
+    assert.ok(baseSan.sanitationPct < 50, 'Large town without sanitation should have low sanitation');
+    assert.ok(baseSan.moodDelta < 0, 'Low sanitation should apply negative mood delta');
+
+    clearGrassPlot(state, 6, 7, 3, 3);
+    clearGrassPlot(state, 10, 7, 3, 3);
+    assert.equal(placeBuilding(state, bus, 'compost_yard', 6, 7), true);
+    assert.equal(placeBuilding(state, bus, 'bathhouse', 10, 7), true);
+    const cy = state.buildings.find((b) => b.type === 'compost_yard')!;
+    const bh = state.buildings.find((b) => b.type === 'bathhouse')!;
+    completeBuildingConstruction(state, bus, cy);
+    completeBuildingConstruction(state, bus, bh);
+    cy.assignedWorkerIds.push(state.townies[0].id);
+    bh.assignedWorkerIds.push(state.townies[1].id);
+    state.resources.soap = 6;
+
+    const cleanSan = computeSanitationSummary(state);
+    assert.ok(cleanSan.sanitationPct >= 85, 'Compost + Soap Bathhouse should push sanitation >= 85%');
+    assert.equal(cleanSan.hasSoapBath, true);
+    assert.equal(cleanSan.sickRateMult, 0.6);
+    assert.ok(cleanSan.moodDelta > 0);
+  });
+
+  it('supports crop soil fertility, fertilizer haul, drought mitigation, and herbs pest curing', () => {
+    const state = makeTestState();
+    const bus = new EventBus();
+    state.resources.gold = 1000;
+    state.resources.plank = 100;
+    state.resources.stone = 80;
+    state.resources.herbs = 3;
+    state.resources.fertilizer = 4;
+
+    clearGrassPlot(state, 6, 7, 4, 4);
+    assert.equal(placeBuilding(state, bus, 'farm', 6, 7), true);
+    const farm = state.buildings.find((b) => b.type === 'farm')!;
+    completeBuildingConstruction(state, bus, farm);
+    farm.soilFertility = 35;
+    farm.pestDaysLeft = 2;
+
+    // Priority 1.2 logistics should haul fertilizer to depleted farm
+    const freeCarrier = state.townies.find((t) => (t.roleType ?? 'worker') === 'worker' && t.workBuildingId === null)!;
+    const haulJob = findBestHaulJob(state, freeCarrier);
+    assert.ok(haulJob && haulJob.resource === 'fertilizer', 'Hauler should prioritize fertilizer for low-fertility farm');
+
+    // Herbs cure crop pest
+    assert.equal(treatCropPest(state, bus, farm.id), true);
+    assert.equal(farm.pestDaysLeft, 0);
+    assert.equal(state.resources.herbs, 2);
+
+    // Daily weather tick sets a valid weather state
+    tickWeatherDaily(state, bus);
+    assert.ok(['clear', 'rain', 'drought'].includes(state.weather ?? 'clear'));
+  });
+
+  it('supports 6-pillar morale breakdown, fire_tower anti-spam cap, housing tier expectation, and 0-180% tax slider', () => {
+    const state = makeTestState();
+    const bus = new EventBus();
+    state.resources.gold = 1800;
+    state.resources.plank = 200;
+    state.resources.stone = 200;
+
+    // Build 4 fire towers to verify diminishing + cap of 3 (anti-spam)
+    const coords = [
+      [5, 5],
+      [8, 5],
+      [11, 5],
+      [5, 8],
+    ];
+    for (const [fx, fy] of coords) {
+      clearGrassPlot(state, fx, fy, 2, 2);
+      assert.equal(placeBuilding(state, bus, 'fire_tower', fx, fy), true);
+      const ft = state.buildings.find((b) => b.type === 'fire_tower' && b.x === fx && b.y === fy)!;
+      completeBuildingConstruction(state, bus, ft);
+    }
+
+    const morale1 = computeDetailedMorale(state);
+    assert.equal(morale1.pillars.length, 6, 'Morale breakdown should expose 6 pillars');
+    const safety1 = morale1.pillars.find((p) => p.id === 'safety')!;
+    // Build a 5th fire tower; safety score must remain identical because fire_tower happinessCap is 3
+    clearGrassPlot(state, 8, 8, 2, 2);
+    assert.equal(placeBuilding(state, bus, 'fire_tower', 8, 8), true);
+    const ft5 = state.buildings.find((b) => b.type === 'fire_tower' && b.x === 8 && b.y === 8)!;
+    completeBuildingConstruction(state, bus, ft5);
+    const morale2 = computeDetailedMorale(state);
+    const safety2 = morale2.pillars.find((p) => p.id === 'safety')!;
+    assert.equal(safety2.score, safety1.score, 'Spamming extra fire towers must not stack morale past cap');
+
+    // Upgrading townhouses increases housing expectations
+    for (const b of state.buildings) {
+      if (b.type === 'townhouse') b.level = 3;
+    }
+    const moraleUpgraded = computeDetailedMorale(state);
+    assert.ok(moraleUpgraded.housingExpectationPenalty >= 15, 'Lv.3 houses must demand higher living standards');
+
+    // Tax slider 0% vs 180%
+    setTaxRatePct(state, bus, 0);
+    assert.equal(getEffectiveTaxRatePct(state), 0);
+    const moraleZeroTax = computeDetailedMorale(state);
+    assert.equal(moraleZeroTax.taxDelta, 24);
+
+    setTaxRatePct(state, bus, 180);
+    assert.equal(getEffectiveTaxRatePct(state), 180);
+    const moraleMaxTax = computeDetailedMorale(state);
+    assert.ok(moraleMaxTax.taxDelta < -25);
+  });
+
+  it('doubles carry capacity with baskets on whitelist items and routes grain/cellar/metal storage pools', () => {
+    const state = makeTestState();
+    const bus = new EventBus();
+    state.resources.gold = 2000;
+    state.resources.plank = 200;
+    state.resources.stone = 200;
+    state.resources.iron_ingot = 30;
+
+    state.resources.baskets = 0;
+    assert.equal(getHaulBatchLimit(state, 'grapes', 2), 2);
+    state.resources.baskets = 5;
+    assert.equal(BASKET_CARRYABLE_RESOURCES.has('grapes'), true);
+    assert.equal(BASKET_CARRYABLE_RESOURCES.has('iron_ingot'), false);
+    assert.equal(BASKET_CARRYABLE_RESOURCES.has('wine'), false);
+    assert.equal(getHaulBatchLimit(state, 'grapes', 2), 4, 'Baskets double batch haul for carryable items');
+    assert.equal(getHaulBatchLimit(state, 'iron_ingot', 2), 2, 'Baskets do not double heavy metal bars');
+
+    assert.equal(getResourceStoragePool('wheat'), 'grain');
+    assert.equal(getResourceStoragePool('wine'), 'cellar');
+    assert.equal(getResourceStoragePool('gold_bar'), 'metal');
+    assert.equal(getResourceStoragePool('plank'), 'general');
+
+    clearGrassPlot(state, 5, 5, 3, 3);
+    clearGrassPlot(state, 9, 5, 3, 3);
+    clearGrassPlot(state, 5, 9, 3, 3);
+    assert.equal(placeBuilding(state, bus, 'granary', 5, 5), true);
+    assert.equal(placeBuilding(state, bus, 'cellar', 9, 5), true);
+    assert.equal(placeBuilding(state, bus, 'treasury_vault', 5, 9), true);
+    for (const b of state.buildings) {
+      if (b.type === 'granary' || b.type === 'cellar' || b.type === 'treasury_vault') {
+        completeBuildingConstruction(state, bus, b);
+      }
+    }
+
+    const pools = getStoragePoolBreakdown(state);
+    assert.ok(pools.grain.cap >= 260, 'Granary provides dedicated grain pool capacity');
+    assert.ok(pools.cellar.cap >= 180, 'Cellar provides dedicated cellar pool capacity');
+    assert.ok(pools.metal.cap >= 220, 'Treasury Vault provides dedicated metal pool capacity');
+  });
+
+  it('enforces 1000+2000+2500 gold vault capacity, tracks inflation, and allows Exchequer coin recasting', () => {
+    const state = makeTestState();
+    const bus = new EventBus();
+    assert.equal(getGoldCapacity(state), 1000, 'Starter town without town_hall/vault starts with 1000 gold cap');
+
+    state.resources.gold = 900;
+    const capRes = addGoldCapped(state, bus, 300);
+    assert.equal(capRes.added, 100);
+    assert.equal(capRes.overflow, 200);
+    assert.equal(state.resources.gold, 1000);
+
+    state.resources.plank = 200;
+    state.resources.stone = 200;
+    state.resources.iron_ingot = 30;
+    state.resources.gold = 2000;
+
+    clearGrassPlot(state, 5, 5, 3, 3);
+    assert.equal(placeBuilding(state, bus, 'town_hall', 5, 5), true);
+    const th = state.buildings.find((b) => b.type === 'town_hall')!;
+    completeBuildingConstruction(state, bus, th);
+    assert.equal(getGoldCapacity(state), 3000, 'Base 1000 + Town Hall 2000 = 3000 gold cap');
+
+    clearGrassPlot(state, 9, 5, 3, 3);
+    clearGrassPlot(state, 5, 9, 3, 3);
+    assert.equal(placeBuilding(state, bus, 'treasury_vault', 9, 5), true);
+    assert.equal(placeBuilding(state, bus, 'exchequer', 5, 9), true);
+    const tv = state.buildings.find((b) => b.type === 'treasury_vault')!;
+    const ex = state.buildings.find((b) => b.type === 'exchequer')!;
+    completeBuildingConstruction(state, bus, tv);
+    completeBuildingConstruction(state, bus, ex);
+    assert.equal(getGoldCapacity(state), 5500, 'Base 1000 + Town Hall 2000 + Vault 2500 = 5500 gold cap');
+
+    // Recasting requires assigned official in Exchequer
+    state.resources.gold = 5000;
+    state.economy.inflationPct = 20;
+    assert.equal(recastGoldToBar(state, bus, 1), false, 'Idle exchequer without official cannot recast');
+    assert.ok(getEffectiveInflationMult(state) > 1.15);
+
+    ex.assignedWorkerIds.push(state.townies[0].id);
+    assert.ok(getEffectiveInflationMult(state) <= 1.11, 'Staffed exchequer halves effective inflation impact');
+    const goldBefore = state.resources.gold;
+    const barsBefore = state.resources.gold_bar ?? 0;
+    assert.equal(recastGoldToBar(state, bus, 1), true);
+    assert.equal(state.resources.gold, goldBefore - COIN_RECAST_COST);
+    assert.equal(state.resources.gold_bar, barsBefore + 1);
+    assert.equal(state.economy.inflationPct, 14, 'Recasting 1 gold bar reduces inflation by 6%');
+
+    // Auto-recast threshold triggers during tickInflationDaily
+    state.economy.autoRecastThresholdPct = 80;
+    tickInflationDaily(state, bus);
+    assert.equal(state.resources.gold_bar, barsBefore + 2, 'Auto-recast should trigger above 80% capacity');
+  });
+});
+
 
 

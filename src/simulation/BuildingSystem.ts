@@ -7,10 +7,11 @@ import {
   NamedBuildingRecipe,
   ResourceCost,
   ResourceType,
+  StoragePoolType,
 } from '../core/types';
 import { EventBus } from '../core/EventBus';
 import { getSeasonModifiers } from './SeasonSystem';
-import { BUILDINGS, RESOURCES } from './ResourceDef';
+import { BUILDINGS, getResourceStoragePool, RESOURCES } from './ResourceDef';
 import { createBuildingInstance, spawnTownie } from './GameState';
 import {
   getTile,
@@ -203,17 +204,73 @@ export function setBuildingSlotRecipe(
   return true;
 }
 
-export function getWarehouseCapacity(state: GameState): number {
-  let cap = 0;
+export interface StoragePoolBreakdown {
+  general: { used: number; cap: number };
+  grain: { used: number; cap: number };
+  cellar: { used: number; cap: number };
+  metal: { used: number; cap: number };
+  totalUsed: number;
+  totalCap: number;
+}
+
+export function getStoragePoolBreakdown(state: GameState): StoragePoolBreakdown {
+  const caps: Record<StoragePoolType, number> = {
+    general: 0,
+    grain: 0,
+    cellar: 0,
+    metal: 0,
+  };
   for (const b of state.buildings) {
     if (!b.isConstructed || b.isDamaged) continue;
-    const base = BUILDINGS[b.type].storageCapacity ?? 0;
-    if (base > 0) {
-      const step = b.type === 'warehouse' ? 160 : 80;
-      cap += base + Math.max(0, (b.level ?? 1) - 1) * step;
-    }
+    const def = BUILDINGS[b.type];
+    const base = def.storageCapacity ?? 0;
+    if (base <= 0) continue;
+    const pool = def.storagePool ?? 'general';
+    const step =
+      b.type === 'warehouse'
+        ? 160
+        : b.type === 'granary'
+          ? 180
+          : b.type === 'cellar'
+            ? 130
+            : b.type === 'treasury_vault'
+              ? 140
+              : 80;
+    caps[pool] += base + Math.max(0, (b.level ?? 1) - 1) * step;
   }
-  return Math.max(320, cap);
+  caps.general = Math.max(320, caps.general);
+
+  const rawUsed: Record<StoragePoolType, number> = {
+    general: 0,
+    grain: 0,
+    cellar: 0,
+    metal: 0,
+  };
+  for (const r of ALL_RESOURCE_KEYS) {
+    if (RESOURCES[r].nonWarehouse) continue;
+    const pool = getResourceStoragePool(r);
+    rawUsed[pool] += state.resources[r] ?? 0;
+  }
+
+  const grainOverflow = Math.max(0, rawUsed.grain - caps.grain);
+  const cellarOverflow = Math.max(0, rawUsed.cellar - caps.cellar);
+  const metalOverflow = Math.max(0, rawUsed.metal - caps.metal);
+  const generalEffective = rawUsed.general + grainOverflow + cellarOverflow + metalOverflow;
+  const totalUsed = rawUsed.general + rawUsed.grain + rawUsed.cellar + rawUsed.metal;
+  const totalCap = caps.general + caps.grain + caps.cellar + caps.metal;
+
+  return {
+    general: { used: generalEffective, cap: caps.general },
+    grain: { used: Math.min(rawUsed.grain, caps.grain), cap: caps.grain },
+    cellar: { used: Math.min(rawUsed.cellar, caps.cellar), cap: caps.cellar },
+    metal: { used: Math.min(rawUsed.metal, caps.metal), cap: caps.metal },
+    totalUsed,
+    totalCap,
+  };
+}
+
+export function getWarehouseCapacity(state: GameState): number {
+  return getStoragePoolBreakdown(state).totalCap;
 }
 
 export function getTotalStoredResources(state: GameState): number {
@@ -235,10 +292,93 @@ export function canStoreResource(state: GameState, res: ResourceType): boolean {
     getPerResourceCap(state),
     state.resourceCaps?.[res] ?? Infinity
   );
-  return (
-    getTotalStoredResources(state) < getWarehouseCapacity(state) &&
-    (state.resources[res] ?? 0) < effectiveCap
-  );
+  if ((state.resources[res] ?? 0) >= effectiveCap) return false;
+
+  const breakdown = getStoragePoolBreakdown(state);
+  const pool = getResourceStoragePool(res);
+  if (pool !== 'general' && breakdown[pool].cap > 0 && breakdown[pool].used < breakdown[pool].cap) {
+    return true;
+  }
+  return breakdown.general.used < breakdown.general.cap;
+}
+
+export const INITIAL_GOLD_CAPACITY = 1000;
+
+export function getGoldCapacity(state: GameState): number {
+  let cap = INITIAL_GOLD_CAPACITY;
+  for (const b of state.buildings) {
+    if (!b.isConstructed || b.isDamaged) continue;
+    const lvl = b.level ?? 1;
+    if (b.type === 'town_hall') {
+      cap += 2000 + Math.max(0, lvl - 1) * 1250;
+    } else if (b.type === 'treasury_vault') {
+      cap += lvl === 1 ? 2500 : lvl === 2 ? 5000 : 8000;
+    }
+  }
+  return cap;
+}
+
+export function addGoldCapped(
+  state: GameState,
+  bus: EventBus | undefined,
+  amount: number
+): { added: number; overflow: number } {
+  if (amount <= 0) {
+    state.resources.gold = Math.max(0, state.resources.gold + amount);
+    return { added: amount, overflow: 0 };
+  }
+  const cap = getGoldCapacity(state);
+  const space = Math.max(0, cap - state.resources.gold);
+  const added = Math.min(amount, space);
+  const overflow = amount - added;
+  state.resources.gold += added;
+  if (overflow > 0) {
+    state.economy.inflationPct = Math.min(60, (state.economy.inflationPct ?? 0) + Math.min(2, overflow * 0.02));
+    if (bus && state.tick % 20 === 0) {
+      bus.emit('log:message', {
+        message: `🏦 金幣已達庫容上限 (${cap}💰)！多餘的 ${Math.round(overflow)} 金幣溢流無法入庫，請興建「皇家金庫」或透過「度支財政署」重鑄金條！`,
+        category: 'alert',
+      });
+    }
+  }
+  return { added, overflow };
+}
+
+export function treatCropPest(
+  state: GameState,
+  bus: EventBus,
+  buildingId: string
+): boolean {
+  const b = state.buildings.find((x) => x.id === buildingId);
+  if (!b || (b.pestDaysLeft ?? 0) <= 0) return false;
+  if ((state.resources.herbs ?? 0) < 1) {
+    bus.emit('log:message', {
+      message: '🌿 藥草庫存不足（需要 1 藥草方可替農田驅蟲）',
+      category: 'alert',
+    });
+    bus.emit('sound:play', 'alert');
+    return false;
+  }
+  state.resources.herbs -= 1;
+  b.pestDaysLeft = 0;
+  if (b.statusText.includes('蟲害')) {
+    b.statusText = '🌿 已完成藥草驅蟲';
+  }
+  bus.emit('floating:spawn', {
+    gx: b.x + b.width * 0.5,
+    gy: b.y + b.height * 0.5,
+    text: '🌿 驅蟲成功!',
+    color: '#86efac',
+  });
+  bus.emit('log:message', {
+    message: `🌿 已使用 1 份藥草為「${BUILDINGS[b.type].name}」徹底清除病蟲害！`,
+    category: 'production',
+    gx: b.x + b.width * 0.5,
+    gy: b.y + b.height * 0.5,
+  });
+  bus.emit('sound:play', 'click');
+  bus.emit('hud:update');
+  return true;
 }
 
 export function discardResource(
@@ -1406,6 +1546,15 @@ export function scanBuildingHotspots(state: GameState): BuildingHotspot[] {
       });
       continue;
     }
+    if (b.isConstructed && (b.pestDaysLeft ?? 0) > 0) {
+      list.push({
+        ...base,
+        kind: 'aging',
+        priority: 3,
+        detail: `🐛 農田發生病蟲害（剩 ${b.pestDaysLeft} 天 · 可用藥草驅蟲）`,
+      });
+      continue;
+    }
     if ((!b.isConstructed || b.isUpgrading) && !hasAllSiteMaterials(b) && freeCarriers === 0) {
       list.push({
         ...base,
@@ -1511,6 +1660,17 @@ export function syncSeasonalFestivalRotation(
             : aleOrWheatOk
               ? 'tavern_ale'
               : b.selectedRecipeId ?? 'tavern_ale';
+      }
+    } else if (b.type === 'bathhouse') {
+      const soapOk =
+        hasStock('soap', 1, b) && (hasStock('charcoal', 1, b) || hasStock('log', 2, b));
+      const basicOk = hasStock('log', 2, b);
+      if (forceSeasonAlign || !currentReady(b)) {
+        b.selectedRecipeId = soapOk
+          ? 'bath_soap'
+          : basicOk
+            ? 'bath_basic'
+            : b.selectedRecipeId ?? 'bath_soap';
       }
     }
     if (b.selectedRecipeId && b.selectedRecipeId !== prevId && b.slotRecipes) {

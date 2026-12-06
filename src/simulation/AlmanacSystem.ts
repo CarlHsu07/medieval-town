@@ -1,6 +1,7 @@
 import { GameState, SeasonType } from '../core/types';
 import { EventBus } from '../core/EventBus';
 import { RESOURCE_LIST } from './ResourceDef';
+import { addGoldCapped } from './BuildingSystem';
 import { createDefaultAlmanacState, spawnTownie } from './GameState';
 
 export interface MilestoneDef {
@@ -224,7 +225,7 @@ export function tickAlmanacDaily(state: GameState, bus: EventBus): void {
     if (state.almanac.unlockedMilestones.includes(m.id)) continue;
     if (m.check(state)) {
       state.almanac.unlockedMilestones.push(m.id);
-      if (m.rewardGold > 0) state.resources.gold += m.rewardGold;
+      if (m.rewardGold > 0) addGoldCapped(state, bus, m.rewardGold);
       if (m.rewardTools) state.resources.tools += m.rewardTools;
       appendChronicle(state, `🏆 城鎮晉升為「${m.title}」！獲得獎勵 💰${m.rewardGold}`);
       bus.emit('sound:play', 'coin');

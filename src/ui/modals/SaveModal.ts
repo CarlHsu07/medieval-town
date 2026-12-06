@@ -134,21 +134,52 @@ export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps)
   const cloudUser = getCurrentCloudUser();
   const diffLabel = (d?: string) => (d === 'easy' ? '寬裕' : d === 'hard' ? '艱困' : '標準');
 
-  const renderRow = (slotId: string, defaultLabel: string, allowOverwrite: boolean) => {
-    const m = metas[slotId];
+  const buildSlotMetaText = (m: MergedSlotMeta | null) => {
     const sizeText = m?.mapSize ? `${m.mapSize}×${m.mapSize}` : '';
     const diffText = m?.difficulty ? diffLabel(m.difficulty) : '';
     const mapSpec = [sizeText, diffText].filter(Boolean).join('·');
-    const info = m
+    return m
       ? `${mapSpec ? `${mapSpec} ｜ ` : ''}第 ${m.day} 天 ｜ 人口 ${m.population} ｜ 💰${m.gold} ｜ ${m.savedAt}`
       : '（空欄位）';
+  };
+
+  const setBtnSpinner = (btn: HTMLButtonElement, label: string) => {
+    btn.disabled = true;
+    btn.classList.remove('is-success');
+    btn.innerHTML = `<span class="btn-spinner"></span>${label}`;
+  };
+
+  const setBtnDone = (
+    btn: HTMLButtonElement,
+    ok: boolean,
+    okText: string,
+    failText: string,
+    origHtml: string
+  ) => {
+    if (ok) {
+      btn.classList.add('is-success');
+      btn.innerHTML = `✓ ${okText}`;
+    } else {
+      btn.innerHTML = failText;
+    }
+    window.setTimeout(() => {
+      if (!btn.isConnected) return;
+      btn.classList.remove('is-success');
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }, 1500);
+  };
+
+  const renderRow = (slotId: string, defaultLabel: string, allowOverwrite: boolean) => {
+    const m = metas[slotId];
+    const info = buildSlotMetaText(m);
     const slotTitle = m ? `🏰 ${m.townName || '橡木谷鎮'} · ${defaultLabel}` : defaultLabel;
     const badge = m ? formatSyncBadge(m) : '';
     const canUploadLocal = Boolean(
       cloudUser && m && (m.syncStatus === 'local' || m.syncStatus === 'pending')
     );
     return `
-      <div class="save-slot">
+      <div class="save-slot" data-slot-row="${slotId}" data-default-label="${defaultLabel}">
         <div class="save-slot-info">
           <div class="save-slot-title">${slotTitle} ${badge}</div>
           <div class="save-slot-sub">${info}</div>
@@ -180,6 +211,70 @@ export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps)
     </div>
   `;
 
+  const refreshSlotRowInfoInPlace = async (slotId: string) => {
+    const freshMetas = await listAllSlotMeta();
+    Object.assign(metas, freshMetas);
+    const m = freshMetas[slotId] ?? null;
+    const row = bodyEl.querySelector<HTMLElement>(`[data-slot-row="${slotId}"]`);
+    if (!row) return;
+    const defaultLabel = row.dataset.defaultLabel || slotId;
+    const titleEl = row.querySelector<HTMLElement>('.save-slot-title');
+    const subEl = row.querySelector<HTMLElement>('.save-slot-sub');
+    if (titleEl) {
+      const slotTitle = m ? `🏰 ${m.townName || '橡木谷鎮'} · ${defaultLabel}` : defaultLabel;
+      const badge = m ? formatSyncBadge(m) : '';
+      titleEl.innerHTML = `${slotTitle} ${badge}`;
+    }
+    if (subEl) {
+      subEl.textContent = buildSlotMetaText(m);
+    }
+    const btnsEl = row.querySelector<HTMLElement>('.save-slot-btns');
+    if (btnsEl && m) {
+      if (!btnsEl.querySelector(`[data-load-slot="${slotId}"]`)) {
+        const loadBtn = document.createElement('button');
+        loadBtn.className = 'btn-small btn-primary';
+        loadBtn.dataset.loadSlot = slotId;
+        loadBtn.textContent = '讀檔';
+        loadBtn.addEventListener('click', () => handleLoadClick(slotId));
+        btnsEl.appendChild(loadBtn);
+      }
+      const uploadBtn = btnsEl.querySelector<HTMLButtonElement>(`[data-upload-slot="${slotId}"]`);
+      if (uploadBtn && m.syncStatus === 'synced') {
+        window.setTimeout(() => {
+          if (uploadBtn.isConnected) uploadBtn.remove();
+        }, 1500);
+      }
+    }
+  };
+
+  const handleLoadClick = async (slotId: string) => {
+    const meta = metas[slotId];
+    const finishLoad = (loaded: GameState | null) => {
+      if (loaded) {
+        deps.setState(loaded);
+        if (deps.isOnHome()) deps.enterGame();
+        deps.onLog('info', `讀檔成功！已載入「${loaded.townName || '橡木谷鎮'}」`);
+        deps.onClose();
+      } else {
+        deps.onLog('alert', '讀檔失敗：存檔資料異常');
+      }
+    };
+
+    if (meta?.cloudIsNewer) {
+      deps.openConfirmDialog({
+        title: '☁️ 偵測到較新的雲端存檔',
+        body: '雲端上的此欄位進度比本機更新，要下載並載入雲端存檔嗎？',
+        confirmLabel: '載入雲端進度',
+        onConfirm: async () => {
+          finishLoad(await loadFromCloudSlot(slotId));
+        },
+      });
+      return;
+    }
+
+    finishLoad(await loadFromSlot(slotId));
+  };
+
   bodyEl.querySelector('#btn-cloud-signin')?.addEventListener('click', async () => {
     try {
       const user = await signInWithGoogle();
@@ -200,64 +295,60 @@ export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps)
     deps.onRefreshHomeContinue();
   });
 
-  bodyEl.querySelector('#btn-cloud-sync-all')?.addEventListener('click', async () => {
-    const res = await syncAllPendingSlots();
-    deps.onLog(
-      'info',
-      res.failed > 0
-        ? `☁️ 已上傳 ${res.uploaded} 筆存檔，${res.failed} 筆待重試`
-        : `☁️ 雲端同步完成（本次上傳 ${res.uploaded} 筆）`
-    );
-    await renderSaveModal(content, deps);
-    deps.onRefreshHomeContinue();
+  bodyEl.querySelector('#btn-cloud-sync-all')?.addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget as HTMLButtonElement;
+    const origHtml = btn.innerHTML;
+    setBtnSpinner(btn, '同步中');
+    try {
+      const res = await syncAllPendingSlots();
+      deps.onLog(
+        'info',
+        res.failed > 0
+          ? `☁️ 已上傳 ${res.uploaded} 筆存檔，${res.failed} 筆待重試`
+          : `☁️ 雲端同步完成（本次上傳 ${res.uploaded} 筆）`
+      );
+      await Promise.all(
+        [AUTOSAVE_SLOT, ...MANUAL_SLOTS].map((id) => refreshSlotRowInfoInPlace(id))
+      );
+      setBtnDone(btn, res.failed === 0, '已同步', '部分失敗', origHtml);
+      deps.onRefreshHomeContinue();
+    } catch {
+      setBtnDone(btn, false, '已同步', '失敗', origHtml);
+    }
   });
 
   bodyEl.querySelectorAll<HTMLButtonElement>('[data-save-slot]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const ok = await saveToSlot(btn.dataset.saveSlot!, btn.dataset.label!, deps.getState());
-      deps.onLog(ok ? 'info' : 'alert', ok ? `已儲存至「${btn.dataset.label}」` : '存檔失敗');
-      await renderSaveModal(content, deps);
+      const slotId = btn.dataset.saveSlot!;
+      const label = btn.dataset.label!;
+      const origHtml = btn.innerHTML;
+      setBtnSpinner(btn, '存檔中');
+      const ok = await saveToSlot(slotId, label, deps.getState());
+      deps.onLog(ok ? 'info' : 'alert', ok ? `已儲存至「${label}」` : '存檔失敗');
+      if (ok) {
+        await refreshSlotRowInfoInPlace(slotId);
+      }
+      setBtnDone(btn, ok, '已儲存', '失敗', origHtml);
       deps.onRefreshHomeContinue();
     });
   });
 
   bodyEl.querySelectorAll<HTMLButtonElement>('[data-upload-slot]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const ok = await pushLocalSlotToCloud(btn.dataset.uploadSlot!);
+      const slotId = btn.dataset.uploadSlot!;
+      const origHtml = btn.innerHTML;
+      setBtnSpinner(btn, '上傳中');
+      const ok = await pushLocalSlotToCloud(slotId);
       deps.onLog(ok ? 'info' : 'alert', ok ? '☁️ 已上傳至 Google 雲端' : '☁️ 上傳失敗，請檢查網路');
-      await renderSaveModal(content, deps);
+      if (ok) {
+        await refreshSlotRowInfoInPlace(slotId);
+      }
+      setBtnDone(btn, ok, '已上傳', '失敗', origHtml);
     });
   });
 
   bodyEl.querySelectorAll<HTMLButtonElement>('[data-load-slot]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const slotId = btn.dataset.loadSlot!;
-      const meta = metas[slotId];
-      const finishLoad = (loaded: GameState | null) => {
-        if (loaded) {
-          deps.setState(loaded);
-          if (deps.isOnHome()) deps.enterGame();
-          deps.onLog('info', `讀檔成功！已載入「${loaded.townName || '橡木谷鎮'}」`);
-          deps.onClose();
-        } else {
-          deps.onLog('alert', '讀檔失敗：存檔資料異常');
-        }
-      };
-
-      if (meta?.cloudIsNewer) {
-        deps.openConfirmDialog({
-          title: '☁️ 偵測到較新的雲端存檔',
-          body: '雲端上的此欄位進度比本機更新，要下載並載入雲端存檔嗎？',
-          confirmLabel: '載入雲端進度',
-          onConfirm: async () => {
-            finishLoad(await loadFromCloudSlot(slotId));
-          },
-        });
-        return;
-      }
-
-      finishLoad(await loadFromSlot(slotId));
-    });
+    btn.addEventListener('click', () => handleLoadClick(btn.dataset.loadSlot!));
   });
 
   bodyEl.querySelectorAll<HTMLButtonElement>('[data-del-slot]').forEach((btn) => {

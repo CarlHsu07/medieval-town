@@ -1,19 +1,30 @@
 import {
   DAY_DURATION_SEC,
   GameState,
+  MoraleBreakdownSnapshot,
+  MoralePillarDetail,
   ResourceType,
   TAX_LEVELS,
   TaxLevelConfig,
   TaxLevelId,
+  WeatherType,
 } from '../core/types';
 import { EventBus } from '../core/EventBus';
-import { getAgeStageInfo, syncSeasonalFestivalRotation } from './BuildingSystem';
-import { BUILDINGS, RESOURCES } from './ResourceDef';
+import {
+  addGoldCapped,
+  canStoreResource,
+  getAgeStageInfo,
+  getGoldCapacity,
+  getStoragePoolBreakdown,
+  syncSeasonalFestivalRotation,
+} from './BuildingSystem';
+import { BUILDINGS, getResourceStoragePool, RESOURCES } from './ResourceDef';
 import { getSeasonModifiers, syncSeasonState } from './SeasonSystem';
 import { tickTradeDaily } from './TradeSystem';
 import { tickAlmanacDaily, triggerSeasonalEvent } from './AlmanacSystem';
 
 const BASE_TAX_PER_RESIDENT = 3;
+export const COIN_RECAST_COST = 80;
 
 export const FOOD_RESOURCE_KEYS: readonly ResourceType[] = [
   'bread',
@@ -41,6 +52,102 @@ export function getSafePantryBuffer(pop: number): number {
   return Math.max(12, Math.ceil(Math.max(1, pop) * 0.6));
 }
 
+export interface WeatherInfo {
+  id: WeatherType;
+  icon: string;
+  name: string;
+  desc: string;
+  cropSpeedMult: number;
+  fireRiskMult: number;
+}
+
+export function getWeatherInfo(weather?: WeatherType): WeatherInfo {
+  if (weather === 'rain') {
+    return {
+      id: 'rain',
+      icon: '🌧️',
+      name: '細雨潤土',
+      desc: '雨水滋潤作物產速 +20%，火災風險 -45%',
+      cropSpeedMult: 1.2,
+      fireRiskMult: 0.55,
+    };
+  }
+  if (weather === 'drought') {
+    return {
+      id: 'drought',
+      icon: '🏜️',
+      name: '乾燥少雨',
+      desc: '作物缺水產速 0.72×（附近 6 格有水井抗旱 0.92×），火災風險 +35%',
+      cropSpeedMult: 0.72,
+      fireRiskMult: 1.35,
+    };
+  }
+  return {
+    id: 'clear',
+    icon: '🌤️',
+    name: '晴朗和煦',
+    desc: '氣候穩定，作物正常生長',
+    cropSpeedMult: 1.0,
+    fireRiskMult: 1.0,
+  };
+}
+
+export function tickWeatherDaily(state: GameState, bus: EventBus): void {
+  const s = state.season ?? 'spring';
+  if (s === 'winter') {
+    state.weather = 'clear';
+    state.weatherRainStreak = 0;
+  } else {
+    const roll = Math.random();
+    let next: WeatherType = 'clear';
+    if (s === 'spring') {
+      next = roll < 0.45 ? 'rain' : 'clear';
+    } else if (s === 'summer') {
+      next = roll < 0.2 ? 'rain' : roll < 0.4 ? 'drought' : 'clear';
+    } else {
+      next = roll < 0.35 ? 'rain' : roll < 0.45 ? 'drought' : 'clear';
+    }
+    state.weather = next;
+    state.weatherRainStreak = next === 'rain' ? (state.weatherRainStreak ?? 0) + 1 : 0;
+  }
+
+  // Soil recovery & pest evolution on crop buildings
+  const apiaries = state.buildings.filter(
+    (b) => b.type === 'apiary' && b.isConstructed && !b.isDamaged && !b.isOnFire
+  );
+  for (const b of state.buildings) {
+    if (!b.isConstructed) continue;
+    if (b.type !== 'farm' && b.type !== 'vineyard' && b.type !== 'herb_garden') continue;
+
+    b.soilFertility ??= 80;
+    if (s === 'winter') {
+      // Winter fallow natural recovery
+      b.soilFertility = Math.min(100, b.soilFertility + 4);
+      b.pestDaysLeft = 0;
+      continue;
+    }
+
+    if ((b.pestDaysLeft ?? 0) > 0) {
+      b.pestDaysLeft = Math.max(0, (b.pestDaysLeft ?? 0) - 1);
+    } else if (!b.isDamaged && !b.isOnFire && (b.targetWorkers ?? 1) > 0) {
+      const nearApiary = apiaries.some((a) => Math.hypot(a.x - b.x, a.y - b.y) <= 6.5);
+      let pestChance = 0.04;
+      if ((state.weatherRainStreak ?? 0) >= 2) pestChance += 0.04;
+      if (b.soilFertility < 50) pestChance += 0.04;
+      if (nearApiary) pestChance *= 0.45;
+      if (Math.random() < pestChance) {
+        b.pestDaysLeft = 2;
+        bus.emit('log:message', {
+          message: `🐛 「${BUILDINGS[b.type].name}」發生病蟲害（產量減半，可點選地塊以藥草驅蟲）`,
+          category: 'alert',
+          gx: b.x + b.width * 0.5,
+          gy: b.y + b.height * 0.5,
+        });
+      }
+    }
+  }
+}
+
 export function getToolsEfficiencyInfo(state: GameState): {
   mult: number;
   activeSites: number;
@@ -57,6 +164,8 @@ export function getToolsEfficiencyInfo(state: GameState): {
       b.type === 'trading_post' ||
       b.type === 'infirmary' ||
       b.type === 'tavern' ||
+      b.type === 'bathhouse' ||
+      b.type === 'exchequer' ||
       b.type === 'grand_plaza' ||
       b.type === 'arena' ||
       b.type === 'cathedral'
@@ -90,8 +199,54 @@ export function getTaxConfig(id: TaxLevelId): TaxLevelConfig {
   return TAX_LEVELS.find((t) => t.id === id) ?? TAX_LEVELS[2];
 }
 
+const TAX_LEVEL_PCT_MAP: Record<TaxLevelId, number> = {
+  very_low: 50,
+  low: 75,
+  normal: 100,
+  high: 130,
+  very_high: 160,
+};
+
+export function getEffectiveTaxRatePct(state: GameState): number {
+  if (typeof state.economy.taxRatePct === 'number' && Number.isFinite(state.economy.taxRatePct)) {
+    return Math.max(0, Math.min(180, Math.round(state.economy.taxRatePct)));
+  }
+  return TAX_LEVEL_PCT_MAP[state.economy.taxLevel] ?? 100;
+}
+
+export function getTaxHappinessDelta(taxRatePct: number): number {
+  const p = Math.max(0, Math.min(180, Math.round(taxRatePct)));
+  if (p === 0) return 24;
+  if (p <= 100) {
+    return Math.round(((100 - p) / 100) * 24);
+  }
+  return -Math.round(Math.pow((p - 100) / 10, 1.32) * 2.1);
+}
+
+export function getTaxRateLabel(taxRatePct: number): string {
+  if (taxRatePct === 0) return '0% 免稅施仁';
+  if (taxRatePct <= 60) return `${taxRatePct}% 輕徭薄賦`;
+  if (taxRatePct <= 100) return `${taxRatePct}% 標準稅制`;
+  if (taxRatePct <= 140) return `${taxRatePct}% 偏高稅負`;
+  return `${taxRatePct}% 苛捐重稅`;
+}
+
+export function setTaxRatePct(state: GameState, bus: EventBus, pct: number): void {
+  const clamped = Math.max(0, Math.min(180, Math.round(pct / 5) * 5));
+  state.economy.taxRatePct = clamped;
+  if (clamped <= 55) state.economy.taxLevel = 'very_low';
+  else if (clamped <= 85) state.economy.taxLevel = 'low';
+  else if (clamped <= 115) state.economy.taxLevel = 'normal';
+  else if (clamped <= 145) state.economy.taxLevel = 'high';
+  else state.economy.taxLevel = 'very_high';
+
+  recalculateTargetHappiness(state);
+  bus.emit('hud:update');
+}
+
 export function setTaxLevel(state: GameState, bus: EventBus, id: TaxLevelId): void {
   state.economy.taxLevel = id;
+  state.economy.taxRatePct = TAX_LEVEL_PCT_MAP[id] ?? 100;
   recalculateTargetHappiness(state);
   bus.emit('hud:update');
 }
@@ -128,7 +283,7 @@ export function getServiceCapacitySummary(state: GameState): ServiceCapacitySumm
     const def = BUILDINGS[b.type];
     if (!def.serviceCapacity) continue;
     const cap = Math.round(def.serviceCapacity * (1 + Math.max(0, (b.level ?? 1) - 1) * 0.6));
-    if (b.type === 'tavern') tavernCap += cap;
+    if (b.type === 'tavern' || b.type === 'bathhouse') tavernCap += cap;
     else if (b.type === 'church' || b.type === 'cathedral') faithCap += cap;
     else if (b.type === 'festival_pillar' || b.type === 'grand_plaza' || b.type === 'arena') {
       festiveCap += cap;
@@ -158,99 +313,470 @@ export function getServiceCapacitySummary(state: GameState): ServiceCapacitySumm
   };
 }
 
-export function computeCivicHappinessBonus(state: GameState): number {
-  let wellBonus = 0;
-  let fireTowerBonus = 0;
-  let herbaryBonus = 0;
-  let infirmaryBonus = 0;
-  let marketBonus = 0;
-  let tavernBonus = 0;
-  let churchBonus = 0;
-  let festivalPillarBonus = 0;
-  let grandPlazaBonus = 0;
-  let arenaBonus = 0;
-  let cathedralBonus = 0;
-  let townHallBonus = 0;
-  let agingPenalty = 0;
-  let hasCathedral = false;
+export interface SanitationSummary {
+  pop: number;
+  pollutionLoad: number;
+  cleaningCapacity: number;
+  sanitationPct: number;
+  compostCount: number;
+  bathhouseCount: number;
+  hasSoapBath: boolean;
+  cobbleDrainBonus: number;
+  sickRateMult: number;
+  moodDelta: number;
+}
+
+export function computeSanitationSummary(state: GameState): SanitationSummary {
+  const pop = Math.max(1, state.townies.length);
+  let smellyIndustryLoad = 0;
+  let compostClean = 0;
+  let compostCount = 0;
+  let bathClean = 0;
+  let bathhouseCount = 0;
+  let wellClean = 0;
+  const hasSoap = (state.resources.soap ?? 0) > 0;
 
   for (const b of state.buildings) {
     if (!b.isConstructed || b.isOnFire || b.isDamaged) continue;
-    agingPenalty += getAgeStageInfo(b.condition ?? 100).moodPenalty;
-    const def = BUILDINGS[b.type];
-    if (b.type === 'cathedral') hasCathedral = true;
-    if (!def.happinessBonus) continue;
-    const lvlMult = 1 + Math.max(0, (b.level ?? 1) - 1) * 0.5;
-    const bonus = Math.round(def.happinessBonus * lvlMult);
-    if (b.type === 'well') wellBonus = Math.min(8, wellBonus + bonus);
-    else if (b.type === 'fire_tower') fireTowerBonus = Math.min(9, fireTowerBonus + bonus);
-    else if (b.type === 'herbary') herbaryBonus = Math.min(18, herbaryBonus + bonus);
-    else if (b.type === 'infirmary') infirmaryBonus = Math.min(18, infirmaryBonus + bonus);
-    else if (b.type === 'market') marketBonus = Math.min(24, marketBonus + bonus);
-    else if (b.type === 'tavern') tavernBonus = Math.min(32, tavernBonus + bonus);
-    else if (b.type === 'church') churchBonus = Math.min(27, churchBonus + bonus);
-    else if (b.type === 'festival_pillar') festivalPillarBonus = Math.min(14, festivalPillarBonus + bonus);
-    else if (b.type === 'grand_plaza') grandPlazaBonus = Math.min(24, grandPlazaBonus + bonus);
-    else if (b.type === 'arena') arenaBonus = Math.min(24, arenaBonus + bonus);
-    else if (b.type === 'cathedral') cathedralBonus = Math.min(36, cathedralBonus + bonus);
-    else if (b.type === 'town_hall') townHallBonus = Math.min(25, townHallBonus + bonus);
+    const lvl = b.level ?? 1;
+    if (b.type === 'pig_farm') smellyIndustryLoad += 6;
+    else if (b.type === 'tannery') smellyIndustryLoad += 8;
+    else if (b.type === 'compost_yard') {
+      compostCount += 1;
+      const workingWorkers = Math.min(b.assignedWorkerIds.length, b.targetWorkers ?? 1);
+      if (workingWorkers > 0) {
+        compostClean += 22 + Math.max(0, lvl - 1) * 12;
+      }
+    } else if (b.type === 'bathhouse') {
+      bathhouseCount += 1;
+      const workingWorkers = Math.min(b.assignedWorkerIds.length, b.targetWorkers ?? 1);
+      if (workingWorkers > 0) {
+        const soapIn = (b.inputBuffer.soap ?? 0) > 0 || hasSoap;
+        bathClean += (soapIn ? 26 : 14) + Math.max(0, lvl - 1) * 8;
+      }
+    } else if (b.type === 'well') {
+      wellClean += 6 + Math.max(0, lvl - 1) * 3;
+    }
   }
 
-  // Scale entertainment / faith / festive bonuses by service capacity coverage
-  const svc = getServiceCapacitySummary(state);
-  tavernBonus = Math.round(tavernBonus * svc.tavern.ratio);
-  churchBonus = Math.round(churchBonus * svc.faith.ratio);
-  cathedralBonus = Math.round(cathedralBonus * svc.faith.ratio);
-  festivalPillarBonus = Math.round(festivalPillarBonus * svc.festive.ratio);
-  grandPlazaBonus = Math.round(grandPlazaBonus * svc.festive.ratio);
-  arenaBonus = Math.round(arenaBonus * svc.festive.ratio);
+  let cobbleCount = 0;
+  let totalRoads = 0;
+  for (const t of state.tiles) {
+    if (t.roadTier === 2) cobbleCount += 1;
+    if (t.hasRoad || (t.roadTier ?? 0) > 0) totalRoads += 1;
+  }
+  const cobbleDrainBonus =
+    cobbleCount >= 4 ? Math.min(8, Math.round(2 + (cobbleCount / Math.max(1, totalRoads)) * 6)) : 0;
 
+  const pollutionLoad = pop + smellyIndustryLoad;
+  // Natural village absorption (8) keeps 6-person starter settlement clean while requiring sanitation as town grows
+  const cleaningCapacity = 8 + compostClean + bathClean + wellClean + cobbleDrainBonus;
+  const sanitationPct = Math.max(0, Math.min(100, Math.round((cleaningCapacity / Math.max(1, pollutionLoad)) * 100)));
+
+  let sickRateMult = 1.0;
+  let moodDelta = 0;
+  if (sanitationPct >= 85 && bathhouseCount > 0 && hasSoap) {
+    sickRateMult = 0.6;
+    moodDelta = 3;
+  } else if (sanitationPct >= 75) {
+    sickRateMult = 0.9;
+    moodDelta = 1;
+  } else if (sanitationPct < 40) {
+    sickRateMult = 3.0;
+    moodDelta = -10;
+  } else if (sanitationPct < 60) {
+    sickRateMult = 2.0;
+    moodDelta = -5;
+  }
+
+  state.economy.sanitationPct = sanitationPct;
+
+  return {
+    pop,
+    pollutionLoad,
+    cleaningCapacity,
+    sanitationPct,
+    compostCount,
+    bathhouseCount,
+    hasSoapBath: bathhouseCount > 0 && hasSoap,
+    cobbleDrainBonus,
+    sickRateMult,
+    moodDelta,
+  };
+}
+
+function sumDiminishingBuildingBonus(state: GameState, type: keyof typeof BUILDINGS): number {
+  const def = BUILDINGS[type];
+  const base = def.happinessBonus ?? 0;
+  if (base <= 0) return 0;
+
+  const operational = state.buildings
+    .filter((b) => b.type === type && b.isConstructed && !b.isOnFire && !b.isDamaged)
+    .sort((a, b) => (b.level ?? 1) - (a.level ?? 1));
+  if (operational.length === 0) return 0;
+
+  let total = 0;
+  operational.forEach((b, idx) => {
+    const lvlMult = 1 + Math.max(0, (b.level ?? 1) - 1) * 0.4;
+    const copyMult = idx === 0 ? 1.0 : idx === 1 ? 0.35 : 0;
+    total += Math.round(base * lvlMult * copyMult);
+  });
+
+  const cap = def.happinessCap ?? Math.round(base * 1.5);
+  return Math.min(cap, total);
+}
+
+export function computeAverageHouseLevel(state: GameState): number {
+  const houses = state.buildings.filter((b) => b.type === 'townhouse' && b.isConstructed);
+  if (houses.length === 0) return 1.0;
+  let weightedSum = 0;
+  let totalRes = 0;
+  for (const h of houses) {
+    const res = state.townies.filter((t) => t.homeBuildingId === h.id).length;
+    const w = Math.max(1, res);
+    weightedSum += (h.level ?? 1) * w;
+    totalRes += w;
+  }
+  return totalRes > 0 ? weightedSum / totalRes : 1.0;
+}
+
+export function computeDetailedMorale(state: GameState): MoraleBreakdownSnapshot {
+  const pop = Math.max(1, state.townies.length);
+  const avgHouseLevel = computeAverageHouseLevel(state);
+  const housingExpectationPenalty = Math.round(Math.max(0, avgHouseLevel - 1) * 8);
+  const demandScale = 1 + Math.max(0, avgHouseLevel - 1) * 0.3;
+
+  // 1. 🍽️ 飲食飲品 (Food satisfaction + dietary variety)
+  const stockedFoodTypes = FOOD_RESOURCE_KEYS.filter((k) => (state.resources[k] ?? 0) > 0).length;
+  const varietyTarget = avgHouseLevel >= 2 ? 4 : 3;
+  const varietyScore = Math.min(6, Math.round((stockedFoodTypes / varietyTarget) * 6));
+  const rawFoodScore = Math.round(state.economy.foodSatisfaction + varietyScore);
+  const foodMax = 24;
+  const foodPct = Math.max(0, Math.min(100, Math.round(((rawFoodScore + 12) / (foodMax + 12)) * 100)));
+
+  // 2. 🏠 安居衛生 (Safety, Medical, Sanitation, Heating, Aging)
+  const wellB = sumDiminishingBuildingBonus(state, 'well');
+  const fireB = sumDiminishingBuildingBonus(state, 'fire_tower');
+  const herbB = sumDiminishingBuildingBonus(state, 'herbary');
+  const infB = sumDiminishingBuildingBonus(state, 'infirmary');
+  const hallB = sumDiminishingBuildingBonus(state, 'town_hall');
+  const bathSafetyB = sumDiminishingBuildingBonus(state, 'bathhouse');
+  const exchB = sumDiminishingBuildingBonus(state, 'exchequer');
+  const san = computeSanitationSummary(state);
+
+  let agingPenalty = 0;
+  let hasCathedral = false;
+  for (const b of state.buildings) {
+    if (!b.isConstructed || b.isOnFire || b.isDamaged) continue;
+    agingPenalty += getAgeStageInfo(b.condition ?? 100).moodPenalty;
+    if (b.type === 'cathedral') hasCathedral = true;
+  }
+  const effectiveAging = Math.min(10, hasCathedral ? Math.floor(agingPenalty * 0.5) : agingPenalty);
+  const sickCount = state.townies.filter((t) => t.isSick).length;
+  const sicknessPenalty = sickCount > 2 ? Math.min(8, (sickCount - 2) * 2) : 0;
+  const sanitationPenalty = san.moodDelta < 0 ? Math.abs(san.moodDelta) : 0;
+  const sanitationBonus = san.moodDelta > 0 ? san.moodDelta : 0;
+
+  const safetyRaw =
+    wellB +
+    fireB +
+    herbB +
+    infB +
+    hallB +
+    bathSafetyB +
+    exchB +
+    sanitationBonus -
+    effectiveAging -
+    sicknessPenalty -
+    sanitationPenalty;
+  const safetyMax = 22;
+  const safetyPct = Math.max(0, Math.min(100, Math.round((Math.max(0, safetyRaw) / safetyMax) * 100)));
+
+  // 3. 🧺 日用器物 (Clothes, Boots, Pottery, Furniture, Candles, Soap, Market)
+  const needClothes = Math.max(1, Math.ceil((pop / 6) * demandScale));
+  const needGoods = Math.max(1, Math.ceil((pop / 8) * demandScale));
+  const clothesScore = (state.resources.clothes ?? 0) >= needClothes ? 3 : (state.resources.clothes ?? 0) > 0 ? 1 : 0;
   const winterWarmth =
     state.season === 'winter' && (state.resources.clothes ?? 0) > 0
       ? state.almanac?.activeEvent?.id === 'winter_coldsnap'
-        ? 8
-        : 4
+        ? 6
+        : 3
       : 0;
-  const candleBonus = (state.resources.candles ?? 0) > 0 ? 4 : 0;
-  const furnitureBonus = (state.resources.furniture ?? 0) > 0 ? 5 : 0;
-  // Jewelry contributes morale when circulating (>= 2 stocked or during active town festival)
-  const jewelryBonus =
-    (state.resources.jewelry ?? 0) >= 2 || (state.festivalBuffDays ?? 0) > 0 ? 4 : 0;
-  const festivalBuff = (state.festivalBuffDays ?? 0) > 0 ? 8 : 0;
-  const effectiveAging = hasCathedral ? Math.floor(agingPenalty * 0.5) : agingPenalty;
-  const sickCount = state.townies.filter((t) => t.isSick).length;
-  const sicknessPenalty = sickCount > 2 ? Math.min(8, (sickCount - 2) * 2) : 0;
+  const bootsScore = (state.resources.boots ?? 0) >= needGoods ? 2 : (state.resources.boots ?? 0) > 0 ? 1 : 0;
+  const potteryScore = (state.resources.pottery ?? 0) >= needGoods ? 2 : (state.resources.pottery ?? 0) > 0 ? 1 : 0;
+  const furnitureScore = (state.resources.furniture ?? 0) >= needGoods ? 3 : (state.resources.furniture ?? 0) > 0 ? 1 : 0;
+  const soapScore = (state.resources.soap ?? 0) >= needGoods ? 3 : (state.resources.soap ?? 0) > 0 ? 1 : 0;
+  const marketB = sumDiminishingBuildingBonus(state, 'market');
+  const dailyGoodsScore = clothesScore + winterWarmth + bootsScore + potteryScore + furnitureScore + soapScore + marketB;
+  const dailyMax = 20;
+  const dailyPct = Math.max(0, Math.min(100, Math.round((dailyGoodsScore / 15) * 100)));
 
-  return (
-    wellBonus +
-    fireTowerBonus +
-    herbaryBonus +
-    infirmaryBonus +
-    marketBonus +
-    tavernBonus +
-    churchBonus +
-    festivalPillarBonus +
-    grandPlazaBonus +
-    arenaBonus +
-    cathedralBonus +
-    townHallBonus +
-    winterWarmth +
-    candleBonus +
-    furnitureBonus +
-    jewelryBonus +
-    festivalBuff -
-    Math.min(10, effectiveAging) -
-    sicknessPenalty -
-    svc.penalty
-  );
+  // 4. 💎 奢華雅賞 (Jewelry, Wine, Cheese, Honey)
+  const luxuryStockCount =
+    ((state.resources.jewelry ?? 0) >= 2 ? 4 : (state.resources.jewelry ?? 0) > 0 ? 2 : 0) +
+    ((state.resources.wine ?? 0) >= needGoods ? 4 : (state.resources.wine ?? 0) > 0 ? 2 : 0) +
+    ((state.resources.cheese ?? 0) >= needGoods ? 3 : (state.resources.cheese ?? 0) > 0 ? 1 : 0) +
+    ((state.resources.honey ?? 0) >= needGoods ? 3 : (state.resources.honey ?? 0) > 0 ? 1 : 0);
+  const luxuryScore = Math.min(14, luxuryStockCount);
+  const luxuryMax = 14;
+  const luxuryPct = Math.max(0, Math.min(100, Math.round((luxuryScore / luxuryMax) * 100)));
+
+  // 5. ⛪ 信仰庇佑 (Church, Cathedral, Candles, scaled by faith service capacity)
+  const svc = getServiceCapacitySummary(state);
+  const churchRaw = sumDiminishingBuildingBonus(state, 'church');
+  const cathRaw = sumDiminishingBuildingBonus(state, 'cathedral');
+  const candleBonus = (state.resources.candles ?? 0) >= needGoods ? 4 : (state.resources.candles ?? 0) > 0 ? 2 : 0;
+  const faithScore = Math.round((churchRaw + cathRaw) * svc.faith.ratio) + (churchRaw + cathRaw > 0 ? candleBonus : 0);
+  const faithMax = 24;
+  const faithPct = Math.max(0, Math.min(100, Math.round((faithScore / faithMax) * 100)));
+
+  // 6. 🎭 市井娛樂 (Tavern, Festival Pillar, Grand Plaza, Arena, Festival Buff)
+  const tavernRaw = sumDiminishingBuildingBonus(state, 'tavern');
+  const pillarRaw = sumDiminishingBuildingBonus(state, 'festival_pillar');
+  const plazaRaw = sumDiminishingBuildingBonus(state, 'grand_plaza');
+  const arenaRaw = sumDiminishingBuildingBonus(state, 'arena');
+  const festBuff = (state.festivalBuffDays ?? 0) > 0 ? 6 : 0;
+  const entScore =
+    Math.round(tavernRaw * svc.tavern.ratio) +
+    Math.round((pillarRaw + plazaRaw + arenaRaw) * svc.festive.ratio) +
+    festBuff;
+  const entMax = 24;
+  const entPct = Math.max(0, Math.min(100, Math.round((entScore / entMax) * 100)));
+
+  const taxRate = getEffectiveTaxRatePct(state);
+  const taxDelta = getTaxHappinessDelta(taxRate);
+  const inflationPct = state.economy.inflationPct ?? 0;
+  const inflationPenalty = inflationPct >= 15 ? Math.min(8, Math.floor((inflationPct - 10) / 7)) : 0;
+
+  const baseHappiness = 50;
+  const netRaw =
+    baseHappiness -
+    housingExpectationPenalty +
+    taxDelta +
+    rawFoodScore +
+    safetyRaw +
+    dailyGoodsScore +
+    luxuryScore +
+    faithScore +
+    entScore -
+    svc.penalty -
+    inflationPenalty;
+
+  const pillars: MoralePillarDetail[] = [
+    {
+      id: 'food',
+      icon: '🍽️',
+      label: '飲食飲品',
+      score: rawFoodScore,
+      maxScore: foodMax,
+      coveragePct: foodPct,
+      summary: `已備 ${stockedFoodTypes} 種食材/飲品（多樣性 +${varietyScore}）`,
+      hint: stockedFoodTypes < varietyTarget ? '增加鮮魚、乳酪、葡萄或蜂蜜可提升飲食多樣性加分' : undefined,
+    },
+    {
+      id: 'safety',
+      icon: '🏠',
+      label: '安居衛生',
+      score: safetyRaw,
+      maxScore: safetyMax,
+      coveragePct: safetyPct,
+      summary: `衛生潔淨度 ${san.sanitationPct}% · 病患 ${sickCount} 人 · 老化扣 ${effectiveAging}`,
+      hint: san.sanitationPct < 75 ? '增建 ♻️ 堆肥場或 🛁 公共澡堂＋水井，可消除污穢扣分並減少染病' : undefined,
+    },
+    {
+      id: 'dailyGoods',
+      icon: '🧺',
+      label: '日用器物',
+      score: dailyGoodsScore,
+      maxScore: dailyMax,
+      coveragePct: dailyPct,
+      summary: `衣服${state.resources.clothes ?? 0}·肥皂${state.resources.soap ?? 0}·家具${state.resources.furniture ?? 0}·陶器${state.resources.pottery ?? 0}`,
+      hint:
+        dailyGoodsScore < 10
+          ? '補足肥皂、家具、陶器與成衣，可滿足升級後民宅對日常器物的期待'
+          : undefined,
+    },
+    {
+      id: 'luxury',
+      icon: '💎',
+      label: '奢華雅賞',
+      score: luxuryScore,
+      maxScore: luxuryMax,
+      coveragePct: luxuryPct,
+      summary: `金飾${state.resources.jewelry ?? 0}·紅酒${state.resources.wine ?? 0}·乳酪${state.resources.cheese ?? 0}·蜂蜜${state.resources.honey ?? 0}`,
+      hint:
+        avgHouseLevel >= 1.5 && luxuryScore < 8
+          ? '高階民宅期待奢華享受：儲備陳釀葡萄酒、乳酪、蜂蜜或金飾'
+          : undefined,
+    },
+    {
+      id: 'faith',
+      icon: '⛪',
+      label: '信仰庇佑',
+      score: faithScore,
+      maxScore: faithMax,
+      coveragePct: svc.faith.cap > 0 ? Math.round(svc.faith.ratio * 100) : 0,
+      summary:
+        svc.faith.cap > 0
+          ? `容量覆蓋 ${svc.faith.cap}/${svc.pop} (${Math.round(svc.faith.ratio * 100)}%)${candleBonus > 0 ? ' · 🕯️蠟燭供奉+' + candleBonus : ''}`
+          : '尚未興建教堂或大教堂',
+      hint:
+        svc.faith.cap === 0 || svc.faith.crowded
+          ? '興建／升級教堂或供給 🕯️ 蠟燭，可大幅提升信仰安定度'
+          : undefined,
+    },
+    {
+      id: 'entertainment',
+      icon: '🎭',
+      label: '市井娛樂',
+      score: entScore,
+      maxScore: entMax,
+      coveragePct: entPct,
+      summary: `酒館/澡堂覆蓋 ${Math.round(svc.tavern.ratio * 100)}% · 慶典覆蓋 ${Math.round(svc.festive.ratio * 100)}%`,
+      hint:
+        svc.tavern.crowded || svc.festive.crowded
+          ? '娛樂設施擁擠！擴建／升級酒館、大廣場或競技場避免擁擠扣分'
+          : undefined,
+    },
+  ];
+
+  return {
+    baseHappiness,
+    avgHouseLevel,
+    housingExpectationPenalty,
+    taxDelta,
+    inflationPenalty,
+    crowdingPenalty: svc.penalty,
+    sanitationPenalty,
+    pillars,
+    netTarget: Math.max(0, Math.min(100, Math.round(netRaw))),
+  };
+}
+
+export function computeCivicHappinessBonus(state: GameState): number {
+  const snap = computeDetailedMorale(state);
+  const nonFoodSum = snap.pillars
+    .filter((p) => p.id !== 'food')
+    .reduce((acc, p) => acc + p.score, 0);
+  return nonFoodSum - snap.housingExpectationPenalty - snap.crowdingPenalty - snap.inflationPenalty;
 }
 
 export function recalculateTargetHappiness(state: GameState): void {
-  const taxCfg = getTaxConfig(state.economy.taxLevel);
-  const civic = computeCivicHappinessBonus(state);
-  state.economy.civicBonus = civic;
-  const raw = 50 + state.economy.foodSatisfaction + taxCfg.happinessDelta + civic;
-  state.economy.targetHappiness = Math.max(0, Math.min(100, Math.round(raw)));
+  const snap = computeDetailedMorale(state);
+  const nonFoodSum = snap.pillars
+    .filter((p) => p.id !== 'food')
+    .reduce((acc, p) => acc + p.score, 0);
+  state.economy.civicBonus =
+    nonFoodSum - snap.housingExpectationPenalty - snap.crowdingPenalty - snap.inflationPenalty;
+  state.economy.targetHappiness = snap.netTarget;
+}
+
+export function hasActiveExchequer(state: GameState): boolean {
+  return state.buildings.some(
+    (b) =>
+      b.type === 'exchequer' &&
+      b.isConstructed &&
+      !b.isDamaged &&
+      !b.isOnFire &&
+      b.assignedWorkerIds.length > 0 &&
+      (b.targetWorkers ?? 1) > 0
+  );
+}
+
+export function hasActiveTreasuryVault(state: GameState): boolean {
+  return state.buildings.some(
+    (b) => b.type === 'treasury_vault' && b.isConstructed && !b.isDamaged && !b.isOnFire
+  );
+}
+
+export function getEffectiveInflationMult(state: GameState): number {
+  const inf = Math.max(0, state.economy.inflationPct ?? 0);
+  const mitigated = hasActiveExchequer(state) ? inf * 0.5 : inf;
+  return 1 + mitigated / 100;
+}
+
+export function recastGoldToBar(
+  state: GameState,
+  bus: EventBus,
+  count = 1
+): boolean {
+  const bars = Math.max(1, Math.floor(count));
+  if (!hasActiveExchequer(state)) {
+    bus.emit('log:message', {
+      message: '🏛️ 須有「度支財政署」竣工並指派官員駐守，方能授權回收金幣重鑄金條！',
+      category: 'alert',
+    });
+    bus.emit('sound:play', 'alert');
+    return false;
+  }
+  if (!hasActiveTreasuryVault(state)) {
+    bus.emit('log:message', {
+      message: '🏦 須有已竣工且正常運作的「皇家金庫」方能安全鑄儲實體金條！',
+      category: 'alert',
+    });
+    bus.emit('sound:play', 'alert');
+    return false;
+  }
+  const costGold = COIN_RECAST_COST * bars;
+  if (state.resources.gold < costGold) {
+    bus.emit('log:message', {
+      message: `💰 金幣不足（重鑄 ${bars} 根金條需 ${costGold} 💰）`,
+      category: 'alert',
+    });
+    return false;
+  }
+  if (!canStoreResource(state, 'gold_bar')) {
+    bus.emit('log:message', {
+      message: '🏦 金庫與倉庫空間已滿，無法存入新鑄金條！',
+      category: 'alert',
+    });
+    return false;
+  }
+
+  state.resources.gold -= costGold;
+  state.resources.gold_bar = (state.resources.gold_bar ?? 0) + bars;
+  state.economy.inflationPct = Math.max(0, (state.economy.inflationPct ?? 0) - 6 * bars);
+  recalculateTargetHappiness(state);
+
+  bus.emit('log:message', {
+    message: `🔥 度支財政署已完成重鑄：回收 ${costGold}💰 鑄成 ${bars} 🟨金條，通貨膨脹率降至 ${Math.round(state.economy.inflationPct)}%`,
+    category: 'economy',
+  });
+  bus.emit('sound:play', 'coin');
+  bus.emit('hud:update');
+  return true;
+}
+
+export function tickInflationDaily(state: GameState, bus: EventBus): void {
+  const pop = Math.max(1, state.townies.length);
+  const builtCount = state.buildings.filter((b) => b.isConstructed).length;
+  const idealGold = 450 + pop * 35 + builtCount * 12;
+  const curGold = state.resources.gold;
+  const goldCap = getGoldCapacity(state);
+  const exchequerOk = hasActiveExchequer(state);
+  let inf = state.economy.inflationPct ?? 0;
+
+  if (curGold > idealGold * 1.4 || curGold >= goldCap * 0.92) {
+    const excessRatio = (curGold - idealGold) / Math.max(1, idealGold);
+    const delta = Math.min(4, Math.max(0.8, excessRatio * 1.5)) * (exchequerOk ? 0.5 : 1.0);
+    inf = Math.min(exchequerOk ? 35 : 60, inf + delta);
+  } else {
+    const cool = exchequerOk ? 2.5 : 1.2;
+    inf = Math.max(0, inf - cool);
+  }
+  state.economy.inflationPct = Math.round(inf * 10) / 10;
+
+  // Auto-recast threshold when exchequer & vault are operational
+  const threshold = state.economy.autoRecastThresholdPct ?? 0;
+  if (
+    threshold > 0 &&
+    exchequerOk &&
+    hasActiveTreasuryVault(state) &&
+    curGold >= Math.max(COIN_RECAST_COST, goldCap * (threshold / 100)) &&
+    canStoreResource(state, 'gold_bar')
+  ) {
+    recastGoldToBar(state, bus, 1);
+  }
 }
 
 export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
@@ -260,8 +786,8 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
   const totalMeals = state.economy.fedCountThisDay + state.economy.hungryCountThisDay;
   const mealScore =
     totalMeals > 0
-      ? (state.economy.fedCountThisDay / totalMeals) * 46 - 18
-      : foodRatio * 42 - 14;
+      ? (state.economy.fedCountThisDay / totalMeals) * 20 - 6
+      : foodRatio * 18 - 4;
 
   state.economy.foodSatisfaction +=
     (mealScore - state.economy.foodSatisfaction) * Math.min(1, dt * 0.4);
@@ -289,7 +815,10 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       syncSeasonalFestivalRotation(state, false);
     }
 
-    const taxCfg = getTaxConfig(state.economy.taxLevel);
+    tickWeatherDaily(state, bus);
+
+    const taxRatePct = getEffectiveTaxRatePct(state);
+    const taxMult = taxRatePct / 100;
     const hasTownHall = state.buildings.some(
       (b) => b.type === 'town_hall' && b.isConstructed && !b.isDamaged && !b.isOnFire
     );
@@ -298,18 +827,17 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
     const festMult = (state.festivalBuffDays ?? 0) > 0 ? 1.15 : 1.0;
     let totalTax = 0;
 
-    // Taxes apply STRICTLY to residential (townhouse) and designated commercial/entertainment venues.
-    // Production buildings (gather, industry, craft) are never taxed.
     for (const b of state.buildings) {
       if (!b.isConstructed || b.isDamaged || b.isOnFire) continue;
       const ageTaxMult = getAgeStageInfo(b.condition ?? 100).taxMult;
       if (b.type === 'townhouse') {
+        if (taxRatePct <= 0) continue;
         const residents = state.townies.filter((t) => t.homeBuildingId === b.id).length;
         if (residents <= 0) continue;
         const houseTax = Math.max(
           1,
           Math.round(
-            residents * BASE_TAX_PER_RESIDENT * taxCfg.multiplier * townHallMult * ageTaxMult * festMult
+            residents * BASE_TAX_PER_RESIDENT * taxMult * townHallMult * ageTaxMult * festMult
           )
         );
         totalTax += houseTax;
@@ -322,6 +850,7 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       } else if (
         b.type === 'market' ||
         b.type === 'tavern' ||
+        b.type === 'bathhouse' ||
         b.type === 'grand_plaza' ||
         b.type === 'arena'
       ) {
@@ -349,17 +878,19 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       }
     }
 
-    state.resources.gold += totalTax;
-    state.economy.lastDayTaxIncome = totalTax;
-    state.economy.totalTaxCollected = (state.economy.totalTaxCollected ?? 0) + totalTax;
+    const goldRes = addGoldCapped(state, bus, totalTax);
+    state.economy.lastDayTaxIncome = goldRes.added;
+    state.economy.totalTaxCollected = (state.economy.totalTaxCollected ?? 0) + goldRes.added;
 
-    if (totalTax > 0) {
+    if (goldRes.added > 0) {
       bus.emit('sound:play', 'coin');
       bus.emit('log:message', {
-        message: `第 ${state.day} 天自動收稅與商業入帳 +${totalTax} 金幣`,
+        message: `第 ${state.day} 天自動收稅與商業入帳 +${goldRes.added} 金幣`,
         category: 'economy',
       });
     }
+
+    tickInflationDaily(state, bus);
 
     // Daily leather boots wear
     if ((state.resources.boots ?? 0) > 0) {
@@ -367,13 +898,13 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       state.resources.boots -= wear;
     }
 
-    // Winter clothing wear even without a market (prevent infinite free warmth buff)
+    // Winter clothing wear
     if (state.season === 'winter' && (state.resources.clothes ?? 0) > 0) {
       const clothWear = Math.min(state.resources.clothes, Math.max(1, Math.floor(pop / 10)));
       state.resources.clothes -= clothWear;
     }
 
-    // Daily tool wear (accumulates proportionally to active workshops)
+    // Daily tool wear
     const toolInfo = getToolsEfficiencyInfo(state);
     if (toolInfo.activeSites > 0 && (state.resources.tools ?? 0) > 0) {
       state.economy.toolWearAccum =
@@ -388,7 +919,24 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       }
     }
 
-    // Furniture depreciation every 2 days (at least 1 when any townhouse exists so 1-3 houses still consume furniture)
+    // Daily basket wear proportional to free carriers
+    const carrierCount = state.townies.filter(
+      (t) => (t.roleType ?? 'worker') === 'worker' && t.workBuildingId === null
+    ).length;
+    if (carrierCount > 0 && (state.resources.baskets ?? 0) > 0) {
+      state.economy.basketWearAccum =
+        (state.economy.basketWearAccum ?? 0) + carrierCount * 0.16;
+      if (state.economy.basketWearAccum >= 1) {
+        const lostBaskets = Math.min(
+          state.resources.baskets,
+          Math.floor(state.economy.basketWearAccum)
+        );
+        state.resources.baskets -= lostBaskets;
+        state.economy.basketWearAccum -= lostBaskets;
+      }
+    }
+
+    // Furniture depreciation every 2 days
     if (state.day % 2 === 0 && (state.resources.furniture ?? 0) > 0) {
       const houses = state.buildings.filter((b) => b.type === 'townhouse' && b.isConstructed).length;
       if (houses > 0) {
@@ -397,10 +945,10 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       }
     }
 
-    // Periodic noble jewelry consumption in prosperous towns (pop >= 20, every 3 days)
+    // Periodic noble jewelry consumption in prosperous towns
     if (pop >= 20 && state.day % 3 === 0 && (state.resources.jewelry ?? 0) >= 3) {
       state.resources.jewelry -= 1;
-      state.resources.gold += 6;
+      addGoldCapped(state, bus, 6);
     }
 
     // Festival buff countdown
@@ -409,7 +957,7 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       if (state.festivalBuffDays === 0) state.festivalTheme = undefined;
     }
 
-    // Winter heating consumption (per-house inputBuffer first: charcoal preferred -> log, then warehouse fallback)
+    // Winter heating consumption
     let winterHeated = true;
     if (getSeasonModifiers(state.season).winterHeating) {
       const extraCold = state.almanac?.activeEvent?.id === 'winter_coldsnap' ? 1 : 0;
@@ -441,7 +989,6 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       if (heated < heatNeeded) {
         winterHeated = false;
         state.economy.happiness = Math.max(0, state.economy.happiness - 8);
-        // Unheated winter increases sickness risk
         for (const t of state.townies) {
           if (!t.isSick && (t.herbShieldDays ?? 0) <= 0 && Math.random() < 0.25) {
             t.isSick = true;
@@ -455,21 +1002,34 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       }
     }
 
-    // Herbal wellness shield decay & daily natural recovery progression
-    const pantryFood =
-      (state.resources.bread ?? 0) +
-      (state.resources.fish ?? 0) +
-      (state.resources.raw_meat ?? 0) +
-      (state.resources.cured_meat ?? 0) +
-      (state.resources.smoked_fish ?? 0) +
-      (state.resources.sausage ?? 0);
+    // Sanitation sickness check + natural recovery progression
+    const san = computeSanitationSummary(state);
+    if (san.sanitationPct < 55) {
+      const foulProb = Math.min(0.28, ((55 - san.sanitationPct) / 100) * 0.45);
+      for (const t of state.townies) {
+        if (!t.isSick && (t.herbShieldDays ?? 0) <= 0 && Math.random() < foulProb) {
+          t.isSick = true;
+          t.sickDays = 0;
+        }
+      }
+      if (san.sanitationPct < 45) {
+        bus.emit('log:message', {
+          message: `💩 城鎮衛生僅 ${san.sanitationPct}%！排泄物與污穢累積引發疾病風險，請增設 ♻️ 堆肥場或 🛁 公共澡堂！`,
+          category: 'alert',
+        });
+      }
+    }
+
+    const pantryFood = getTotalFoodCount(state);
     for (const t of state.townies) {
       const hasShield = (t.herbShieldDays ?? 0) > 0;
       if (t.isSick) {
         t.sickDays = (t.sickDays ?? 0) + 1;
-        let cureProb = 0.2;
+        let cureProb = san.hasSoapBath ? 0.34 : 0.2;
         if (hasShield) cureProb = 0.55;
-        else if (t.hunger < 60 && pantryFood > 0 && winterHeated) cureProb = 0.32;
+        else if (t.hunger < 60 && pantryFood > 0 && winterHeated) {
+          cureProb = san.hasSoapBath ? 0.45 : 0.32;
+        }
 
         if (t.sickDays >= 4 || Math.random() < cureProb) {
           t.isSick = false;
@@ -490,18 +1050,27 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       }
     }
 
-    // Perishable goods spoilage (pottery reduces spoilage by 50%; dynamic safe buffer scales with pop)
+    // Perishable goods spoilage with specialized storage preservation (Granary 0.45x, Cellar 0.35x) + Pottery 0.5x
+    const pools = getStoragePoolBreakdown(state);
+    const hasGranary = pools.grain.cap > 0;
+    const hasCellar = pools.cellar.cap > 0;
     const safeBuffer = getSafePantryBuffer(pop);
     const hasPottery = (state.resources.pottery ?? 0) > 0;
-    const spoilMult = hasPottery ? 0.5 : 1.0;
+    const basePotteryMult = hasPottery ? 0.5 : 1.0;
     const spoiledParts: string[] = [];
+
     for (const r of Object.keys(RESOURCES) as ResourceType[]) {
       const def = RESOURCES[r];
       if (!def.perishable || !def.spoilRate) continue;
       const stock = state.resources[r] ?? 0;
       if (stock > safeBuffer) {
+        const pool = getResourceStoragePool(r);
+        let vaultMult = 1.0;
+        if (pool === 'grain' && hasGranary) vaultMult = 0.45;
+        else if (pool === 'cellar' && hasCellar) vaultMult = 0.35;
+        const effectiveMult = Math.max(0.25, basePotteryMult * vaultMult);
         const surplus = stock - safeBuffer;
-        const lost = Math.max(1, Math.floor(surplus * def.spoilRate * spoilMult));
+        const lost = Math.max(1, Math.floor(surplus * def.spoilRate * effectiveMult));
         state.resources[r] = Math.max(safeBuffer, stock - lost);
         spoiledParts.push(`${def.name} -${lost}`);
       }
@@ -510,34 +1079,30 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       if (hasPottery && state.resources.pottery > 0) {
         state.resources.pottery -= 1;
       }
+      const notes: string[] = [];
+      if (hasPottery) notes.push('🏺陶器保鮮');
+      if (hasGranary) notes.push('🌾穀倉存儲');
+      if (hasCellar) notes.push('🍷地窖冷藏');
       bus.emit('log:message', {
-        message: `⏳ 生鮮過期損耗${hasPottery ? '（🏺陶器保鮮減半）' : ''}：${spoiledParts.join('、')}（超過 ${safeBuffer} 份安全庫存）`,
+        message: `⏳ 生鮮過期損耗${notes.length > 0 ? `（${notes.join('＋')}）` : ''}：${spoiledParts.join('、')}（超過 ${safeBuffer} 份安全庫存）`,
         category: 'info',
       });
     }
 
-    // Daily automatic caravan trades & almanac progression
     tickTradeDaily(state, bus);
     tickAlmanacDaily(state, bus);
 
-    const foodAfter =
-      (state.resources.bread ?? 0) +
-      (state.resources.fish ?? 0) +
-      (state.resources.raw_meat ?? 0) +
-      (state.resources.cured_meat ?? 0) +
-      (state.resources.smoked_fish ?? 0) +
-      (state.resources.sausage ?? 0);
+    const foodAfter = getTotalFoodCount(state);
     if (state.economy.hungryCountThisDay > 0 && foodAfter === 0) {
       bus.emit('alert:critical', {
         message: '糧倉斷糧！居民吃不到食物，滿意度正在下降',
       });
     } else if (state.economy.happiness < 30) {
       bus.emit('alert:critical', {
-        message: `民心低迷 (${Math.round(state.economy.happiness)}%)，全鎮進入怠工狀態！請調降稅率、補糧或興建酒館/教堂`,
+        message: `民心低迷 (${Math.round(state.economy.happiness)}%)，全鎮進入怠工狀態！請調降稅率、改善衛生或興建娛樂設施`,
       });
     }
 
-    // Compute daily net delta against previous day snapshot
     const newDelta: Partial<Record<ResourceType, number>> = {};
     if (!state.prevDaySnapshot) state.prevDaySnapshot = {};
     for (const r of Object.keys(RESOURCES) as ResourceType[]) {

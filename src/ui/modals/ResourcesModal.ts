@@ -1,10 +1,13 @@
 import { GameState, ResourceCategory, ResourceType } from '../../core/types';
 import { RESOURCES, RESOURCE_LIST } from '../../simulation/ResourceDef';
 import {
+  getGoldCapacity,
   getPerResourceCap,
+  getStoragePoolBreakdown,
   getTotalStoredResources,
   getWarehouseCapacity,
 } from '../../simulation/BuildingSystem';
+import { getBasketLogisticsInfo } from '../../simulation/LogisticsManager';
 
 export interface ResourcesModalDeps {
   getState: () => GameState;
@@ -43,6 +46,23 @@ function getRowVisualData(state: GameState, res: ResourceType, perCap: number) {
           : 'res-delta flat'
       : 'res-delta flat';
   return { qty, isManual, effCap, displayCapVal, atCap, deltaText, deltaClass };
+}
+
+function buildPoolPillsHtml(state: GameState): string {
+  const b = getStoragePoolBreakdown(state);
+  const goldCap = getGoldCapacity(state);
+  const goldCur = Math.floor(state.resources.gold);
+  const basket = getBasketLogisticsInfo(state);
+  return `
+    <div class="pool-pills-grid">
+      <div class="pool-pill"><span>🏛️ 通用倉儲</span><strong>${b.general.used}/${b.general.cap}</strong></div>
+      <div class="pool-pill"><span>🌾 糧穀專倉</span><strong>${b.grain.cap > 0 ? `${b.grain.used}/${b.grain.cap}` : '未建'}</strong></div>
+      <div class="pool-pill"><span>🍷 陰涼地窖</span><strong>${b.cellar.cap > 0 ? `${b.cellar.used}/${b.cellar.cap}` : '未建'}</strong></div>
+      <div class="pool-pill"><span>🏦 金庫礦藏</span><strong>${b.metal.cap > 0 ? `${b.metal.used}/${b.metal.cap}` : '未建'}</strong></div>
+      <div class="pool-pill"><span>💰 金幣上限</span><strong>${goldCur}/${goldCap}</strong></div>
+      <div class="pool-pill"><span>🧺 編織籃運力</span><strong>${basket.active ? `×${basket.carryMult} (${basket.stock})` : '×1 (0)'}</strong></div>
+    </div>
+  `;
 }
 
 export function renderResourcesModal(
@@ -87,7 +107,7 @@ export function renderResourcesModal(
 
       const v = getRowVisualData(state, r, perCap);
       const perishTag = meta.perishable
-        ? `<span class="perish-badge" title="超過安全庫存時每日會損耗（有陶器減半）">⏳</span>`
+        ? `<span class="perish-badge" title="超過安全庫存時每日會損耗（有陶器／穀倉／地窖可延長保存）">⏳</span>`
         : '';
       const buffTag =
         r === 'boots' && v.qty > 0
@@ -96,7 +116,9 @@ export function renderResourcesModal(
             ? `<span class="perish-badge" style="background:rgba(251,146,60,0.22);border-color:rgba(251,146,60,0.55);color:#fed7aa">🛡️保鮮</span>`
             : r === 'furniture' && v.qty > 0
               ? `<span class="perish-badge" style="background:rgba(250,204,21,0.2);border-color:rgba(250,204,21,0.5);color:#fef08a">💤舒適</span>`
-              : '';
+              : r === 'baskets' && v.qty > 0
+                ? `<span class="perish-badge" style="background:rgba(217,119,6,0.24);border-color:rgba(217,119,6,0.55);color:#fde68a">🧺運力×2</span>`
+                : '';
 
       return `
         <div class="res-card-row" data-res-row="${r}">
@@ -146,6 +168,7 @@ export function renderResourcesModal(
         <div class="wh-cap-bar">
           <div id="wh-cap-bar-fill" class="wh-cap-fill ${pct >= 85 ? 'near-full' : ''}" style="width:${pct}%"></div>
         </div>
+        <div id="wh-pool-pills">${buildPoolPillsHtml(state)}</div>
       </div>
       <div class="res-cat-tabs">
         <button class="res-cat-tab ${filter === 'all' ? 'active' : ''}" data-res-cat="all">全部 (${RESOURCE_LIST.length})</button>
@@ -246,6 +269,10 @@ export function refreshResourcesModalLive(content: HTMLElement, state: GameState
   if (fillEl) {
     fillEl.style.width = `${pct}%`;
     fillEl.classList.toggle('near-full', pct >= 85);
+  }
+  const poolsEl = content.querySelector<HTMLElement>('#wh-pool-pills');
+  if (poolsEl) {
+    poolsEl.innerHTML = buildPoolPillsHtml(state);
   }
 
   const waterEl = content.querySelector<HTMLElement>('[data-water-qty]');

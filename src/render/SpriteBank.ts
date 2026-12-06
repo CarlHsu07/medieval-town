@@ -2519,6 +2519,134 @@ function bakeCheeseDairy(): BakedSprite {
   return { canvas, anchorX: ax, anchorY: ay };
 }
 
+function bakeCompostYard(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(80, 96);
+  const ax = 40;
+  const ay = 50;
+  drawGroundPad(ctx, ax, ay, 1, 1, '#5d4a35', '#423324');
+  // Timber compost bin + dark fertile heap
+  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 0.72, 0.72, 0, 8, 'wood');
+  const p = isoPt(ax, ay, 0.5, 0.5, 8);
+  ctx.fillStyle = '#3f2e1e';
+  ctx.fillRect(p[0] - 8, p[1] - 4, 16, 6);
+  ctx.fillStyle = '#4d7c0f';
+  ctx.fillRect(p[0] - 5, p[1] - 5, 6, 3);
+  ctx.fillRect(p[0] + 1, p[1] - 4, 4, 2);
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeBathhouse(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(136, 132);
+  const ax = 68;
+  const ay = 64;
+  drawGroundPad(ctx, ax, ay, 2, 2, '#6d655b', '#4d4740');
+  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.16, 1.48, 1.38, 0, 15, 'stone');
+  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 1.56, 1.46, 14, 10, 'shingle_blue', 'stone');
+  // Steaming pool basin outside front-right
+  const pool = isoPt(ax, ay, 1.4, 1.4, 0);
+  ctx.fillStyle = '#0ea5e9';
+  ctx.fillRect(pool[0] - 7, pool[1] - 4, 14, 5);
+  ctx.fillStyle = '#bae6fd';
+  ctx.fillRect(pool[0] - 4, pool[1] - 8, 2, 3);
+  ctx.fillRect(pool[0] + 2, pool[1] - 9, 2, 3);
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeSoapWorks(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(80, 96);
+  const ax = 40;
+  const ay = 50;
+  drawGroundPad(ctx, ax, ay, 1, 1, '#685239', '#4f3d2a');
+  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 0.72, 0.72, 0, 14, 'timber');
+  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 0.76, 0.76, 13, 10, 'shingle_blue', 'wood');
+  // Soap cauldron & pale bars
+  const p = isoPt(ax, ay, 0.85, 0.58, 0);
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(p[0] - 3, p[1] - 5, 6, 5);
+  ctx.fillStyle = '#fbcfe8';
+  ctx.fillRect(p[0] - 2, p[1] - 6, 4, 2);
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeBasketShop(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(80, 96);
+  const ax = 40;
+  const ay = 50;
+  drawGroundPad(ctx, ax, ay, 1, 1, '#6b5338', '#4f3c28');
+  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 0.72, 0.72, 0, 13, 'wood');
+  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 0.76, 0.76, 12, 9, 'thatch', 'wood');
+  // Woven baskets outside
+  for (const [bx, by] of [[0.85, 0.42], [0.85, 0.72]]) {
+    const p = isoPt(ax, ay, bx, by, 0);
+    ctx.fillStyle = '#92400e';
+    ctx.fillRect(p[0] - 3, p[1] - 4, 6, 4);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(p[0] - 2, p[1] - 4, 4, 3);
+  }
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeGranary(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(136, 132);
+  const ax = 68;
+  const ay = 64;
+  drawGroundPad(ctx, ax, ay, 2, 2, '#695339', '#4d3c27');
+  drawPixelIsoBox(ctx, ax, ay, 0.22, 0.22, 1.46, 1.46, 0, 22, 'timber');
+  drawPixelGableRoof(ctx, ax, ay, 0.16, 0.16, 1.56, 1.56, 21, 16, 'shingle_orange', 'wood');
+  // Wheat sacks outside
+  const p = isoPt(ax, ay, 1.65, 1.1, 0);
+  ctx.fillStyle = '#d97706';
+  ctx.fillRect(p[0] - 4, p[1] - 5, 8, 5);
+  ctx.fillStyle = '#fde047';
+  ctx.fillRect(p[0] - 2, p[1] - 6, 4, 2);
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeCellar(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(136, 132);
+  const ax = 68;
+  const ay = 64;
+  drawGroundPad(ctx, ax, ay, 2, 2, '#554d45', '#3d3731');
+  drawPixelIsoBox(ctx, ax, ay, 0.2, 0.2, 1.46, 1.46, 0, 11, 'stone');
+  drawPixelGableRoof(ctx, ax, ay, 0.16, 0.16, 1.54, 1.54, 10, 12, 'shingle_green', 'stone');
+  // Stone archway door
+  const p = isoPt(ax, ay, 0.9, 1.68, 0);
+  ctx.fillStyle = '#1c1917';
+  ctx.fillRect(p[0] - 4, p[1] - 8, 8, 8);
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeTreasuryVault(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(136, 132);
+  const ax = 68;
+  const ay = 64;
+  drawGroundPad(ctx, ax, ay, 2, 2, '#5a5652', '#3f3b37');
+  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.16, 1.56, 1.56, 0, 22, 'stone');
+  drawPixelGableRoof(ctx, ax, ay, 0.14, 0.14, 1.6, 1.6, 21, 9, 'shingle_blue', 'stone');
+  // Gold crest & iron gate
+  const p = isoPt(ax, ay, 0.9, 1.72, 4);
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(p[0] - 5, p[1] - 8, 10, 10);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(p[0] - 2, p[1] - 13, 4, 4);
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
+function bakeExchequer(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(136, 132);
+  const ax = 68;
+  const ay = 64;
+  drawGroundPad(ctx, ax, ay, 2, 2, '#62584c', '#453d34');
+  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.16, 1.56, 1.56, 0, 24, 'stone');
+  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 1.62, 1.62, 23, 14, 'shingle_red', 'stone');
+  const p = isoPt(ax, ay, 0.9, 0.9, 36);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(p[0] - 1, p[1] - 7, 2, 7);
+  ctx.fillStyle = '#991b1b';
+  ctx.fillRect(p[0] + 1, p[1] - 7, 6, 4);
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
 export class SpriteBank {
   private buildings = new Map<string, BakedSprite>();
   private trees = new Map<string, BakedSprite>();
@@ -2537,8 +2665,14 @@ export class SpriteBank {
     this.buildings.set('construction_2x2', bakeConstructionSite(2, 2));
     this.buildings.set('construction_3x3', bakeConstructionSite(3, 3));
     this.buildings.set('warehouse', bakeWarehouse());
+    this.buildings.set('granary', bakeGranary());
+    this.buildings.set('cellar', bakeCellar());
+    this.buildings.set('treasury_vault', bakeTreasuryVault());
+    this.buildings.set('exchequer', bakeExchequer());
     this.buildings.set('townhouse', bakeTownhouse());
     this.buildings.set('labor_camp', bakeLaborCamp());
+    this.buildings.set('compost_yard', bakeCompostYard());
+    this.buildings.set('bathhouse', bakeBathhouse());
     this.buildings.set('woodcutter', bakeWoodcutter());
     this.buildings.set('hunter_lodge', bakeHunterLodge());
     this.buildings.set('sawmill', bakeSawmill());
@@ -2548,6 +2682,8 @@ export class SpriteBank {
     this.buildings.set('winery', bakeWinery());
     this.buildings.set('apiary', bakeApiary());
     this.buildings.set('chandler', bakeChandler());
+    this.buildings.set('soap_works', bakeSoapWorks());
+    this.buildings.set('basket_shop', bakeBasketShop());
     this.buildings.set('dairy_farm', bakeDairyFarm());
     this.buildings.set('cheese_dairy', bakeCheeseDairy());
     this.buildings.set('pig_farm', bakePigFarm());

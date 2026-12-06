@@ -26,6 +26,7 @@ import {
   getBuildingMaxWorkers,
   getBuildingRequiredInputs,
   getFireProtectionRadius,
+  getGoldCapacity,
   getManualRepairCost,
   getPerResourceCap,
   getRecipeForSlot,
@@ -38,10 +39,17 @@ import {
   isRoadBuildingType,
   MAX_BUILDING_LEVEL,
   scanBuildingHotspots,
+  treatCropPest,
 } from '../simulation/BuildingSystem';
 import { getSeasonModifiers } from '../simulation/SeasonSystem';
 import { getBufferAmount } from '../simulation/LogisticsManager';
-import { getTaxConfig, getTotalFoodCount } from '../simulation/EconomySystem';
+import {
+  computeSanitationSummary,
+  getEffectiveInflationMult,
+  getEffectiveTaxRatePct,
+  getTotalFoodCount,
+  getWeatherInfo,
+} from '../simulation/EconomySystem';
 import { generateRandomTownName } from '../simulation/GameState';
 import { getSingleTradingPostStagingCap } from '../simulation/TradeSystem';
 import { getTownieStateLabel } from '../simulation/TownieAI';
@@ -164,6 +172,9 @@ export class HudController {
   private selectedDifficulty: DifficultyPreset = 'normal';
   private isOnHome = true;
   private activeModal: ModalKind | null = null;
+  private taxTab: 'morale' | 'fiscal' = 'fiscal';
+  private modalCloseTimer: number | null = null;
+  private dialogCloseTimer: number | null = null;
   private lastInspectorHtml = '';
   private inspectorPointerDown = false;
 
@@ -581,8 +592,14 @@ export class HudController {
       this.sound.playClick();
       this.openModal('almanac');
     });
+    document.getElementById('btn-happy-pill')?.addEventListener('click', () => {
+      this.sound.playClick();
+      this.taxTab = 'morale';
+      this.openModal('tax');
+    });
     this.el('btn-tax').addEventListener('click', () => {
       this.sound.playClick();
+      this.taxTab = 'fiscal';
       this.openModal('tax');
     });
     this.el('btn-save').addEventListener('click', () => {
@@ -666,7 +683,12 @@ export class HudController {
 
   refresh(): void {
     const state = this.cb.getState();
-    this.el('res-gold').textContent = String(Math.floor(state.resources.gold));
+    const goldEl = this.el('res-gold');
+    const goldCap = getGoldCapacity(state);
+    goldEl.textContent = String(Math.floor(state.resources.gold));
+    if (goldEl.parentElement) {
+      goldEl.parentElement.title = `金幣庫存 ${Math.floor(state.resources.gold)} / ${goldCap} · 通膨 ${Math.round(state.economy.inflationPct ?? 0)}%`;
+    }
     this.el('res-pop').textContent = String(state.townies.length);
 
     const workers = state.townies.filter((t) => (t.roleType ?? 'worker') === 'worker');
@@ -684,8 +706,9 @@ export class HudController {
     this.el('res-stone').textContent = String(state.resources.stone);
     this.el('res-food').textContent = String(getTotalFoodCount(state));
     const sm = getSeasonModifiers(state.season);
+    const wi = getWeatherInfo(state.weather);
     const festTag = (state.festivalBuffDays ?? 0) > 0 ? ` 🎪` : '';
-    this.el('hud-day').textContent = `${sm.icon} ${sm.name} ${state.year ?? 1}年 第${state.day}天${festTag}`;
+    this.el('hud-day').textContent = `${sm.icon}${wi.icon} ${sm.name} ${state.year ?? 1}年 第${state.day}天${festTag}`;
     this.el('hud-day-bar').style.width = `${Math.round(state.dayProgress * 100)}%`;
 
     if (
@@ -806,6 +829,19 @@ export class HudController {
     }
   }
 
+  private revealInspector(panel: HTMLElement): void {
+    const wasHidden = panel.classList.contains('hidden');
+    panel.classList.remove('hidden');
+    if (wasHidden && !this.cb.isPowerSaver()) {
+      panel.classList.add('insp-entering');
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          panel.classList.remove('insp-entering');
+        });
+      });
+    }
+  }
+
   private applyInspectorHtml(panel: HTMLElement, html: string, bindEvents: () => void): void {
     if (this.inspectorPointerDown) return;
     if (html === this.lastInspectorHtml) return;
@@ -837,7 +873,7 @@ export class HudController {
         (t) => (t.roleType ?? 'worker') === 'worker' && t.workBuildingId === null
       ).length;
 
-      panel.classList.remove('hidden');
+      this.revealInspector(panel);
 
       let detailsHtml = `<div class="insp-row"><span>狀態</span><strong>${b.statusText}</strong></div>`;
 
@@ -987,8 +1023,8 @@ export class HudController {
         if (def.housingCapacity > 0) {
           const cap = def.housingCapacity + (lvl - 1) * 2;
           const resCount = state.townies.filter((t) => t.homeBuildingId === b.id).length;
-          const taxCfg = getTaxConfig(state.economy.taxLevel);
-          const estTax = Math.max(1, Math.round(resCount * 3 * taxCfg.multiplier * ageInfo.taxMult));
+          const taxRateFrac = getEffectiveTaxRatePct(state) / 100;
+          const estTax = taxRateFrac <= 0 ? 0 : Math.max(1, Math.round(resCount * 3 * taxRateFrac * ageInfo.taxMult));
           detailsHtml += `<div class="insp-row"><span>入住居民</span><strong>${resCount} / ${cap}</strong></div>`;
           detailsHtml += `<div class="insp-row"><span>每日自動稅收</span><strong>+${estTax} 💰</strong></div>`;
           if (b.type === 'townhouse') {
@@ -999,6 +1035,24 @@ export class HudController {
             const seasonTag = getSeasonModifiers(state.season).winterHeating ? '❄️ 冬季取暖消耗中' : '☀️ 非冬季備儲';
             detailsHtml += `<div class="insp-row"><span>🔥 暖爐燃料 (${seasonTag})</span><strong style="color:${totalFuel > 0 ? '#fde68a' : '#fca5a5'}">⚫${cFuel} 🪵${lFuel} / ${fuelCap}</strong></div>`;
           }
+        }
+        if (b.type === 'farm' || b.type === 'vineyard' || b.type === 'herb_garden') {
+          const fert = Math.round(b.soilFertility ?? 85);
+          const wi = getWeatherInfo(state.weather);
+          const pestDays = b.pestDaysLeft ?? 0;
+          detailsHtml += `<div class="insp-row"><span>🌱 地力 / 當日天候</span><strong style="color:${fert >= 75 ? '#86efac' : fert < 50 ? '#fca5a5' : '#fde68a'}">${fert}% · ${wi.icon}${wi.name}</strong></div>`;
+          if (pestDays > 0) {
+            detailsHtml += `<div class="insp-row"><span>🐛 病蟲害侵襲</span><strong style="color:#fca5a5">產量減半（剩 ${pestDays} 天）</strong></div>`;
+          }
+        } else if (b.type === 'compost_yard' || b.type === 'bathhouse') {
+          const san = computeSanitationSummary(state);
+          detailsHtml += `<div class="insp-row"><span>🧼 全鎮衛生潔淨度</span><strong style="color:${san.sanitationPct >= 75 ? '#86efac' : '#fde68a'}">${san.sanitationPct}%（${san.cleaningCapacity}/${san.pollutionLoad}）</strong></div>`;
+        } else if (b.type === 'treasury_vault' || b.type === 'town_hall') {
+          detailsHtml += `<div class="insp-row"><span>🏦 全鎮金幣上限</span><strong>${Math.floor(state.resources.gold)} / ${getGoldCapacity(state)} 💰</strong></div>`;
+        } else if (b.type === 'exchequer') {
+          const infPct = Math.round((state.economy.inflationPct ?? 0) * 10) / 10;
+          const priceMult = Math.round(getEffectiveInflationMult(state) * 100);
+          detailsHtml += `<div class="insp-row"><span>⚖️ 通貨膨脹率</span><strong>${infPct}%（物價 ×${priceMult}%）</strong></div>`;
         }
         if (def.happinessBonus) {
           const bonus = Math.round(def.happinessBonus * (1 + (lvl - 1) * 0.5));
@@ -1101,8 +1155,10 @@ export class HudController {
         <div class="insp-desc">${def.shortDesc}</div>
         ${detailsHtml}
         <div class="insp-actions">
+          ${b.isConstructed && (b.pestDaysLeft ?? 0) > 0 ? `<button class="btn-small btn-primary" id="insp-cure-pest-btn" ${(state.resources.herbs ?? 0) < 1 ? 'disabled style="opacity:0.5"' : ''}>🌿 藥草驅蟲 (-1🌿)</button>` : ''}
           ${(def.storageCapacity ?? 0) > 0 && b.isConstructed ? `<button class="btn-small btn-primary" id="insp-all-res-btn">📦 物資明細</button>` : ''}
           ${b.type === 'trading_post' && b.isConstructed ? `<button class="btn-small btn-primary" id="insp-open-trade-btn">🐎 開啟貿易</button>` : ''}
+          ${b.type === 'exchequer' && b.isConstructed ? `<button class="btn-small btn-primary" id="insp-open-tax-btn">⚖️ 國庫鑄條</button>` : ''}
           ${canManualRepair ? `<button class="btn-small btn-primary" id="insp-repair-btn" ${repairAffordable ? '' : 'disabled style="opacity:0.5"'}>🛠️ ${b.isDamaged ? '急修' : '修繕'} (${repairCostText})</button>` : ''}
           ${b.isUpgrading ? `<button class="btn-small btn-danger" id="insp-cancel-upg-btn">❌ 取消升級</button>` : ''}
           ${
@@ -1118,6 +1174,16 @@ export class HudController {
 
       this.applyInspectorHtml(panel, html, () => {
         this.el('insp-close-btn').addEventListener('click', () => this.cb.clearSelection());
+        this.el('insp-cure-pest-btn')?.addEventListener('click', () => {
+          this.sound.playClick();
+          treatCropPest(state, this.bus, b.id);
+          this.refreshInspector();
+        });
+        this.el('insp-open-tax-btn')?.addEventListener('click', () => {
+          this.sound.playClick();
+          this.taxTab = 'fiscal';
+          this.openModal('tax');
+        });
         this.el('insp-open-wf-btn')?.addEventListener('click', () => {
           this.sound.playClick();
           this.openModal('workforce');
@@ -1186,7 +1252,7 @@ export class HudController {
         panel.classList.add('hidden');
         return;
       }
-      panel.classList.remove('hidden');
+      this.revealInspector(panel);
       const isHome = (t.roleType ?? 'worker') === 'homemaker';
       const role = isHome
         ? '居家照料家眷 🏡'
@@ -1225,7 +1291,7 @@ export class HudController {
           t.depositType && (t.depositAmount ?? 0) > 0
             ? `<div class="insp-row" style="margin-top:4px"><span>⛏️ 地下礦脈 (${t.depositType})</span><strong style="color:#fde047">${Math.round(t.depositAmount ?? 0)} / ${Math.round(t.depositMax ?? t.depositAmount ?? 0)}</strong></div>`
             : '';
-        panel.classList.remove('hidden');
+        this.revealInspector(panel);
         const html = `
           <div class="insp-header">
             <span>🌲 森林資源地塊 <small style="color:var(--parchment-dim)">(${t.x}, ${t.y})</small></span>
@@ -1267,7 +1333,7 @@ export class HudController {
         const richnessLabel =
           maxAmt >= 260 ? '💎 極富礦脈' : maxAmt >= 160 ? '✨ 富礦' : maxAmt <= 75 ? '🔸 貧礦' : '🔹 標準礦脈';
         const cluster = getConnectedDepositCluster(state, t.x, t.y);
-        panel.classList.remove('hidden');
+        this.revealInspector(panel);
         const html = `
           <div class="insp-header">
             <span>${depTitle} <small style="color:var(--parchment-dim)">(${t.x}, ${t.y})</small></span>
@@ -1290,6 +1356,52 @@ export class HudController {
     panel.classList.add('hidden');
   }
 
+  private openAnimatedOverlay(backdrop: HTMLElement, kind: 'modal' | 'dialog'): void {
+    const timer = kind === 'modal' ? this.modalCloseTimer : this.dialogCloseTimer;
+    if (timer !== null) {
+      window.clearTimeout(timer);
+      if (kind === 'modal') this.modalCloseTimer = null;
+      else this.dialogCloseTimer = null;
+    }
+    backdrop.classList.remove('hidden', 'is-closing');
+    if (this.cb.isPowerSaver()) {
+      backdrop.classList.add('is-open');
+      return;
+    }
+    backdrop.classList.remove('is-open');
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        if (!backdrop.classList.contains('hidden')) {
+          backdrop.classList.add('is-open');
+        }
+      });
+    });
+  }
+
+  private closeAnimatedOverlay(backdrop: HTMLElement, kind: 'modal' | 'dialog'): void {
+    const prevTimer = kind === 'modal' ? this.modalCloseTimer : this.dialogCloseTimer;
+    if (prevTimer !== null) {
+      window.clearTimeout(prevTimer);
+      if (kind === 'modal') this.modalCloseTimer = null;
+      else this.dialogCloseTimer = null;
+    }
+    if (this.cb.isPowerSaver() || backdrop.classList.contains('hidden')) {
+      backdrop.classList.remove('is-open', 'is-closing');
+      backdrop.classList.add('hidden');
+      return;
+    }
+    backdrop.classList.remove('is-open');
+    backdrop.classList.add('is-closing');
+    const t = window.setTimeout(() => {
+      backdrop.classList.remove('is-closing');
+      backdrop.classList.add('hidden');
+      if (kind === 'modal') this.modalCloseTimer = null;
+      else this.dialogCloseTimer = null;
+    }, 160);
+    if (kind === 'modal') this.modalCloseTimer = t;
+    else this.dialogCloseTimer = t;
+  }
+
   openConfirmDialog(opts: {
     title: string;
     body: string;
@@ -1299,7 +1411,7 @@ export class HudController {
   }): void {
     const backdrop = this.el('dialog-backdrop');
     const box = this.el('dialog-box');
-    backdrop.classList.remove('hidden');
+    this.openAnimatedOverlay(backdrop, 'dialog');
     box.innerHTML = `
       <h4 class="dialog-title">${opts.title}</h4>
       <div class="dialog-body">${opts.body}</div>
@@ -1324,7 +1436,7 @@ export class HudController {
   }): void {
     const backdrop = this.el('dialog-backdrop');
     const box = this.el('dialog-box');
-    backdrop.classList.remove('hidden');
+    this.openAnimatedOverlay(backdrop, 'dialog');
     box.innerHTML = `
       <h4 class="dialog-title">${opts.title}</h4>
       <div class="dialog-body">${opts.body}</div>
@@ -1345,19 +1457,19 @@ export class HudController {
   }
 
   closeDialog(): void {
-    this.el('dialog-backdrop').classList.add('hidden');
+    this.closeAnimatedOverlay(this.el('dialog-backdrop'), 'dialog');
   }
 
   private openResourceInfoDialog(res: ResourceType): void {
     const meta = RESOURCES[res];
     const backdrop = this.el('dialog-backdrop');
     const box = this.el('dialog-box');
-    backdrop.classList.remove('hidden');
+    this.openAnimatedOverlay(backdrop, 'dialog');
     box.innerHTML = `
       <h4 class="dialog-title">${meta.htmlIcon} ${meta.name} — 用途說明</h4>
       <div class="dialog-body">
         ${meta.desc}
-        ${meta.perishable ? '<br/><br/>⏳ <strong>生鮮屬性</strong>：超過安全庫存每日會損耗部分存貨（倉庫有🏺陶器時損耗減半）。' : ''}
+        ${meta.perishable ? '<br/><br/>⏳ <strong>生鮮屬性</strong>：超過安全庫存每日會損耗部分存貨（倉庫有🏺陶器／穀倉／地窖可降低損耗）。' : ''}
         ${meta.nonWarehouse ? '<br/><br/>💧 <strong>現場供水</strong>：不佔倉庫空間，直接儲存在水井或消防望樓蓄水池中按需取用。' : ''}
       </div>
       <div class="dialog-actions">
@@ -1375,7 +1487,7 @@ export class HudController {
     let dropQty = 1;
     const backdrop = this.el('dialog-backdrop');
     const box = this.el('dialog-box');
-    backdrop.classList.remove('hidden');
+    this.openAnimatedOverlay(backdrop, 'dialog');
 
     const renderDlg = () => {
       box.innerHTML = `
@@ -1438,7 +1550,7 @@ export class HudController {
       this.refreshSpeedButtons();
     }
     this.activeModal = kind;
-    this.el('modal-backdrop').classList.remove('hidden');
+    this.openAnimatedOverlay(this.el('modal-backdrop'), 'modal');
     this.renderActiveModal();
   }
 
@@ -1487,7 +1599,13 @@ export class HudController {
         this.cb.getState(),
         this.bus,
         () => this.closeModal(),
-        () => this.sound.playClick()
+        () => this.sound.playClick(),
+        {
+          tab: this.taxTab,
+          onSetTab: (t) => {
+            this.taxTab = t;
+          },
+        }
       );
     } else if (this.activeModal === 'save') {
       renderSaveModal(content, {
@@ -1602,7 +1720,7 @@ export class HudController {
 
   closeModal(): void {
     this.activeModal = null;
-    this.el('modal-backdrop').classList.add('hidden');
+    this.closeAnimatedOverlay(this.el('modal-backdrop'), 'modal');
     if (this.preTradeSpeed !== null) {
       this.cb.setSpeed(this.preTradeSpeed);
       this.preTradeSpeed = null;

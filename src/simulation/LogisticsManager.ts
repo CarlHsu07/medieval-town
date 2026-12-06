@@ -1,5 +1,5 @@
 import { BuildingInstance, GameState, ResourceType, TownieInstance, TownieJob } from '../core/types';
-import { BUILDINGS, RESOURCES } from './ResourceDef';
+import { BASKET_CARRYABLE_RESOURCES, BUILDINGS, RESOURCES } from './ResourceDef';
 import {
   canStoreResource,
   getActiveSlotRecipes,
@@ -28,6 +28,26 @@ export function addBufferAmount(
   delta: number
 ): void {
   buf[res] = Math.max(0, (buf[res] ?? 0) + delta);
+}
+
+export function getBasketLogisticsInfo(state: GameState): {
+  active: boolean;
+  stock: number;
+  carryMult: number;
+} {
+  const stock = state.resources.baskets ?? 0;
+  return {
+    active: stock > 0,
+    stock,
+    carryMult: stock > 0 ? 2 : 1,
+  };
+}
+
+export function getHaulBatchLimit(state: GameState, res: ResourceType, baseAmt = 2): number {
+  if ((state.resources.baskets ?? 0) > 0 && BASKET_CARRYABLE_RESOURCES.has(res)) {
+    return baseAmt * 2;
+  }
+  return baseAmt;
 }
 
 export function rebalanceWorkers(state: GameState): void {
@@ -129,7 +149,7 @@ export function getNearestWarehouse(
 }
 
 /**
- * Returns nearest Warehouse, Market, or Town Hall for hungry townies to fetch food quickly.
+ * Returns nearest Warehouse, Granary, Cellar, Market, or Town Hall for hungry townies to fetch food quickly.
  */
 export function getNearestFoodHub(
   state: GameState,
@@ -140,7 +160,15 @@ export function getNearestFoodHub(
   let bestDist = Infinity;
   for (const b of state.buildings) {
     if (!b.isConstructed || b.isDamaged) continue;
-    if (b.type !== 'warehouse' && b.type !== 'market' && b.type !== 'town_hall') continue;
+    if (
+      b.type !== 'warehouse' &&
+      b.type !== 'granary' &&
+      b.type !== 'cellar' &&
+      b.type !== 'market' &&
+      b.type !== 'town_hall'
+    ) {
+      continue;
+    }
     const d = Math.hypot(b.x + b.width * 0.5 - gx, b.y + b.height * 0.5 - gy);
     if (d < bestDist) {
       bestDist = d;
@@ -441,8 +469,9 @@ export function findBestHaulJob(
         const blockLogTransfer =
           ing.resource === 'log' && reserveLogsForFood && !FOOD_FUEL_BUILDINGS.has(dst.type);
         if (!blockHerbTransfer && !blockLogTransfer) {
-          const batchSize =
+          const baseBatch =
             ing.resource === 'log' && FOOD_FUEL_BUILDINGS.has(dst.type) ? 4 : 2;
+          const batchSize = getHaulBatchLimit(state, ing.resource, baseBatch);
           const job = tryCreateSupplyJob(
             state,
             warehouse,
@@ -463,17 +492,36 @@ export function findBestHaulJob(
           getBufferAmount(dst.inputBuffer, altPair.alt) +
           getBufferAmount(dst.reservedIn, altPair.alt);
         if (altCur < ingCap) {
+          const altBatch = getHaulBatchLimit(state, altPair.alt, 2);
           const altJob = tryCreateSupplyJob(
             state,
             warehouse,
             dst,
             altPair.alt,
-            Math.min(2, spaceLeft, ingCap - altCur)
+            Math.min(altBatch, spaceLeft, ingCap - altCur)
           );
           if (altJob) return altJob;
         }
       }
     }
+  }
+
+  // Priority 1.2: Deliver organic fertilizer from compost yard / warehouse to low-fertility crop sites
+  for (const dst of state.buildings) {
+    if (!dst.isConstructed || dst.isOnFire || dst.isDamaged || dst.unreachableCooldown > 0) continue;
+    if (dst.type !== 'farm' && dst.type !== 'vineyard' && dst.type !== 'herb_garden') continue;
+    if ((dst.soilFertility ?? 80) >= 75) continue;
+    const curFert =
+      getBufferAmount(dst.inputBuffer, 'fertilizer') + getBufferAmount(dst.reservedIn, 'fertilizer');
+    if (curFert >= 2) continue;
+    const fertJob = tryCreateSupplyJob(
+      state,
+      warehouse,
+      dst,
+      'fertilizer',
+      getHaulBatchLimit(state, 'fertilizer', 2 - curFert)
+    );
+    if (fertJob) return fertJob;
   }
 
   // Priority 1.5: Stage export goods into Trading Post shelves (or return lowered targets)
@@ -541,7 +589,7 @@ export function findBestHaulJob(
     const avail =
       getBufferAmount(bestProducer.outputBuffer, bestRes) -
       getBufferAmount(bestProducer.reservedOut, bestRes);
-    const amount = Math.min(2, avail);
+    const amount = Math.min(getHaulBatchLimit(state, bestRes, 2), avail);
     const targetWh = getNearestWarehouse(state, bestProducer.x, bestProducer.y) ?? warehouse;
     addBufferAmount(bestProducer.reservedOut, bestRes, amount);
     addBufferAmount(targetWh.reservedIn, bestRes, amount);

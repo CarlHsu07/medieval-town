@@ -1,6 +1,7 @@
 import { GameState } from '../../core/types';
 import { UpdateManager } from '../../core/UpdateManager';
 import { APP_RELEASE_HIGHLIGHTS, APP_VERSION } from '../../core/version';
+import { BUILD_MENU_ORDER, RESOURCE_LIST } from '../../simulation/ResourceDef';
 import { SoundSynth } from '../../audio/SoundSynth';
 import { AUTOSAVE_SLOT, saveToSlot } from '../../storage/SaveManager';
 
@@ -103,14 +104,14 @@ export function renderSettingsModal(
       <div class="guide-box">
         <div class="setting-row">
           <div>
-            <div class="setting-title">📘 完整領主百科手冊（v2.2.0）</div>
-            <div class="setting-sub">收錄全 48 座建築用途配方、34 種物資生態、人力醫療與季節財政規則</div>
+            <div class="setting-title">📘 完整領主百科手冊（v${APP_VERSION}）</div>
+            <div class="setting-sub">收錄全 ${BUILD_MENU_ORDER.length} 座建築用途配方、${RESOURCE_LIST.length} 種物資生態、人力衛生與季節財政規則</div>
           </div>
           <button id="btn-open-full-manual" class="btn-small btn-primary">開啟手冊</button>
         </div>
         <div class="guide-card">
-          <strong>⛏️ 有限礦脈、多崗位配方與三層醫療</strong><br/>
-          礦脈蘊藏量有限，點地圖岩石／陶土／鐵金礦脈或森林即可檢視數量；多工人建築可於檢視窗或人力面板為不同工位指派不同生產項目。
+          <strong>⛏️ 地下礦脈、六大民心與衛生系統</strong><br/>
+          礦脈埋藏於地表之下可跨格採集；民心分為飲食、安居衛生、日用器物、奢華雅賞、信仰庇佑、市井娛樂六大維度，可點擊頂部民心膠囊隨時查閱明細。
         </div>
         <div class="guide-card">
           <strong>🎪 建造目錄與連建流程</strong><br/>
@@ -140,16 +141,16 @@ export function renderSettingsModal(
       ${updCard}
       <div class="guide-box">
         <div class="guide-card">
-          <strong>v${APP_VERSION} 建造目錄重構、多崗位指派、百科手冊與自然資源系統</strong><br/>
+          <strong>v${APP_VERSION} 最新版本重點更新</strong><br/>
           ${APP_RELEASE_HIGHLIGHTS.map((line) => `• ${line}`).join('<br/>')}
         </div>
         <div class="guide-card">
-          <strong>v2.1 經濟平衡深化、3×3 地標節慶輪替與稅制調整</strong><br/>
-          • 3×3 節慶柱／大廣場／競技場／大教堂季節輪替；升級優先自用現場產物；居家與商業稅制明確區分。
+          <strong>v2.6 葡萄農產與酒飲工藝、地下礦脈分佈、服務容量機制與首頁整合</strong><br/>
+          • 葡萄園／榨汁坊／酒館飲食循環、全地圖隨機地下礦脈、宗教娛樂容量控管與首頁全域雲端存檔管理。
         </div>
         <div class="guide-card">
-          <strong>v2.0 商業王國、礦冶軍工、農畜醫療生態與物資介面革新</strong><br/>
-          • 馬車驛站、王國年鑑、雙排物資分類控制與熱點巡檢系統。
+          <strong>v2.4–v2.5 絲綢之路貿易重構、四路獨立物資流與多語系品質強化</strong><br/>
+          • 馬車驛站雙軌請求補給、農林礦獨立分流、Google 帳號雲端同步與離線單檔完整支援。
         </div>
       </div>
     `;

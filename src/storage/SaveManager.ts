@@ -448,6 +448,8 @@ function sanitizeLoadedState(state: GameState): GameState {
     pickFallbackTownName(`${state.mapSize ?? 48}_${state.day ?? 1}_${state.buildings?.length ?? 0}`);
   state.wildlife ??= [];
   state.season ??= 'spring';
+  state.weather ??= 'clear';
+  state.weatherRainStreak ??= 0;
   state.year ??= 1;
   state.resourceCaps ??= {};
   state.resourceManualCaps ??= { ...state.resourceCaps };
@@ -464,6 +466,20 @@ function sanitizeLoadedState(state: GameState): GameState {
 
   state.economy.civicBonus ??= 0;
   state.economy.toolWearAccum ??= 0;
+  state.economy.basketWearAccum ??= 0;
+  state.economy.inflationPct ??= 0;
+  state.economy.sanitationPct ??= 100;
+  state.economy.autoRecastThresholdPct ??= 0;
+  if (state.economy.taxRatePct === undefined) {
+    const lvlMap: Record<string, number> = {
+      very_low: 50,
+      low: 75,
+      normal: 100,
+      high: 130,
+      very_high: 160,
+    };
+    state.economy.taxRatePct = lvlMap[state.economy.taxLevel ?? 'normal'] ?? 100;
+  }
   state.economy.totalTaxCollected ??= 0;
   state.economy.totalTradeGold ??= 0;
   state.trade ??= createDefaultTradeState(state.day ?? 1);
@@ -479,8 +495,8 @@ function sanitizeLoadedState(state: GameState): GameState {
   state.trade.requestedResources ??= [];
   state.trade.offers ??= [];
   state.trade.dailyUnitsUsed ??= 0;
-  for (const r of RESOURCE_LIST) {
-    state.resources[r] ??= 0;
+  for (const res of RESOURCE_LIST) {
+    state.resources[res] ??= 0;
   }
   state.almanac ??= createDefaultAlmanacState(state.townies?.length ?? 6, state.townName);
   state.almanac.unlockedMilestones ??= ['hamlet'];
@@ -531,6 +547,10 @@ function sanitizeLoadedState(state: GameState): GameState {
       b.constructionProgress = 1;
     }
     b.condition ??= 100;
+    if (b.type === 'farm' || b.type === 'vineyard' || b.type === 'herb_garden') {
+      b.soilFertility ??= 80;
+      b.pestDaysLeft ??= 0;
+    }
     b.isUpgrading ??= false;
     b.upgradeProgress ??= 0;
     b.upgradeDurationSec ??= 0;

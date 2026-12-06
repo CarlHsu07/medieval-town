@@ -2,6 +2,7 @@ import { BuildingInstance, GameState, GridPoint, ResourceType, TownieInstance } 
 import { EventBus } from '../core/EventBus';
 import { BUILDINGS, RESOURCES } from './ResourceDef';
 import {
+  addGoldCapped,
   canAfford,
   canStoreResource,
   completeBuildingConstruction,
@@ -28,7 +29,7 @@ import {
   releaseJobReservations,
 } from './LogisticsManager';
 import { onTradingPostDeliveryArrived } from './TradeSystem';
-import { getProductivityMultiplier, getToolsEfficiencyInfo } from './EconomySystem';
+import { getProductivityMultiplier, getToolsEfficiencyInfo, getWeatherInfo } from './EconomySystem';
 import {
   consumeNearbyDeposit,
   findNearestForestTile,
@@ -186,6 +187,75 @@ function releaseDepletedMineWorkers(
     });
     bus.emit('hud:update');
   }
+}
+
+function isSoilCropBuilding(type: BuildingInstance['type']): boolean {
+  return type === 'farm' || type === 'herb_garden' || type === 'vineyard';
+}
+
+export function getCropSiteModifiers(
+  state: GameState,
+  wb: BuildingInstance
+): {
+  isCrop: boolean;
+  isSoilCrop: boolean;
+  seasonRate: number;
+  speedMult: number;
+  yieldMult: number;
+  hasWellIrrigation: boolean;
+} {
+  const isSoil = isSoilCropBuilding(wb.type);
+  const isCrop = isSoil || wb.type === 'apiary';
+  if (!isCrop) {
+    return { isCrop: false, isSoilCrop: false, seasonRate: 1, speedMult: 1, yieldMult: 1, hasWellIrrigation: false };
+  }
+  const baseSeasonRate = getSeasonModifiers(state.season).cropRateMult;
+  const bloomMult = state.almanac?.activeEvent?.id === 'spring_bloom' ? 1.15 : 1.0;
+  if (baseSeasonRate <= 0) {
+    return { isCrop: true, isSoilCrop: isSoil, seasonRate: 0, speedMult: 0, yieldMult: 1, hasWellIrrigation: false };
+  }
+  if (!isSoil) {
+    return {
+      isCrop: true,
+      isSoilCrop: false,
+      seasonRate: baseSeasonRate * bloomMult,
+      speedMult: baseSeasonRate * bloomMult,
+      yieldMult: 1,
+      hasWellIrrigation: false,
+    };
+  }
+
+  const fertility = wb.soilFertility ?? 80;
+  const soilSpeedMult = fertility >= 85 ? 1.15 : fertility < 45 ? 0.75 : 1.0;
+  let yieldMult = fertility >= 85 ? 1.5 : fertility < 45 ? 0.5 : 1.0;
+  if ((wb.pestDaysLeft ?? 0) > 0) {
+    yieldMult *= 0.5;
+  }
+
+  const weather = getWeatherInfo(state.weather);
+  let weatherMult = weather.cropSpeedMult;
+  let hasWellIrrigation = false;
+  if (state.weather === 'drought') {
+    const cx = wb.x + wb.width * 0.5;
+    const cy = wb.y + wb.height * 0.5;
+    hasWellIrrigation = state.buildings.some(
+      (b) =>
+        b.type === 'well' &&
+        b.isConstructed &&
+        !b.isDamaged &&
+        Math.hypot(b.x + 0.5 - cx, b.y + 0.5 - cy) <= 6.5
+    );
+    if (hasWellIrrigation) weatherMult = 0.92;
+  }
+
+  return {
+    isCrop: true,
+    isSoilCrop: true,
+    seasonRate: baseSeasonRate * bloomMult,
+    speedMult: baseSeasonRate * bloomMult * weatherMult * soilSpeedMult,
+    yieldMult,
+    hasWellIrrigation,
+  };
 }
 
 function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus): void {
@@ -424,6 +494,7 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
         'cathedral',
         'festival_pillar',
         'tavern',
+        'bathhouse',
         'church',
         'market',
       ]) ??
@@ -599,9 +670,11 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
             ? '🩺 診療病患中'
             : '⚠️ 缺少藥草治療病患'
           : '🩺 醫館待診中（住民健康）';
+      } else if (wb.type === 'exchequer') {
+        wb.statusText = '🏛️ 官員核計稅務、管理金庫與平抑通膨中';
       } else if (wb.type === 'repair_workshop') {
         // Status already updated in 1.3 above
-      } else if (def.isGatherer && activeRecipe?.output) {
+      } else if (wb.type === 'woodcutter' && def.isGatherer && activeRecipe?.output) {
         const outRes = activeRecipe.output.resource;
         const outCount = getBufferAmount(wb.outputBuffer, outRes);
         if (!canStoreResource(state, outRes)) {
@@ -727,15 +800,10 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
           }
         }
 
-        const isCropBuilding =
-          wb.type === 'farm' ||
-          wb.type === 'herb_garden' ||
-          wb.type === 'vineyard' ||
-          wb.type === 'apiary';
-        const baseSeasonRate = isCropBuilding ? getSeasonModifiers(state.season).cropRateMult : 1;
-        const bloomMult =
-          isCropBuilding && state.almanac?.activeEvent?.id === 'spring_bloom' ? 1.15 : 1.0;
-        const farmSeasonRate = baseSeasonRate * bloomMult;
+        const cropMod = getCropSiteModifiers(state, wb);
+        const compostMissingHouse =
+          wb.type === 'compost_yard' &&
+          !state.buildings.some((b) => b.type === 'townhouse' && b.isConstructed);
 
         let depositExhausted = false;
         if (def.requiresDeposit) {
@@ -762,7 +830,9 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
           releaseDepletedMineWorkers(state, wb, bus);
         } else if (!canStoreOut && out) {
           wb.statusText = '倉庫已滿，暫停生產';
-        } else if (isCropBuilding && farmSeasonRate <= 0) {
+        } else if (compostMissingHouse) {
+          wb.statusText = '需先有已完工民宅才可收肥';
+        } else if (cropMod.isCrop && cropMod.seasonRate <= 0) {
           wb.isWorking = false;
           wb.statusText = '❄️ 冬季休耕（春天恢復）';
         } else if (!hasSpace && out) {
@@ -1295,16 +1365,8 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
             cancelTownieJob(state, townie.id);
             break;
           }
-          const isCropBuilding =
-          wb.type === 'farm' ||
-          wb.type === 'herb_garden' ||
-          wb.type === 'vineyard' ||
-          wb.type === 'apiary';
-          const baseSeasonRate = isCropBuilding ? getSeasonModifiers(state.season).cropRateMult : 1;
-          const bloomMult =
-            isCropBuilding && state.almanac?.activeEvent?.id === 'spring_bloom' ? 1.15 : 1.0;
-          const seasonMult = baseSeasonRate * bloomMult;
-          if (isCropBuilding && seasonMult <= 0) {
+          const cropMod = getCropSiteModifiers(state, wb);
+          if (cropMod.isCrop && cropMod.seasonRate <= 0) {
             wb.isWorking = false;
             wb.statusText = '❄️ 冬季休耕（春天恢復）';
             townie.job = null;
@@ -1368,11 +1430,15 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           const levelMult = 1 + Math.max(0, (wb.level ?? 1) - 1) * 0.25;
           const sickRate = townie.isSick ? 0.6 : 1.0;
           townie.state = 'WORKING';
-          townie.actionTimer = duration / (moodMult * toolsMult * levelMult * seasonMult * sickRate);
+          townie.actionTimer = duration / (moodMult * toolsMult * levelMult * cropMod.speedMult * sickRate);
           wb.isWorking = true;
           wb.productionProgress = 0;
           wb.statusText = recipe.output
-            ? `生產中 (${RESOURCES[recipe.output.resource].name})`
+            ? wb.type === 'compost_yard'
+              ? '♻️ 收集夜肥熟化中'
+              : (wb.pestDaysLeft ?? 0) > 0
+                ? `🐛 蟲害減產 (${RESOURCES[recipe.output.resource].name})`
+                : `生產中 (${RESOURCES[recipe.output.resource].name})`
             : wb.type === 'arena'
               ? '⚔️ 比武賽事進行中'
               : wb.type === 'grand_plaza'
@@ -1381,9 +1447,11 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
                   ? '🕍 大教堂聖典祈福中'
                   : wb.type === 'tavern'
                     ? '🍺 酒館營業供餐中'
-                    : recipe.goldOutput
-                      ? '鑄幣鍛造中 💰'
-                      : '營業服務中';
+                    : wb.type === 'bathhouse'
+                      ? '🛁 澡堂熱水潔浴營業中'
+                      : recipe.goldOutput
+                        ? '鑄幣鍛造中 💰'
+                        : '營業服務中';
         }
         break;
       }
@@ -1401,16 +1469,8 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
         const recipe =
           (jobRecId ? def.recipes?.find((r) => r.id === jobRecId) : undefined) ??
           getRecipeForSlot(wb, slotIdx);
-        const isCropBuilding =
-          wb.type === 'farm' ||
-          wb.type === 'herb_garden' ||
-          wb.type === 'vineyard' ||
-          wb.type === 'apiary';
-        const baseSeasonRate = isCropBuilding ? getSeasonModifiers(state.season).cropRateMult : 1;
-        const bloomMult =
-          isCropBuilding && state.almanac?.activeEvent?.id === 'spring_bloom' ? 1.15 : 1.0;
-        const seasonMult = baseSeasonRate * bloomMult;
-        if (isCropBuilding && seasonMult <= 0) {
+        const cropMod = getCropSiteModifiers(state, wb);
+        if (cropMod.isCrop && cropMod.seasonRate <= 0) {
           wb.isWorking = false;
           wb.statusText = '❄️ 冬季休耕（春天恢復）';
           townie.job = null;
@@ -1420,7 +1480,7 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
         const levelMult = 1 + Math.max(0, (wb.level ?? 1) - 1) * 0.25;
         const sickRate = townie.isSick ? 0.6 : 1.0;
         const totalDur =
-          (recipe?.durationSec ?? 6) / (moodMult * toolsMult * levelMult * seasonMult * sickRate);
+          (recipe?.durationSec ?? 6) / (moodMult * toolsMult * levelMult * cropMod.speedMult * sickRate);
         townie.actionTimer -= dt;
         wb.productionProgress = Math.max(0, Math.min(1, 1 - townie.actionTimer / totalDur));
 
@@ -1430,6 +1490,23 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
           if (recipe?.output) {
             const out = recipe.output;
             let producedAmt = out.amount;
+            if (cropMod.isSoilCrop) {
+              producedAmt = Math.max(1, Math.round(out.amount * cropMod.yieldMult));
+              const curFert = wb.soilFertility ?? 80;
+              if (getBufferAmount(wb.inputBuffer, 'fertilizer') >= 1) {
+                addBufferAmount(wb.inputBuffer, 'fertilizer', -1);
+                wb.soilFertility = Math.min(100, curFert + 28);
+                bus.emit('floating:spawn', {
+                  gx: wb.x + wb.width * 0.5,
+                  gy: wb.y + wb.height * 0.5 - 0.3,
+                  text: '💩 施肥 +28地力',
+                  color: '#86efac',
+                });
+              } else {
+                const wear = (wb.pestDaysLeft ?? 0) > 0 ? 9 : state.weather === 'rain' ? 3 : 5;
+                wb.soilFertility = Math.max(0, curFert - wear);
+              }
+            }
             if (def.requiresDeposit) {
               const recId = 'id' in recipe ? recipe.id : undefined;
               const mineDeps =
@@ -1512,8 +1589,13 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
               const recId = 'id' in recipe ? recipe.id : undefined;
               const hasMeat = recId === 'tavern_sausage' || recId === 'tavern_cured_meat';
               floatLabel = hasMeat ? `🍺🥩 酒肉飄香 +${goldGain}💰` : `🍺 歡樂乾杯 +${goldGain}💰`;
+            } else if (wb.type === 'bathhouse') {
+              for (const t of state.townies) {
+                t.leisureNeed = Math.max(0, (t.leisureNeed ?? 0) - 10);
+              }
+              floatLabel = `🛁 潔淨暖浴 +${goldGain}💰`;
             }
-            state.resources.gold += goldGain;
+            addGoldCapped(state, bus, goldGain);
             bus.emit('sound:play', 'coin');
             bus.emit('floating:spawn', {
               gx: wb.x + wb.width * 0.5,

@@ -1,5 +1,22 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v2.7.0 (葡萄園砍樹 Bug 修復、六大維度民心與住宅期望、衛生堆肥×澡堂×肥皂與農業地力天候蟲害、0-180% 連續稅率、編織籃／四大專倉／金庫通膨重鑄與視窗轉場動畫)
+- **Vineyard / Apiary / Dairy Bugfix (`ResourceDef.ts` / `TownieAI.ts`)**:
+  - 移除 `vineyard`、`apiary`、`dairy_farm` 上誤植的 `isGatherer: true` 標記，並在 `TownieAI.ts` 嚴格限定僅 `wb.type === 'woodcutter'` 可執行 `WALK_TO_CHOP` 伐木採集，徹底解決葡萄園與養蜂／乳牛場工人誤去砍樹的問題。
+- **Non-Destructive In-Place SaveModal Spinner & Smooth UI Transitions (`SaveModal.ts` / `HudController.ts` / `style.css`)**:
+  - `[data-save-slot]`、`[data-upload-slot]` 與 `#btn-cloud-sync-all` 執行時顯示原位 CSS `.btn-spinner` 轉圈並於完成後僅更新對應 `data-slot-row` 狀態列及顯示 `✓` 成功提示，不再重整整個視窗或重設捲動位置。
+  - `#modal-backdrop`、`#dialog-backdrop` 與 `#inspector-panel` 新增 `.is-open`／`.is-closing`／`.insp-entering` 柔和轉場動畫（省電模式自動跳過）。
+- **Six-Pillar Morale, Anti-Spam Caps, Housing Expectations & Tax Slider (`EconomySystem.ts` / `TaxModal.ts` / `HudController.ts`)**:
+  - `computeDetailedMorale()` 將民心細分為 **🍽️ 飲食飲品、🏠 安居衛生、🧺 日用器物、💎 奢華雅賞、⛪ 信仰庇佑、🎭 市井娛樂** 六大維度；公共建築套用 `sumDiminishingBuildingBonus()` 邊際遞減與 `happinessCap` 上限（如 `fire_tower` 封頂 `+3`）；民宅平均等級提高會施加住宅期待調整值 `(avgHouseLevel - 1) × 8`。
+  - 頂部 `#btn-happy-pill` 與 `btn-tax` 皆可開啟雙分頁 `TaxModal`（📊 民心民生明細 / ⚖️ 稅率與財政）；稅率改為 `0%–180%`（步進 5%）連續滑桿，開放 `0% 免稅`（`+24` 民心）並即時預覽預估日稅收與民心影響。
+- **Sanitation, Compost Yard, Bathhouse, Soap & Farm Soil / Weather / Pests (`ResourceDef.ts` / `BuildingSystem.ts` / `LogisticsManager.ts` / `EconomySystem.ts` / `TownieAI.ts`)**:
+  - 新增 `compost_yard`（`♻️ 堆肥場`，收集排泄物並生產 `fertilizer`）、`soap_works`（`🧼 製皂坊`，生產 `soap`）與 `bathhouse`（`🛁 公共澡堂`，提供 26 人次服務容量與香皂浴潔淨/降病率加乘）。
+  - `farm`、`vineyard`、`herb_garden` 引入 `soilFertility`（施肥補充 +28）、每日天候 `weather`（`clear`/`rain`/`drought`，6 格內水井可抗旱）與 `pestDaysLeft` 病蟲害（養蜂場減半發生機率，檢視面板支援 `🌿 藥草驅蟲 (-1🌿)`）。
+- **Containers, 4 Storage Pools, Vault Gold Cap & Exchequer Inflation Control (`ResourceDef.ts` / `BuildingSystem.ts` / `LogisticsManager.ts` / `EconomySystem.ts` / `TradeSystem.ts` / `ResourcesModal.ts`)**:
+  - 新增 `basket_shop` 生產 `baskets`（`BASKET_CARRYABLE_RESOURCES` 白名單輕便物資單趟搬運量翻倍，排除金屬錠與桶裝酒水等重液物）。
+  - 新增 `granary`（`grain` 專倉，生鮮損耗 `0.45×`）、`cellar`（`cellar` 專倉，酒飲起司損耗 `0.35×`）、`treasury_vault`（`metal` 礦冶專倉＋`+2500/5000/8000` 金幣庫容）與 `exchequer`（`度支財政署`）。
+  - 全鎮金幣上限改為初始 `1,000` + `town_hall` `2,000`（Lv.2 `3,250`/Lv.3 `4,500`）+ `treasury_vault`（`addGoldCapped`）；金幣過多觸發 `inflationPct` 通貨膨脹，指派官員駐守度支財政署＋皇家金庫可將物價衝擊減半，並支援手動/自動 `80💰 → 1 金條` 重鑄抑制通膨（`-6%`）。
+
 ## v2.6.1 (修復檢視面板 DOM 重建導致拆除／操作按鈕難以點擊問題)
 - **Non-Destructive Inspector Refresh (`HudController.ts`)**:
   - 新增 `applyInspectorHtml()` 與 `#inspector-panel` `pointerdown`/`pointerup` 鎖定機制，僅在 HTML 內容實際變動且非按壓狀態時才更新 DOM，並保留 `panel.scrollTop`。

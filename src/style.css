@@ -2416,3 +2416,170 @@ body {
 .home-cloud-bar.hidden {
   display: none;
 }
+
+/* Modal / Dialog / Inspector Smooth Open & Close Transitions */
+@keyframes backdropFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes backdropFadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes modalSpringIn {
+  from { opacity: 0; transform: translateY(14px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes modalSpringOut {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(10px) scale(0.97); }
+}
+@keyframes inspectorSlideIn {
+  from { opacity: 0; transform: translateX(-10px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+#modal-backdrop.is-open,
+#dialog-backdrop.is-open {
+  animation: backdropFadeIn 180ms ease-out forwards;
+}
+#modal-backdrop.is-closing,
+#dialog-backdrop.is-closing {
+  animation: backdropFadeOut 150ms ease-in forwards;
+  pointer-events: none;
+}
+#modal-backdrop.is-open #modal-content,
+#dialog-backdrop.is-open #dialog-box {
+  animation: modalSpringIn 210ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+#modal-backdrop.is-closing #modal-content,
+#dialog-backdrop.is-closing #dialog-box {
+  animation: modalSpringOut 150ms ease-in forwards;
+}
+#inspector-panel.insp-entering {
+  animation: inspectorSlideIn 160ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #modal-backdrop.is-open,
+  #dialog-backdrop.is-open,
+  #modal-backdrop.is-closing,
+  #dialog-backdrop.is-closing,
+  #modal-backdrop.is-open #modal-content,
+  #dialog-backdrop.is-open #dialog-box,
+  #modal-backdrop.is-closing #modal-content,
+  #dialog-backdrop.is-closing #dialog-box,
+  #inspector-panel.insp-entering {
+    animation: none !important;
+  }
+}
+
+/* In-Place Save Button Spinner & Success State */
+.btn-small.is-loading {
+  opacity: 0.85;
+  pointer-events: none;
+}
+.btn-small.is-success {
+  background: rgba(22, 101, 52, 0.9) !important;
+  border-color: #4ade80 !important;
+  color: #dcfce7 !important;
+}
+.btn-spinner {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fde047;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+  vertical-align: -1px;
+  margin-right: 4px;
+}
+
+/* Morale 6-Pillar Cards & Tax Slider */
+.morale-overview-box {
+  background: rgba(15, 23, 42, 0.48);
+  border: 1px solid rgba(180, 138, 86, 0.45);
+  border-radius: 10px;
+  padding: 9px 11px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.morale-pillar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.morale-pillar-card {
+  background: rgba(44, 29, 18, 0.65);
+  border: 1px solid rgba(180, 138, 86, 0.35);
+  border-radius: 8px;
+  padding: 7px 10px;
+}
+.morale-pillar-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.morale-bar-bg {
+  height: 6px;
+  background: rgba(0, 0, 0, 0.45);
+  border-radius: 4px;
+  overflow: hidden;
+  margin: 4px 0;
+}
+.morale-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f59e0b, #4ade80);
+  transition: width 180ms ease-out;
+}
+.morale-pillar-sub {
+  font-size: 10.5px;
+  color: var(--parchment-dim);
+}
+.morale-pillar-hint {
+  font-size: 10px;
+  color: #fde68a;
+  margin-top: 2px;
+}
+.tax-slider-card {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(232, 184, 75, 0.4);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+.tax-slider-input {
+  width: 100%;
+  margin: 8px 0;
+  accent-color: var(--gold);
+}
+.tax-quick-row {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.pool-pills-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 6px;
+}
+.pool-pill {
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(180, 138, 86, 0.3);
+  border-radius: 6px;
+  padding: 4px 7px;
+  font-size: 10.5px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+

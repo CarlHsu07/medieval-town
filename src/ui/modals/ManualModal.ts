@@ -268,7 +268,7 @@ export function renderManualModal(
     bodyHtml = `
       <div class="manual-section">
         <div class="manual-card" style="border-color:rgba(251,146,60,0.6)">
-          <h4>⚔️ 第一優先：軍事與城鎮防衛系統（預計 v2.3+）</h4>
+          <h4>⚔️ 第一優先：軍事與城鎮防衛系統</h4>
           <ul class="manual-ul">
             <li>讓目前生產儲備中的 <code>🏹 箭矢</code>、<code>⚔️ 刀劍</code>、<code>🛡️ 防禦用具</code> 投入實戰防衛消耗。</li>
             <li>預計新增：<strong>守望哨塔、木柵／石城牆、軍營與鎮衛兵編制</strong>，抵禦季節性盜匪劫掠與保護郊區礦場糧倉。</li>
