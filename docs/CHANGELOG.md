@@ -1,5 +1,10 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v2.6.1 (修復檢視面板 DOM 重建導致拆除／操作按鈕難以點擊問題)
+- **Non-Destructive Inspector Refresh (`HudController.ts`)**:
+  - 新增 `applyInspectorHtml()` 與 `#inspector-panel` `pointerdown`/`pointerup` 鎖定機制，僅在 HTML 內容實際變動且非按壓狀態時才更新 DOM，並保留 `panel.scrollTop`。
+  - 徹底解決遊戲運行期間（`1×–3×`）因 `hud:update` 高頻重建 `#inspector-panel` DOM，導致金礦場、鐵礦場、採石場、採陶場等較長檢視面板底部的 `🔨 拆除` 與操作按鈕於觸控點擊期間失效或捲動跳頂的問題。
+
 ## v2.6.0 (首頁 Google 雲端存檔與全域設定、葡萄／養蜂／乳業生產鏈、貿易許願清單與多驛站協同、地下不擋路礦脈與服務容量)
 - **Home Cloud Sync, Global Settings & Save Management Separation (`index.html` / `SaveManager.ts` / `CloudSync.ts` / `SaveModal.ts` / `SettingsModal.ts` / `HudController.ts`)**:
   - 首頁新增 `#home-cloud-bar` 支援 Google 登入與自動上傳本機存檔（`syncAllPendingSlots`），並為舊版無名存檔自動以固定雜湊分配中世紀城鎮名稱（`pickFallbackTownName`）。
