@@ -7,7 +7,7 @@ import {
   getTotalStoredResources,
   getWarehouseCapacity,
 } from '../../simulation/BuildingSystem';
-import { getBasketLogisticsInfo } from '../../simulation/LogisticsManager';
+import { getBasketLogisticsInfo, getCartLogisticsInfo } from '../../simulation/LogisticsManager';
 
 export interface ResourcesModalDeps {
   getState: () => GameState;
@@ -53,6 +53,7 @@ function buildPoolPillsHtml(state: GameState): string {
   const goldCap = getGoldCapacity(state);
   const goldCur = Math.floor(state.resources.gold);
   const basket = getBasketLogisticsInfo(state);
+  const cart = getCartLogisticsInfo(state);
   return `
     <div class="pool-pills-grid">
       <div class="pool-pill"><span>🏛️ 通用倉儲</span><strong>${b.general.used}/${b.general.cap}</strong></div>
@@ -61,6 +62,7 @@ function buildPoolPillsHtml(state: GameState): string {
       <div class="pool-pill"><span>🏦 金庫礦藏</span><strong>${b.metal.cap > 0 ? `${b.metal.used}/${b.metal.cap}` : '未建'}</strong></div>
       <div class="pool-pill"><span>💰 金幣上限</span><strong>${goldCur}/${goldCap}</strong></div>
       <div class="pool-pill"><span>🧺 編織籃運力</span><strong>${basket.active ? `×${basket.carryMult} (${basket.stock})` : '×1 (0)'}</strong></div>
+      <div class="pool-pill"><span>🛞 推車重運</span><strong>${cart.active ? `×${cart.heavyMult} · +12%速 (${cart.stock})` : '×1 (0)'}</strong></div>
     </div>
   `;
 }
@@ -154,7 +156,7 @@ export function renderResourcesModal(
     })
     .join('');
 
-  content.classList.add('modal-fixed-height');
+  content.classList.add('modal-wide', 'modal-fixed-height');
   content.innerHTML = `
     <div class="modal-header">
       <h3>📦 倉庫物資總覽（共 ${RESOURCE_LIST.length} 種）</h3>

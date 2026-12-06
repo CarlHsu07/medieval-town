@@ -78,6 +78,12 @@ export function createDefaultTradeState(day = 1): TradeState {
     requestedResources: [],
     dailyUnitsUsed: 0,
     activeExpeditions: [],
+    autoExpedition: {
+      enabled: false,
+      sellAbove: {},
+      buyBelow: {},
+      minReserveGold: 150,
+    },
   };
 }
 

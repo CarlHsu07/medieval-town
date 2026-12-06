@@ -4,6 +4,7 @@ import { APP_RELEASE_HIGHLIGHTS, APP_VERSION } from '../../core/version';
 import { BUILD_MENU_ORDER, RESOURCE_LIST } from '../../simulation/ResourceDef';
 import { SoundSynth } from '../../audio/SoundSynth';
 import { AUTOSAVE_SLOT, saveToSlot } from '../../storage/SaveManager';
+import { preserveModalScroll } from './modalUtils';
 
 export interface SettingsModalDeps {
   getState: () => GameState;
@@ -66,7 +67,7 @@ export function renderSettingsModal(
             <div class="setting-title">🔊 遊戲音效（預設關閉）</div>
             <div class="setting-sub">建造、收稅與警報提示音</div>
             <div class="slider-wrap">
-              <span style="font-size:11px">音量 ${Math.round(audio.volume * 100)}%</span>
+              <span id="audio-vol-label" style="font-size:11px">音量 ${Math.round(audio.volume * 100)}%</span>
               <input id="audio-volume-slider" type="range" min="0" max="100" value="${Math.round(audio.volume * 100)}" ${volLocked ? 'disabled' : ''} />
               <button id="toggle-vol-lock" class="btn-small" title="解鎖/鎖定滑桿防誤觸">${volLocked ? '🔒' : '🔓'}</button>
             </div>
@@ -187,30 +188,32 @@ export function renderSettingsModal(
       const next = !deps.isPowerSaver();
       deps.setPowerSaver(next);
       deps.onLog('info', next ? '已開啟省電模式（1× 畫質 / 30fps）' : '已關閉省電模式（高畫質流暢模式）');
-      renderSettingsModal(content, deps);
+      preserveModalScroll(content, () => renderSettingsModal(content, deps));
     });
 
     content.querySelector('#toggle-season-fx')?.addEventListener('click', () => {
       const next = !deps.isSeasonFxEnabled();
       deps.setSeasonFxEnabled(next);
       deps.onLog('info', next ? '已開啟季節柔和轉場與天氣粒子' : '已關閉季節粒子動畫');
-      renderSettingsModal(content, deps);
+      preserveModalScroll(content, () => renderSettingsModal(content, deps));
     });
 
     content.querySelector('#toggle-sound')?.addEventListener('click', () => {
       deps.sound.setEnabled(!audio.enabled);
-      renderSettingsModal(content, deps);
+      preserveModalScroll(content, () => renderSettingsModal(content, deps));
     });
 
     content.querySelector('#toggle-vol-lock')?.addEventListener('click', () => {
       deps.setVolumeLocked(!deps.isVolumeLocked());
-      renderSettingsModal(content, deps);
+      preserveModalScroll(content, () => renderSettingsModal(content, deps));
     });
 
     const slider = content.querySelector<HTMLInputElement>('#audio-volume-slider');
+    const volLbl = content.querySelector<HTMLElement>('#audio-vol-label');
     slider?.addEventListener('input', () => {
-      deps.sound.setVolume(Number(slider.value) / 100);
-      renderSettingsModal(content, deps);
+      const pct = Number(slider.value);
+      deps.sound.setVolume(pct / 100);
+      if (volLbl) volLbl.textContent = `音量 ${pct}%`;
     });
 
     content.querySelector('#btn-settings-open-saves')?.addEventListener('click', () => {
@@ -237,7 +240,7 @@ export function renderSettingsModal(
       if (statusEl) statusEl.textContent = '正在檢查伺服器版本...';
       const res = await deps.updater.checkForUpdates();
       if (res.hasUpdate) {
-        renderSettingsModal(content, deps);
+        preserveModalScroll(content, () => renderSettingsModal(content, deps));
       } else if (statusEl) {
         statusEl.textContent = `已是最新版本 (v${res.currentVersion})`;
       }

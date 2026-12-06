@@ -4,6 +4,7 @@ import {
   signInWithGoogle,
   signOutGoogle,
 } from '../../storage/CloudSync';
+import { preserveModalScrollAsync } from './modalUtils';
 import {
   isCloudSyncConfigured,
   isSingleFileOfflineProtocol,
@@ -113,7 +114,7 @@ function renderCloudBannerHtml(): string {
 }
 
 export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps): Promise<void> {
-  content.classList.add('modal-fixed-height');
+  content.classList.add('modal-wide', 'modal-fixed-height');
   content.innerHTML = `
     <div class="modal-header">
       <h3>💾 城鎮存檔管理</h3>
@@ -281,7 +282,7 @@ export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps)
       const user = await signInWithGoogle();
       if (user) {
         deps.onLog('info', `☁️ 已綁定 Google 帳號「${user.displayName}」，正在同步存檔清單...`);
-        await renderSaveModal(content, deps);
+        await preserveModalScrollAsync(content, () => renderSaveModal(content, deps));
         deps.onRefreshHomeContinue();
       }
     } catch (err: any) {
@@ -292,7 +293,7 @@ export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps)
   bodyEl.querySelector('#btn-cloud-signout')?.addEventListener('click', async () => {
     await signOutGoogle();
     deps.onLog('info', '已登出 Google 雲端存檔帳號');
-    await renderSaveModal(content, deps);
+    await preserveModalScrollAsync(content, () => renderSaveModal(content, deps));
     deps.onRefreshHomeContinue();
   });
 
@@ -362,7 +363,7 @@ export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps)
         danger: true,
         onConfirm: async () => {
           await deleteSlot(slotId);
-          await renderSaveModal(content, deps);
+          await preserveModalScrollAsync(content, () => renderSaveModal(content, deps));
           deps.onRefreshHomeContinue();
         },
       });
@@ -377,7 +378,7 @@ export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps)
       danger: true,
       onConfirm: async () => {
         await clearAllSaves();
-        await renderSaveModal(content, deps);
+        await preserveModalScrollAsync(content, () => renderSaveModal(content, deps));
         deps.onRefreshHomeContinue();
       },
     });

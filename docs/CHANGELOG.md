@@ -1,5 +1,17 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v2.9.0 (貿易介面精簡與買賣獨立分頁、自家商隊自動派遣、推車重貨運輸體系、全視窗捲動跳頂根治 & 電腦版寬螢幕自適應彈窗)
+- **Compact Trade Modal, Collapsible Help Drawer, Sub-Tabs & Auto-Expedition (`types.ts` / `TradeSystem.ts` / `TradeModal.ts` / `HudController.ts` / `main.ts`)**:
+  - 精簡 `#trade-merchant-banner` 為雙列緊湊排版並於右上加入「？」抽屜按鈕（`#btn-trade-help` / `#trade-help-drawer`），預設摺疊收納得天數/公式/待運明細以放大清單可視區。
+  - 「🛒 外來商隊」拆分為 `💰 賣出給商隊` / `🛒 向商隊採購` 兩組獨立子分頁；「🧭 自家商隊」拆分為 `💰 派遣外銷` / `⛏️ 遠方採購` / `🤖 自動派遣` 三組子分頁。
+  - 新增 `AutoExpeditionConfig`（`enabled`、`sellAbove`、`buyBelow`、`minReserveGold` 預設 `150`）與 `tryDispatchAutoExpeditions()`，每日結算自動打包順路外銷品與遠方補礦清單，嚴格守住保留金幣與倉庫空間上限。
+- **Handcart Production & Heavy Logistics (`types.ts` / `ResourceDef.ts` / `SpriteBank.ts` / `LogisticsManager.ts` / `TownieAI.ts` / `EconomySystem.ts` / `ResourcesModal.ts`)**:
+  - 新增建築 `wheelwright`（`🛞 製車坊`，`2×2`、雙配方 `cart_wood` 與 `cart_iron`）與物資 `carts`（`🛞 推車`，`basePrice: 22`）及重貨集合 `HEAVY_CART_RESOURCES`（涵蓋原木、板材、石材、陶土、木炭、礦石、鐵金錠、鐵器、工具、陶器、家具、生豬、酒飲、武器與推車）。
+  - 倉庫擁有 `carts > 0` 時：重貨單趟搬運上限提升至 **3×**（輕貨搭編織籃同享 **3×**、單持推車為 **2×**），搬運負重時步行速度 **+12%**，自家商隊遠征單程載貨上限 **+50 格**（`hasCartBonus`），並依實際搬運趟次按日折舊 `cartWearAccum`（`0.11/人·日`）。
+- **Zero Scroll-Jump Across All Modals & Desktop Responsive Layouts (`modalUtils.ts` / `style.css` / `TradeModal.ts` / `TaxModal.ts` / `WorkforceModal.ts` / `SettingsModal.ts` / `SaveModal.ts` / `BuildCatalogModal.ts` / `AlmanacModal.ts`)**:
+  - 修復 `TradeModal` 許願按鈕 `[data-wish-res]` 與 `TaxModal` 自動鑄條水位滑桿 `#auto-recast-slider` 操作後重建 DOM 導致跳回最上方的問題，全面改用原位 DOM 更新；並將共用 `preserveModalScroll` / `preserveModalScrollAsync` 套用至所有調整按鈕、下拉選單與存檔管理操作。
+  - 新增 `>= 768px` 與 `>= 1120px` 電腦版寬螢幕斷點：預設彈窗擴寬為 `min(640px, 90vw)`、`.modal-wide` 擴寬為 `min(780px, 92vw)`～`min(940px, 90vw)`、固定高度放大至 `min(740px, 86vh)`，且 `.trade-list`、`.res-grid-list`、`.morale-pillar-list`、`.wf-list` 與 `.setup-grid-2` 在桌面自動轉為 2–3 欄排版，同時維持 `390×844` 手機單欄零橫向溢出。
+
 ## v2.8.0 (固定分頁視窗高度與動畫、返回首頁資源釋放、修復製鞋鋪無法抵達與多商隊切換、自家遠征商隊、1×1/3×3 多尺寸民宅、倍增金庫／單次批量重鑄 & 公職薪俸)
 - **Fixed Modal Height, Tab Transitions & Return-to-Home Lifecycle (`style.css` / `main.ts` / `GameLoop` / `IsoRenderer.ts` / `TerrainCache.ts` / `PointerManager.ts` / `HudController.ts`)**:
   - `.modal-fixed-height` 與 `.tab-pane-anim` 套用至 `SettingsModal`、`TradeModal`、`TaxModal`、`ManualModal`、`ResourcesModal` 與 `SaveModal`，固定分頁視窗高度防止上下置中跳動，並加入切換淡入滑動轉場。

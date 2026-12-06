@@ -61,6 +61,7 @@ export type ResourceType =
   | 'fertilizer'
   | 'soap'
   | 'baskets'
+  | 'carts'
   | 'wool'
   | 'fabric'
   | 'clothes'
@@ -123,6 +124,7 @@ export type BuildingType =
   | 'chandler'
   | 'soap_works'
   | 'basket_shop'
+  | 'wheelwright'
   | 'cheese_dairy'
   | 'weaver'
   | 'tailor'
@@ -464,6 +466,7 @@ export interface EconomyState {
   hungryCountThisDay: number;
   toolWearAccum?: number;
   basketWearAccum?: number;
+  cartWearAccum?: number;
   inflationPct?: number; // 0..60 economic inflation %
   sanitationPct?: number; // 0..100 town cleanliness %
   autoRecastThresholdPct?: number; // 0 = off, else e.g. 85% vault threshold
@@ -548,6 +551,13 @@ export interface CaravanOffer {
   tag: 'hot' | 'discount';
 }
 
+export interface AutoExpeditionConfig {
+  enabled: boolean;
+  sellAbove: Partial<Record<ResourceType, number>>;
+  buyBelow: Partial<Record<ResourceType, number>>;
+  minReserveGold: number;
+}
+
 export interface TradeState {
   lastRefreshDay: number;
   nextArrivalDay: number;
@@ -555,6 +565,7 @@ export interface TradeState {
   activeMerchants?: VisitingMerchant[];
   pendingDeliveries?: PendingTradeDelivery[];
   activeExpeditions?: OutgoingExpedition[];
+  autoExpedition?: AutoExpeditionConfig;
   stagedTargets: Partial<Record<ResourceType, number>>;
   autoStageExcess?: boolean;
   offers: CaravanOffer[];

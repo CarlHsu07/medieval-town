@@ -468,6 +468,7 @@ function sanitizeLoadedState(state: GameState): GameState {
   state.economy.civicBonus ??= 0;
   state.economy.toolWearAccum ??= 0;
   state.economy.basketWearAccum ??= 0;
+  state.economy.cartWearAccum ??= 0;
   state.economy.inflationPct ??= 0;
   state.economy.sanitationPct ??= 100;
   state.economy.autoRecastThresholdPct ??= 0;
@@ -493,6 +494,12 @@ function sanitizeLoadedState(state: GameState): GameState {
   }
   state.trade.activeMerchant = state.trade.activeMerchants[0] ?? null;
   state.trade.activeExpeditions ??= [];
+  state.trade.autoExpedition ??= {
+    enabled: false,
+    sellAbove: {},
+    buyBelow: {},
+    minReserveGold: 150,
+  };
   state.trade.pendingDeliveries ??= [];
   state.trade.stagedTargets ??= {};
   state.trade.autoStageExcess ??= true;

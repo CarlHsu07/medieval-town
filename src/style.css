@@ -2606,3 +2606,149 @@ body {
   }
 }
 
+/* v2.9.0 Trade Compact Banner, Sub-tabs & Collapsible Help Drawer */
+.merchant-banner.compact {
+  padding: 6px 9px;
+  margin-bottom: 6px;
+}
+.trade-banner-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.trade-banner-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--parchment-dim);
+  margin-top: 3px;
+}
+.trade-help-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(232, 184, 75, 0.55);
+  background: rgba(15, 23, 42, 0.55);
+  color: var(--gold);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.trade-help-btn.active {
+  background: var(--gold);
+  color: #1c120a;
+}
+.trade-help-drawer {
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(232, 184, 75, 0.38);
+  border-radius: 8px;
+  padding: 7px 10px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  line-height: 1.48;
+  color: var(--parchment);
+  max-height: 165px;
+  overflow-y: auto;
+}
+.trade-help-drawer.hidden {
+  display: none;
+}
+.trade-subtabs {
+  display: flex;
+  gap: 5px;
+  margin: 4px 0 6px;
+}
+.trade-subtab {
+  flex: 1;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(180, 138, 86, 0.45);
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--parchment-dim);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: center;
+}
+.trade-subtab.active {
+  background: rgba(232, 184, 75, 0.22);
+  border-color: var(--gold);
+  color: #fef08a;
+}
+.trade-exp-compact-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 9px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid rgba(180, 138, 86, 0.35);
+  font-size: 11px;
+}
+.trade-span-all {
+  grid-column: 1 / -1;
+}
+
+/* v2.9.0 Desktop & Large-Screen Responsive Modals */
+@media (min-width: 768px) {
+  #modal-content {
+    width: min(640px, 90vw);
+    padding: 14px 18px;
+  }
+  #modal-content.modal-wide {
+    width: min(780px, 92vw);
+    max-height: 90vh;
+  }
+  .pool-pills-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .trade-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    align-items: start;
+  }
+  .res-grid-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    align-items: start;
+  }
+  .morale-pillar-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .wf-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    align-items: start;
+  }
+  .setup-grid-2 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 768px) and (min-height: 700px) {
+  #modal-content.modal-fixed-height {
+    height: min(740px, 86vh);
+  }
+}
+
+@media (min-width: 1120px) {
+  #modal-content.modal-wide {
+    width: min(940px, 90vw);
+  }
+}
+
+

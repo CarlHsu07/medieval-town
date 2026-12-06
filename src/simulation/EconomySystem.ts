@@ -1073,6 +1073,18 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
         state.economy.basketWearAccum -= lostBaskets;
       }
     }
+    if (carrierCount > 0 && (state.resources.carts ?? 0) > 0) {
+      state.economy.cartWearAccum =
+        (state.economy.cartWearAccum ?? 0) + carrierCount * 0.11;
+      if (state.economy.cartWearAccum >= 1) {
+        const lostCarts = Math.min(
+          state.resources.carts,
+          Math.floor(state.economy.cartWearAccum)
+        );
+        state.resources.carts -= lostCarts;
+        state.economy.cartWearAccum -= lostCarts;
+      }
+    }
 
     // Furniture depreciation every 2 days
     if (state.day % 2 === 0 && (state.resources.furniture ?? 0) > 0) {

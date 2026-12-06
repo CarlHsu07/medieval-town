@@ -2,6 +2,7 @@ import { GameState } from '../../core/types';
 import { BUILDINGS } from '../../simulation/ResourceDef';
 import { getBuildingMaxWorkers, getRecipeForSlot } from '../../simulation/BuildingSystem';
 import { getTownieStateLabel } from '../../simulation/TownieAI';
+import { preserveModalScroll } from './modalUtils';
 
 export interface WorkforceModalDeps {
   getState: () => GameState;
@@ -116,6 +117,7 @@ export function renderWorkforceModal(
     })
     .join('');
 
+  content.classList.add('modal-wide', 'modal-fixed-height');
   content.innerHTML = `
     <div class="modal-header">
       <h3>🧑 居民與人力配置總覽</h3>
@@ -151,7 +153,7 @@ export function renderWorkforceModal(
       if (!b) return;
       deps.onPlayClick();
       deps.onSetTargetWorkers(id, (b.targetWorkers ?? BUILDINGS[b.type].workersNeeded) - 1);
-      renderWorkforceModal(content, deps);
+      preserveModalScroll(content, () => renderWorkforceModal(content, deps));
     });
   });
 
@@ -162,7 +164,7 @@ export function renderWorkforceModal(
       if (!b) return;
       deps.onPlayClick();
       deps.onSetTargetWorkers(id, (b.targetWorkers ?? BUILDINGS[b.type].workersNeeded) + 1);
-      renderWorkforceModal(content, deps);
+      preserveModalScroll(content, () => renderWorkforceModal(content, deps));
     });
   });
 
@@ -171,7 +173,7 @@ export function renderWorkforceModal(
       const bId = sel.dataset.slotB!;
       const slotIdx = Number(sel.dataset.slotI ?? 0);
       deps.onSetSlotRecipe(bId, slotIdx, sel.value);
-      renderWorkforceModal(content, deps);
+      preserveModalScroll(content, () => renderWorkforceModal(content, deps));
     });
   });
 }

@@ -59,6 +59,7 @@ export function renderAlmanacModal(
       )
       .join('') || '<div class="setting-sub">尚無大事記紀錄。</div>';
 
+  content.classList.add('modal-wide', 'modal-fixed-height');
   content.innerHTML = `
     <div class="modal-header">
       <h3>🏆 ${state.townName || '橡木谷鎮'} · ${title.title}</h3>

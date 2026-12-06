@@ -2,6 +2,7 @@ import { GameState, isHousingBuildingType } from '../../core/types';
 import { EventBus } from '../../core/EventBus';
 import { LogCategory, MessageLog } from '../../core/MessageLog';
 import { getGoldCapacity } from '../../simulation/BuildingSystem';
+import { preserveModalScroll } from './modalUtils';
 import {
   COIN_RECAST_COST,
   computeDailySalariesSummary,
@@ -216,7 +217,7 @@ export function renderTaxModal(
         </div>
         <div style="margin-top:8px">
           <div style="display:flex;justify-content:space-between;font-size:11px">
-            <span>⚙️ 自動鑄條水位：<strong>${autoThreshold > 0 ? `超過 ${autoThreshold}% (${Math.floor(goldCap * (autoThreshold / 100))}💰)` : '已關閉'}</strong></span>
+            <span>⚙️ 自動鑄條水位：<strong id="auto-recast-label">${autoThreshold > 0 ? `超過 ${autoThreshold}% (${Math.floor(goldCap * (autoThreshold / 100))}💰)` : '已關閉'}</strong></span>
           </div>
           <input
             id="auto-recast-slider"
@@ -228,7 +229,7 @@ export function renderTaxModal(
             value="${autoThreshold}"
             ${!exchOk || !vaultOk ? 'disabled' : ''}
           />
-          <div style="font-size:10px;color:var(--parchment-dim)">0%=關閉；設為 60%～95% 時每日滿線將自動回收並重鑄 ${batchCount} 根金條</div>
+          <div id="auto-recast-hint" style="font-size:10px;color:var(--parchment-dim)">0%=關閉；設為 60%～95% 時每日滿線將自動回收並重鑄 ${batchCount} 根金條</div>
         </div>
         ${
           !exchOk || !vaultOk
@@ -239,7 +240,7 @@ export function renderTaxModal(
     `;
   }
 
-  content.classList.add('modal-fixed-height');
+  content.classList.add('modal-wide', 'modal-fixed-height');
   content.innerHTML = `
     <div class="modal-header">
       <h3>${tab === 'morale' ? '😊 城鎮民心與衛生明細' : '⚖️ 稅率與王國財政管理'}</h3>
@@ -300,32 +301,56 @@ export function renderTaxModal(
   content.querySelector('#btn-recast-batch-minus')?.addEventListener('click', () => {
     onPlayClick();
     setRecastBatchCount(state, bus, batchCount - 1);
-    renderTaxModal(content, state, bus, onClose, onPlayClick, options);
+    preserveModalScroll(content, () =>
+      renderTaxModal(content, state, bus, onClose, onPlayClick, options)
+    );
   });
 
   content.querySelector('#btn-recast-batch-plus')?.addEventListener('click', () => {
     onPlayClick();
     setRecastBatchCount(state, bus, batchCount + 1);
-    renderTaxModal(content, state, bus, onClose, onPlayClick, options);
+    preserveModalScroll(content, () =>
+      renderTaxModal(content, state, bus, onClose, onPlayClick, options)
+    );
   });
 
   content.querySelector('#btn-recast-gold')?.addEventListener('click', () => {
     onPlayClick();
     recastGoldToBar(state, bus, batchCount);
-    renderTaxModal(content, state, bus, onClose, onPlayClick, options);
+    preserveModalScroll(content, () =>
+      renderTaxModal(content, state, bus, onClose, onPlayClick, options)
+    );
   });
 
   content.querySelector('#btn-recast-oneshot')?.addEventListener('click', () => {
     onPlayClick();
     recastExcessGoldOneShot(state, bus, 0.7);
-    renderTaxModal(content, state, bus, onClose, onPlayClick, options);
+    preserveModalScroll(content, () =>
+      renderTaxModal(content, state, bus, onClose, onPlayClick, options)
+    );
   });
 
   const autoSlider = content.querySelector<HTMLInputElement>('#auto-recast-slider');
-  autoSlider?.addEventListener('change', () => {
-    const val = Number(autoSlider.value);
+  const autoLabelEl = content.querySelector<HTMLElement>('#auto-recast-label');
+  const syncAutoRecastDom = (val: number) => {
     const nextVal = val > 0 && val < 50 ? 50 : val;
     state.economy.autoRecastThresholdPct = nextVal;
+    if (autoSlider && Number(autoSlider.value) !== nextVal) {
+      autoSlider.value = String(nextVal);
+    }
+    if (autoLabelEl) {
+      autoLabelEl.textContent =
+        nextVal > 0
+          ? `超過 ${nextVal}% (${Math.floor(goldCap * (nextVal / 100))}💰)`
+          : '已關閉';
+    }
+    return nextVal;
+  };
+  autoSlider?.addEventListener('input', () => {
+    syncAutoRecastDom(Number(autoSlider.value));
+  });
+  autoSlider?.addEventListener('change', () => {
+    const nextVal = syncAutoRecastDom(Number(autoSlider.value));
     bus.emit('log:message', {
       message:
         nextVal > 0
@@ -333,7 +358,6 @@ export function renderTaxModal(
           : '⚙️ 已關閉度支署自動鑄條',
       category: 'economy',
     });
-    renderTaxModal(content, state, bus, onClose, onPlayClick, options);
   });
 }
 
@@ -376,6 +400,7 @@ export function renderLogModal(
           })
           .join('');
 
+  content.classList.add('modal-wide', 'modal-fixed-height');
   content.innerHTML = `
     <div class="modal-header">
       <h3>📜 城鎮歷史日誌</h3>
@@ -393,6 +418,7 @@ export function renderLogModal(
       const next = btn.dataset.logFilter as LogCategory | 'all';
       setFilter(next);
       renderLogModal(content, messageLog, next, setFilter, onClose, onPanToGrid);
+      content.querySelector('.modal-scroll-body')?.classList.add('tab-pane-anim');
     });
   });
 

@@ -2341,6 +2341,34 @@ function bakeFurnitureShop(): BakedSprite {
   return { canvas, anchorX: ax, anchorY: ay };
 }
 
+function bakeWheelwright(): BakedSprite {
+  const { canvas, ctx } = makeCanvas(136, 134);
+  const ax = 68;
+  const ay = 65;
+  drawGroundPad(ctx, ax, ay, 2, 2, 'rgba(116,90,56,0.56)', 'rgba(92,70,42,0.45)');
+  // Timber workshop & shingled shed roof
+  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 1.48, 1.24, 0, 15, 'wood');
+  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 1.54, 1.3, 14, 14, 'shingle_orange', 'wood');
+  const door = isoPt(ax, ay, 0.65, 1.38, 0);
+  drawPixelDoor(ctx, door[0] - 3, door[1] - 10, 6, 10);
+  // Leaning spoked wooden cartwheel + handcart bed in front yard
+  const wh = isoPt(ax, ay, 1.38, 1.52, 0);
+  ctx.fillStyle = '#451a03';
+  ctx.fillRect(wh[0] - 5, wh[1] - 9, 9, 9);
+  ctx.fillStyle = '#b45309';
+  ctx.fillRect(wh[0] - 4, wh[1] - 8, 7, 7);
+  ctx.fillStyle = '#451a03';
+  ctx.fillRect(wh[0] - 2, wh[1] - 6, 3, 3);
+  ctx.fillStyle = '#eab308';
+  ctx.fillRect(wh[0] - 1, wh[1] - 5, 1, 1);
+  // Handcart handles beside wheel
+  ctx.fillStyle = '#78350f';
+  ctx.fillRect(wh[0] - 12, wh[1] - 5, 7, 3);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(wh[0] + 5, wh[1] - 5, 3, 5);
+  return { canvas, anchorX: ax, anchorY: ay };
+}
+
 function bakeGoldsmith(working: boolean): BakedSprite {
   const { canvas, ctx } = makeCanvas(138, 138);
   const ax = 69;
@@ -2755,6 +2783,7 @@ export class SpriteBank {
     this.buildings.set('chandler', bakeChandler());
     this.buildings.set('soap_works', bakeSoapWorks());
     this.buildings.set('basket_shop', bakeBasketShop());
+    this.buildings.set('wheelwright', bakeWheelwright());
     this.buildings.set('dairy_farm', bakeDairyFarm());
     this.buildings.set('cheese_dairy', bakeCheeseDairy());
     this.buildings.set('pig_farm', bakePigFarm());

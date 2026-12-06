@@ -72,6 +72,8 @@ import { refreshResourcesModalLive, renderResourcesModal } from './modals/Resour
 import {
   refreshTradeModalLive,
   renderTradeModal,
+  TradeExpeditionSubTab,
+  TradeMarketSubTab,
   TradeModalTab,
 } from './modals/TradeModal';
 import { renderAlmanacModal } from './modals/AlmanacModal';
@@ -116,6 +118,13 @@ export interface HudCallbacks {
   onSetAutoTradeRule: (res: ResourceType, sellAbove?: number, buyBelow?: number) => void;
   onToggleAutoTradeRuleEnabled: (res: ResourceType) => boolean;
   onToggleRequestedResource: (res: ResourceType) => boolean;
+  onSetAutoExpeditionEnabled: (enabled: boolean) => void;
+  onSetAutoExpeditionReserveGold: (gold: number) => void;
+  onSetAutoExpeditionRule: (
+    mode: 'sell' | 'buy',
+    res: ResourceType,
+    threshold: number | undefined
+  ) => void;
   onRepairBuilding: (buildingId: string) => void;
   getSelection: () => {
     buildingId: string | null;
@@ -164,6 +173,9 @@ export class HudController {
   private logFilter: LogCategory | 'all' = 'all';
   private resourceFilter: 'all' | ResourceCategory = 'all';
   private tradeTab: TradeModalTab = 'market';
+  private tradeMarketSubTab: TradeMarketSubTab = 'sell';
+  private tradeExpSubTab: TradeExpeditionSubTab = 'sell';
+  private tradeHelpOpen = false;
   private selectedMerchantId: string | null = null;
   private tradeCarts: Record<string, TradeCart> = {};
   private preTradeSpeed: number | null = null;
@@ -797,7 +809,14 @@ export class HudController {
             : curM
               ? (this.tradeCarts[curM.id] ??= { sell: {}, buy: {} })
               : { sell: {}, buy: {} };
-        refreshTradeModalLive(content, state, activeCart, this.tradeTab, curM?.id ?? null);
+        refreshTradeModalLive(
+          content,
+          state,
+          activeCart,
+          this.tradeTab,
+          curM?.id ?? null,
+          this.tradeHelpOpen
+        );
       }
     }
   }
@@ -1701,6 +1720,18 @@ export class HudController {
         setTab: (t) => {
           this.tradeTab = t;
         },
+        getMarketSubTab: () => this.tradeMarketSubTab,
+        setMarketSubTab: (st) => {
+          this.tradeMarketSubTab = st;
+        },
+        getExpeditionSubTab: () => this.tradeExpSubTab,
+        setExpeditionSubTab: (st) => {
+          this.tradeExpSubTab = st;
+        },
+        getHelpOpen: () => this.tradeHelpOpen,
+        setHelpOpen: (open) => {
+          this.tradeHelpOpen = open;
+        },
         getSelectedMerchantId: () => this.selectedMerchantId,
         setSelectedMerchantId: (id) => {
           this.selectedMerchantId = id;
@@ -1716,6 +1747,9 @@ export class HudController {
         onSetAutoRule: this.cb.onSetAutoTradeRule,
         onToggleAutoRuleEnabled: this.cb.onToggleAutoTradeRuleEnabled,
         onToggleRequestedResource: this.cb.onToggleRequestedResource,
+        onSetAutoExpeditionEnabled: this.cb.onSetAutoExpeditionEnabled,
+        onSetAutoExpeditionReserveGold: this.cb.onSetAutoExpeditionReserveGold,
+        onSetAutoExpeditionRule: this.cb.onSetAutoExpeditionRule,
       });
     } else if (this.activeModal === 'almanac') {
       renderAlmanacModal(content, this.cb.getState(), () => this.closeModal());

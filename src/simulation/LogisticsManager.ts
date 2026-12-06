@@ -1,5 +1,10 @@
 import { BuildingInstance, GameState, ResourceType, TownieInstance, TownieJob } from '../core/types';
-import { BASKET_CARRYABLE_RESOURCES, BUILDINGS, RESOURCES } from './ResourceDef';
+import {
+  BASKET_CARRYABLE_RESOURCES,
+  BUILDINGS,
+  HEAVY_CART_RESOURCES,
+  RESOURCES,
+} from './ResourceDef';
 import {
   canStoreResource,
   getActiveSlotRecipes,
@@ -43,8 +48,31 @@ export function getBasketLogisticsInfo(state: GameState): {
   };
 }
 
+export function getCartLogisticsInfo(state: GameState): {
+  active: boolean;
+  stock: number;
+  heavyMult: number;
+  speedBonusPct: number;
+} {
+  const stock = state.resources.carts ?? 0;
+  return {
+    active: stock > 0,
+    stock,
+    heavyMult: stock > 0 ? 3 : 1,
+    speedBonusPct: stock > 0 ? 12 : 0,
+  };
+}
+
 export function getHaulBatchLimit(state: GameState, res: ResourceType, baseAmt = 2): number {
-  if ((state.resources.baskets ?? 0) > 0 && BASKET_CARRYABLE_RESOURCES.has(res)) {
+  const hasBasket = (state.resources.baskets ?? 0) > 0 && BASKET_CARRYABLE_RESOURCES.has(res);
+  const hasCart = (state.resources.carts ?? 0) > 0;
+  if (hasCart && HEAVY_CART_RESOURCES.has(res)) {
+    return baseAmt * 3;
+  }
+  if (hasCart && hasBasket) {
+    return baseAmt * 3;
+  }
+  if (hasCart || hasBasket) {
     return baseAmt * 2;
   }
   return baseAmt;
@@ -207,7 +235,7 @@ function tryCreateSupplyJob(
   reqRes: ResourceType,
   spaceLeft: number
 ): TownieJob | null {
-  const wantAmt = Math.min(4, spaceLeft);
+  const wantAmt = Math.min(Math.max(4, getHaulBatchLimit(state, reqRes, 2)), spaceLeft);
 
   // 1a. Direct from producer building output buffer
   let bestSrc: BuildingInstance | null = null;

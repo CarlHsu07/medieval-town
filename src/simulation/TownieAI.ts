@@ -100,9 +100,10 @@ function advanceAlongPath(state: GameState, townie: TownieInstance, dt: number):
   const roadTier = getTileRoadTier(currentTile);
   const roadBonus = roadTier === 2 ? 1.9 : roadTier === 1 ? 1.5 : 1.0;
   const bootsBonus = (state.resources.boots ?? 0) > 0 ? 1.15 : 1.0;
+  const cartBonus = townie.carrying && (state.resources.carts ?? 0) > 0 ? 1.12 : 1.0;
   const moodMult = getProductivityMultiplier(state);
   const sickMult = townie.isSick ? 0.55 : 1.0;
-  let remainingMove = BASE_WALK_SPEED * roadBonus * bootsBonus * moodMult * sickMult * dt;
+  let remainingMove = BASE_WALK_SPEED * roadBonus * bootsBonus * cartBonus * moodMult * sickMult * dt;
 
   while (remainingMove > 0 && townie.path.length > 0) {
     const next = townie.path[0];
@@ -124,7 +125,7 @@ function advanceAlongPath(state: GameState, townie: TownieInstance, dt: number):
       townie.y += (dy / dist) * remainingMove;
       remainingMove = 0;
     }
-    townie.walkPhase += dt * 10 * roadBonus * bootsBonus;
+    townie.walkPhase += dt * 10 * roadBonus * bootsBonus * cartBonus;
   }
 
   return townie.path.length === 0;

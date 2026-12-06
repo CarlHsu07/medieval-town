@@ -14,6 +14,7 @@ import {
   RESOURCES,
 } from '../../simulation/ResourceDef';
 import { canAfford } from '../../simulation/BuildingSystem';
+import { preserveModalScroll } from './modalUtils';
 
 export interface BuildCatalogModalDeps {
   getState: () => GameState;
@@ -264,7 +265,7 @@ export function renderBuildCatalogModal(
   content.querySelector('#cat-afford-toggle')?.addEventListener('click', () => {
     deps.onPlayClick();
     deps.setAffordableOnly(!deps.isAffordableOnly());
-    renderBuildCatalogModal(content, deps);
+    preserveModalScroll(content, () => renderBuildCatalogModal(content, deps));
   });
 
   content.querySelectorAll<HTMLButtonElement>('[data-cat-tab]').forEach((btn) => {

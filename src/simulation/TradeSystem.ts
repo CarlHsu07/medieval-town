@@ -1,4 +1,5 @@
 import {
+  AutoExpeditionConfig,
   AutoTradeRule,
   BuildingInstance,
   CaravanOffer,
@@ -105,6 +106,15 @@ export function ensureTradeState(state: GameState) {
   state.trade.rules ??= {};
   state.trade.requestedResources ??= [];
   state.trade.dailyUnitsUsed ??= 0;
+  state.trade.autoExpedition ??= {
+    enabled: false,
+    sellAbove: {},
+    buyBelow: {},
+    minReserveGold: 150,
+  };
+  state.trade.autoExpedition.sellAbove ??= {};
+  state.trade.autoExpedition.buyBelow ??= {};
+  state.trade.autoExpedition.minReserveGold ??= 150;
   return state.trade;
 }
 
@@ -898,19 +908,22 @@ export interface ExpeditionStats {
   tripDays: number;
   baseEscortFee: number;
   hasBasketBonus: boolean;
+  hasCartBonus: boolean;
 }
 
 export function getExpeditionStats(state: GameState): ExpeditionStats {
   const stats = getTradingPostStats(state);
   const trade = ensureTradeState(state);
   const hasBasketBonus = (state.resources.baskets ?? 0) > 0;
+  const hasCartBonus = (state.resources.carts ?? 0) > 0;
   const cargoCapacity =
     stats.builtCount <= 0
       ? 0
       : 60 +
         Math.max(0, stats.maxLevel - 1) * 35 +
         Math.max(0, stats.mannedCount - 1) * 30 +
-        (hasBasketBonus ? 25 : 0);
+        (hasBasketBonus ? 25 : 0) +
+        (hasCartBonus ? 50 : 0);
   const maxConcurrent = stats.mannedCount > 0 ? Math.min(3, stats.mannedCount) : 0;
   return {
     builtCount: stats.builtCount,
@@ -921,6 +934,7 @@ export function getExpeditionStats(state: GameState): ExpeditionStats {
     tripDays: 2,
     baseEscortFee: 25,
     hasBasketBonus,
+    hasCartBonus,
   };
 }
 
@@ -1142,9 +1156,147 @@ function resolveArrivedExpeditions(state: GameState, bus: EventBus): void {
   trade.activeExpeditions = remaining;
 }
 
+export function getAutoExpeditionConfig(state: GameState): AutoExpeditionConfig {
+  return ensureTradeState(state).autoExpedition!;
+}
+
+export function setAutoExpeditionEnabled(
+  state: GameState,
+  bus: EventBus,
+  enabled: boolean
+): void {
+  const trade = ensureTradeState(state);
+  trade.autoExpedition!.enabled = enabled;
+  bus.emit('hud:update');
+}
+
+export function setAutoExpeditionReserveGold(
+  state: GameState,
+  bus: EventBus,
+  reserveGold: number
+): void {
+  const trade = ensureTradeState(state);
+  trade.autoExpedition!.minReserveGold = Math.max(0, Math.round(reserveGold));
+  bus.emit('hud:update');
+}
+
+export function setAutoExpeditionRule(
+  state: GameState,
+  bus: EventBus,
+  mode: 'sell' | 'buy',
+  res: ResourceType,
+  threshold: number | undefined
+): void {
+  const trade = ensureTradeState(state);
+  const cfg = trade.autoExpedition!;
+  if (mode === 'sell') {
+    if (threshold === undefined || threshold < 0) {
+      delete cfg.sellAbove[res];
+    } else {
+      cfg.sellAbove[res] = Math.round(threshold);
+    }
+  } else {
+    if (threshold === undefined || threshold <= 0) {
+      delete cfg.buyBelow[res];
+    } else {
+      cfg.buyBelow[res] = Math.round(threshold);
+    }
+  }
+  bus.emit('hud:update');
+}
+
+export function tryDispatchAutoExpeditions(state: GameState, bus: EventBus): boolean {
+  const trade = ensureTradeState(state);
+  const cfg = trade.autoExpedition!;
+  if (!cfg.enabled) return false;
+
+  const expStats = getExpeditionStats(state);
+  if (
+    expStats.builtCount <= 0 ||
+    expStats.mannedCount <= 0 ||
+    expStats.activeCount >= expStats.maxConcurrent ||
+    expStats.cargoCapacity <= 0
+  ) {
+    return false;
+  }
+
+  const reserve = Math.max(0, cfg.minReserveGold ?? 150);
+  const availableGoldAfterReserve = Math.max(0, state.resources.gold - reserve);
+  const whSpace = Math.max(0, getWarehouseCapacity(state) - getTotalStoredResources(state));
+
+  const cart: TradeCart = { sell: {}, buy: {} };
+  let sellUnits = 0;
+  let buyUnits = 0;
+  let buyCostGold = 0;
+
+  // 1. Pack sellAbove surpluses (most surplus first so big backlogs clear cleanly)
+  const sellCandidates: { res: ResourceType; excess: number }[] = [];
+  for (const res of RESOURCE_LIST) {
+    if (RESOURCES[res].nonWarehouse) continue;
+    const th = cfg.sellAbove[res];
+    if (th === undefined) continue;
+    const avail = getAvailableSellStock(state, res);
+    const excess = Math.max(0, avail - th);
+    if (excess > 0) {
+      sellCandidates.push({ res, excess });
+    }
+  }
+  sellCandidates.sort((a, b) => b.excess - a.excess);
+  for (const c of sellCandidates) {
+    if (sellUnits >= expStats.cargoCapacity) break;
+    const take = Math.min(c.excess, expStats.cargoCapacity - sellUnits);
+    if (take > 0) {
+      cart.sell[c.res] = take;
+      sellUnits += take;
+    }
+  }
+
+  // 2. Pack buyBelow deficits from remote expedition pool within cargo, warehouse space & gold reserve
+  for (const res of EXPEDITION_IMPORT_POOL) {
+    if (buyUnits >= expStats.cargoCapacity) break;
+    const th = cfg.buyBelow[res];
+    if (th === undefined || th <= 0) continue;
+    const cur = state.resources[res] ?? 0;
+    const deficit = Math.max(0, th - cur);
+    if (deficit <= 0) continue;
+
+    const maxBySpace = Math.min(
+      deficit,
+      expStats.cargoCapacity - buyUnits,
+      Math.max(0, whSpace + sellUnits - buyUnits)
+    );
+    if (maxBySpace <= 0) continue;
+
+    const { buyPrice } = getExpeditionPrice(state, res);
+    let qty = maxBySpace;
+    while (qty > 0) {
+      const nextBuyCost = buyCostGold + qty * buyPrice;
+      const nextEscort = expStats.baseEscortFee + Math.floor((sellUnits + buyUnits + qty) * 0.4);
+      if (nextBuyCost + nextEscort <= availableGoldAfterReserve) break;
+      qty--;
+    }
+    if (qty > 0) {
+      cart.buy[res] = qty;
+      buyUnits += qty;
+      buyCostGold += qty * buyPrice;
+    }
+  }
+
+  if (sellUnits + buyUnits <= 0) return false;
+
+  // Ensure escort fee for even sell-only runs stays within gold reserve limit
+  const totalEscort = expStats.baseEscortFee + Math.floor((sellUnits + buyUnits) * 0.4);
+  if (buyCostGold + totalEscort > availableGoldAfterReserve) {
+    return false;
+  }
+
+  return dispatchExpedition(state, bus, cart);
+}
+
 export function tickTradeDaily(state: GameState, bus: EventBus): void {
   const trade = ensureTradeState(state);
   resolveArrivedExpeditions(state, bus);
+  tryDispatchAutoExpeditions(state, bus);
   trade.dailyUnitsUsed = 0;
   const stats = getTradingPostStats(state);
 

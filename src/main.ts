@@ -29,6 +29,9 @@ import {
   dispatchExpedition,
   executeManualTrade,
   executeTradeCart,
+  setAutoExpeditionEnabled,
+  setAutoExpeditionReserveGold,
+  setAutoExpeditionRule,
   setAutoTradeRule,
   toggleAutoTradeRuleEnabled,
   toggleRequestedResource,
@@ -548,6 +551,10 @@ function bootstrap(): void {
     },
     onToggleAutoTradeRuleEnabled: (res) => toggleAutoTradeRuleEnabled(state, bus, res),
     onToggleRequestedResource: (res) => toggleRequestedResource(state, bus, res),
+    onSetAutoExpeditionEnabled: (enabled) => setAutoExpeditionEnabled(state, bus, enabled),
+    onSetAutoExpeditionReserveGold: (gold) => setAutoExpeditionReserveGold(state, bus, gold),
+    onSetAutoExpeditionRule: (mode, res, threshold) =>
+      setAutoExpeditionRule(state, bus, mode, res, threshold),
     onRepairBuilding: (buildingId) => {
       repairDamagedBuilding(state, bus, buildingId);
     },

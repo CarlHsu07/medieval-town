@@ -49,6 +49,8 @@ import {
   BUILD_UI_CATEGORIES,
   BUILDINGS,
   getResourceStoragePool,
+  HEAVY_CART_RESOURCES,
+  RESOURCE_LIST,
 } from '../src/simulation/ResourceDef';
 import {
   getConnectedDepositCluster,
@@ -60,7 +62,12 @@ import {
   isTileWalkable,
 } from '../src/world/WorldMap';
 import { cancelTownieJob, tickTownies } from '../src/simulation/TownieAI';
-import { findBestHaulJob, getHaulBatchLimit, getNearestFoodHub } from '../src/simulation/LogisticsManager';
+import {
+  findBestHaulJob,
+  getCartLogisticsInfo,
+  getHaulBatchLimit,
+  getNearestFoodHub,
+} from '../src/simulation/LogisticsManager';
 import {
   COIN_RECAST_COST,
   computeCivicHappinessBonus,
@@ -87,6 +94,7 @@ import {
   dispatchExpedition,
   executeManualTrade,
   executeTradeCart,
+  getAutoExpeditionConfig,
   getCaravanWaitDays,
   getExpeditionStats,
   getMaxWishlistCount,
@@ -96,12 +104,16 @@ import {
   isAutoTradeUnlocked,
   previewExpedition,
   previewTradeCart,
+  setAutoExpeditionEnabled,
+  setAutoExpeditionReserveGold,
+  setAutoExpeditionRule,
   setAutoTradeRule,
   spawnVisitingCaravans,
   spawnVisitingMerchant,
   tickTradeDaily,
   toggleAutoTradeRuleEnabled,
   toggleRequestedResource,
+  tryDispatchAutoExpeditions,
 } from '../src/simulation/TradeSystem';
 import { getCurrentTownTitle } from '../src/simulation/AlmanacSystem';
 import {
@@ -2157,6 +2169,108 @@ describe('v2.8.0 Pathfinding Recovery, Multi-Housing, Doubling Vaults, Salaries,
     assert.equal(state.resources.stone, stoneBefore + 10);
   });
 });
+
+describe('v2.9.0 Handcart System (Wheelwright/Carts) & Auto-Expedition Dispatch', () => {
+  const clearGrassPlot = (state: ReturnType<typeof makeTestState>, x: number, y: number, w = 4, h = 4) => {
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) {
+        const t = getTile(state, x + dx, y + dy);
+        if (t) {
+          t.terrain = 'grass';
+          t.buildingId = null;
+          t.hasRoad = false;
+          t.roadTier = 0;
+        }
+      }
+    }
+  };
+
+  it('registers wheelwright (65 buildings) & carts (47 resources) with heavy haul 3x and +50 expedition capacity', () => {
+    const state = makeTestState();
+    const bus = new EventBus();
+    assert.equal(BUILD_MENU_ORDER.length, Object.keys(BUILDINGS).length);
+    assert.equal(BUILD_MENU_ORDER.length, 65);
+    assert.equal(RESOURCE_LIST.length, 47);
+    assert.ok(BUILDINGS.wheelwright.recipes && BUILDINGS.wheelwright.recipes.length >= 2);
+    assert.ok(HEAVY_CART_RESOURCES.has('iron_ore'));
+    assert.ok(HEAVY_CART_RESOURCES.has('stone'));
+    assert.ok(BASKET_CARRYABLE_RESOURCES.has('bread'));
+
+    clearGrassPlot(state, 6, 6, 3, 3);
+    assert.equal(placeBuilding(state, bus, 'wheelwright', 6, 6), true);
+    assert.equal(placeBuilding(state, bus, 'trading_post', 10, 6), true);
+    for (const b of state.buildings) completeBuildingConstruction(state, bus, b);
+
+    state.resources.carts = 0;
+    state.resources.baskets = 0;
+    assert.equal(getCartLogisticsInfo(state).active, false);
+    assert.equal(getHaulBatchLimit(state, 'iron_ore', 4), 4);
+    const baseExp = getExpeditionStats(state);
+    assert.equal(baseExp.hasCartBonus, false);
+
+    // Enable carts -> 3x heavy haul & +50 expedition capacity
+    state.resources.carts = 3;
+    const cartInfo = getCartLogisticsInfo(state);
+    assert.equal(cartInfo.active, true);
+    assert.equal(cartInfo.heavyMult, 3);
+    assert.equal(cartInfo.speedBonusPct, 12);
+    assert.equal(getHaulBatchLimit(state, 'iron_ore', 4), 12);
+    assert.equal(getHaulBatchLimit(state, 'bread', 4), 8);
+
+    const cartOnlyExp = getExpeditionStats(state);
+    assert.equal(cartOnlyExp.hasCartBonus, true);
+    assert.equal(cartOnlyExp.cargoCapacity, baseExp.cargoCapacity + 50);
+
+    // Carts + Baskets synergize on light goods to 3x and stack +25/+50 expedition capacity
+    state.resources.baskets = 3;
+    assert.equal(getHaulBatchLimit(state, 'bread', 4), 12);
+
+    const cartAndBasketExp = getExpeditionStats(state);
+    assert.equal(cartAndBasketExp.hasCartBonus, true);
+    assert.equal(cartAndBasketExp.hasBasketBonus, true);
+    assert.equal(cartAndBasketExp.cargoCapacity, baseExp.cargoCapacity + 50 + 25);
+  });
+
+  it('automatically dispatches player expeditions on surplus/deficit while protecting minReserveGold', () => {
+    const state = makeTestState();
+    const bus = new EventBus();
+    clearGrassPlot(state, 5, 5, 3, 3);
+    assert.equal(placeBuilding(state, bus, 'trading_post', 5, 5), true);
+    const post = state.buildings.find((b) => b.type === 'trading_post')!;
+    completeBuildingConstruction(state, bus, post);
+    post.assignedWorkerIds.push(state.townies[0].id);
+
+    state.resources.bread = 90;
+    state.resources.iron_ore = 4;
+    state.resources.gold = 220;
+
+    setAutoExpeditionEnabled(state, bus, true);
+    setAutoExpeditionReserveGold(state, bus, 200);
+    setAutoExpeditionRule(state, bus, 'sell', 'bread', 40);
+    setAutoExpeditionRule(state, bus, 'buy', 'iron_ore', 20);
+
+    const cfg = getAutoExpeditionConfig(state);
+    assert.equal(cfg.enabled, true);
+    assert.equal(cfg.minReserveGold, 200);
+
+    // Available gold above reserve = 20 (< base escort fee 25) -> blocked to protect reserve
+    assert.equal(tryDispatchAutoExpeditions(state, bus), false);
+    assert.equal(state.trade.activeExpeditions?.length ?? 0, 0);
+
+    // Give enough treasury above reserve -> dispatches sell surplus + buy ore while keeping >= minReserveGold
+    state.resources.gold = 800;
+    assert.equal(tryDispatchAutoExpeditions(state, bus), true);
+    assert.equal(state.trade.activeExpeditions?.length, 1);
+    assert.ok(state.resources.gold >= 200, 'Gold after auto-expedition must remain >= minReserveGold');
+    assert.ok(state.resources.bread < 90, 'Surplus bread was packed for sale');
+
+    // Advance 2 days via tickTradeDaily -> resolves arrival
+    state.day += 2;
+    tickTradeDaily(state, bus);
+    assert.ok(state.resources.iron_ore > 4, 'Auto-expedition delivered iron ore');
+  });
+});
+
 
 
 
