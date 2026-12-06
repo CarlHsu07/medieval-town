@@ -164,6 +164,8 @@ export class HudController {
   private selectedDifficulty: DifficultyPreset = 'normal';
   private isOnHome = true;
   private activeModal: ModalKind | null = null;
+  private lastInspectorHtml = '';
+  private inspectorPointerDown = false;
 
   constructor(
     private bus: EventBus,
@@ -176,9 +178,26 @@ export class HudController {
     this.bindControls();
     this.bindHomeControls();
 
+    const inspPanel = this.el('inspector-panel');
+    inspPanel.addEventListener('pointerdown', () => {
+      this.inspectorPointerDown = true;
+    });
+    const releaseInspectorPointer = () => {
+      if (!this.inspectorPointerDown) return;
+      window.setTimeout(() => {
+        this.inspectorPointerDown = false;
+      }, 80);
+    };
+    window.addEventListener('pointerup', releaseInspectorPointer);
+    window.addEventListener('pointercancel', releaseInspectorPointer);
+
     this.updater.onUpdateStatus((info) => this.applyUpdateUI(info));
     this.bus.on('hud:update', () => this.refresh());
-    this.bus.on('selection:changed', () => this.refreshInspector());
+    this.bus.on('selection:changed', () => {
+      this.inspectorPointerDown = false;
+      this.lastInspectorHtml = '';
+      this.refreshInspector();
+    });
     this.bus.on('log:message', ({ message, category, gx, gy }) => {
       this.pushLog(
         category ?? 'info',
@@ -787,6 +806,16 @@ export class HudController {
     }
   }
 
+  private applyInspectorHtml(panel: HTMLElement, html: string, bindEvents: () => void): void {
+    if (this.inspectorPointerDown) return;
+    if (html === this.lastInspectorHtml) return;
+    const prevScroll = panel.scrollTop;
+    panel.innerHTML = html;
+    this.lastInspectorHtml = html;
+    panel.scrollTop = prevScroll;
+    bindEvents();
+  }
+
   refreshInspector(): void {
     const panel = this.el('inspector-panel');
     const { buildingId, townieId, tile } = this.cb.getSelection();
@@ -795,6 +824,7 @@ export class HudController {
     if (buildingId) {
       const b = state.buildings.find((x) => x.id === buildingId);
       if (!b) {
+        this.lastInspectorHtml = '';
         panel.classList.add('hidden');
         return;
       }
@@ -1063,7 +1093,7 @@ export class HudController {
             .join(' ')
         : '';
 
-      panel.innerHTML = `
+      const html = `
         <div class="insp-header">
           <span>${def.icon} ${def.name} <small style="color:var(--parchment-dim)">${b.isConstructed ? `Lv.${lvl}` : '藍圖工地'}</small></span>
           <button class="insp-close" id="insp-close-btn">✕</button>
@@ -1086,62 +1116,64 @@ export class HudController {
         </div>
       `;
 
-      this.el('insp-close-btn').addEventListener('click', () => this.cb.clearSelection());
-      this.el('insp-open-wf-btn')?.addEventListener('click', () => {
-        this.sound.playClick();
-        this.openModal('workforce');
-      });
-      this.el('insp-open-trade-btn')?.addEventListener('click', () => {
-        this.sound.playClick();
-        this.openModal('trade');
-      });
-      panel.querySelectorAll<HTMLButtonElement>('[data-insp-recipe]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          this.cb.onSetBuildingRecipe(b.id, btn.dataset.inspRecipe!);
-          this.refreshInspector();
+      this.applyInspectorHtml(panel, html, () => {
+        this.el('insp-close-btn').addEventListener('click', () => this.cb.clearSelection());
+        this.el('insp-open-wf-btn')?.addEventListener('click', () => {
+          this.sound.playClick();
+          this.openModal('workforce');
         });
-      });
-      panel.querySelectorAll<HTMLButtonElement>('[data-insp-slot]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const sIdx = Number(btn.dataset.inspSlot ?? 0);
-          const recId = btn.dataset.inspSrec!;
-          this.cb.onSetSlotRecipe(b.id, sIdx, recId);
-          this.refreshInspector();
+        this.el('insp-open-trade-btn')?.addEventListener('click', () => {
+          this.sound.playClick();
+          this.openModal('trade');
         });
-      });
-      this.el('insp-w-minus')?.addEventListener('click', () => {
-        this.sound.playClick();
-        this.cb.onSetTargetWorkers(b.id, targetW - 1);
-      });
-      this.el('insp-w-plus')?.addEventListener('click', () => {
-        this.sound.playClick();
-        this.cb.onSetTargetWorkers(b.id, targetW + 1);
-      });
-      this.el('insp-all-res-btn')?.addEventListener('click', () => {
-        this.sound.playClick();
-        this.openModal('resources');
-      });
-      this.el('insp-repair-btn')?.addEventListener('click', () => {
-        this.cb.onRepairBuilding(b.id);
-      });
-      this.el('insp-cancel-upg-btn')?.addEventListener('click', () => {
-        this.cb.onCancelUpgrade(b.id);
-      });
-      this.el('insp-upgrade-btn')?.addEventListener('click', () => {
-        this.cb.onUpgradeBuilding(b.id);
-      });
-      this.el('insp-demolish-btn').addEventListener('click', () => {
-        this.openConfirmDialog({
-          title: b.isConstructed ? `🔨 拆除「${def.name}」` : `❌ 取消「${def.name}」藍圖`,
-          body: b.isConstructed
-            ? `確定要拆除這座 ${def.icon} ${def.name} (Lv.${lvl}) 嗎？拆除後將退還 50% 基礎建造成本。`
-            : `確定要取消這座尚未完工的 ${def.icon} ${def.name} 藍圖嗎？將全額（100%）退還金幣與已搬運建材。`,
-          confirmLabel: b.isConstructed ? '確認拆除' : '確認取消',
-          danger: true,
-          onConfirm: () => {
-            this.cb.onDemolishBuilding(b.x, b.y);
-            this.cb.clearSelection();
-          },
+        panel.querySelectorAll<HTMLButtonElement>('[data-insp-recipe]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            this.cb.onSetBuildingRecipe(b.id, btn.dataset.inspRecipe!);
+            this.refreshInspector();
+          });
+        });
+        panel.querySelectorAll<HTMLButtonElement>('[data-insp-slot]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const sIdx = Number(btn.dataset.inspSlot ?? 0);
+            const recId = btn.dataset.inspSrec!;
+            this.cb.onSetSlotRecipe(b.id, sIdx, recId);
+            this.refreshInspector();
+          });
+        });
+        this.el('insp-w-minus')?.addEventListener('click', () => {
+          this.sound.playClick();
+          this.cb.onSetTargetWorkers(b.id, targetW - 1);
+        });
+        this.el('insp-w-plus')?.addEventListener('click', () => {
+          this.sound.playClick();
+          this.cb.onSetTargetWorkers(b.id, targetW + 1);
+        });
+        this.el('insp-all-res-btn')?.addEventListener('click', () => {
+          this.sound.playClick();
+          this.openModal('resources');
+        });
+        this.el('insp-repair-btn')?.addEventListener('click', () => {
+          this.cb.onRepairBuilding(b.id);
+        });
+        this.el('insp-cancel-upg-btn')?.addEventListener('click', () => {
+          this.cb.onCancelUpgrade(b.id);
+        });
+        this.el('insp-upgrade-btn')?.addEventListener('click', () => {
+          this.cb.onUpgradeBuilding(b.id);
+        });
+        this.el('insp-demolish-btn').addEventListener('click', () => {
+          this.openConfirmDialog({
+            title: b.isConstructed ? `🔨 拆除「${def.name}」` : `❌ 取消「${def.name}」藍圖`,
+            body: b.isConstructed
+              ? `確定要拆除這座 ${def.icon} ${def.name} (Lv.${lvl}) 嗎？拆除後將退還 50% 基礎建造成本。`
+              : `確定要取消這座尚未完工的 ${def.icon} ${def.name} 藍圖嗎？將全額（100%）退還金幣與已搬運建材。`,
+            confirmLabel: b.isConstructed ? '確認拆除' : '確認取消',
+            danger: true,
+            onConfirm: () => {
+              this.cb.onDemolishBuilding(b.x, b.y);
+              this.cb.clearSelection();
+            },
+          });
         });
       });
       return;
@@ -1150,6 +1182,7 @@ export class HudController {
     if (townieId) {
       const t = state.townies.find((x) => x.id === townieId);
       if (!t) {
+        this.lastInspectorHtml = '';
         panel.classList.add('hidden');
         return;
       }
@@ -1164,7 +1197,7 @@ export class HudController {
         ? `${RESOURCES[t.carrying.resource].htmlIcon} ${RESOURCES[t.carrying.resource].name} ×${t.carrying.amount}`
         : '空手';
 
-      panel.innerHTML = `
+      const html = `
         <div class="insp-header">
           <span>🧑 居民：${t.name}</span>
           <button class="insp-close" id="insp-close-btn">✕</button>
@@ -1176,7 +1209,9 @@ export class HudController {
         <div class="insp-row"><span>飢餓度</span><strong>${Math.round(t.hunger)}%</strong></div>
         <div class="insp-row"><span>體力 / 休假壓力</span><strong>⚡${Math.round(t.energy ?? 100)}% · 🍻${Math.round(t.leisureNeed ?? 0)}%</strong></div>
       `;
-      this.el('insp-close-btn').addEventListener('click', () => this.cb.clearSelection());
+      this.applyInspectorHtml(panel, html, () => {
+        this.el('insp-close-btn').addEventListener('click', () => this.cb.clearSelection());
+      });
       return;
     }
 
@@ -1191,7 +1226,7 @@ export class HudController {
             ? `<div class="insp-row" style="margin-top:4px"><span>⛏️ 地下礦脈 (${t.depositType})</span><strong style="color:#fde047">${Math.round(t.depositAmount ?? 0)} / ${Math.round(t.depositMax ?? t.depositAmount ?? 0)}</strong></div>`
             : '';
         panel.classList.remove('hidden');
-        panel.innerHTML = `
+        const html = `
           <div class="insp-header">
             <span>🌲 森林資源地塊 <small style="color:var(--parchment-dim)">(${t.x}, ${t.y})</small></span>
             <button class="insp-close" id="insp-close-btn">✕</button>
@@ -1203,7 +1238,9 @@ export class HudController {
           <div class="insp-row"><span>鄰近林區合計 (${woodSum.matureTrees} 成熟/${woodSum.regrowingTrees} 再生)</span><strong>🪵 約 ${woodSum.harvestableLogs} 根</strong></div>
           ${extraDep}
         `;
-        this.el('insp-close-btn').addEventListener('click', () => this.cb.clearSelection());
+        this.applyInspectorHtml(panel, html, () => {
+          this.el('insp-close-btn').addEventListener('click', () => this.cb.clearSelection());
+        });
         return;
       }
 
@@ -1231,7 +1268,7 @@ export class HudController {
           maxAmt >= 260 ? '💎 極富礦脈' : maxAmt >= 160 ? '✨ 富礦' : maxAmt <= 75 ? '🔸 貧礦' : '🔹 標準礦脈';
         const cluster = getConnectedDepositCluster(state, t.x, t.y);
         panel.classList.remove('hidden');
-        panel.innerHTML = `
+        const html = `
           <div class="insp-header">
             <span>${depTitle} <small style="color:var(--parchment-dim)">(${t.x}, ${t.y})</small></span>
             <button class="insp-close" id="insp-close-btn">✕</button>
@@ -1242,11 +1279,14 @@ export class HudController {
           <div class="insp-progress"><div class="insp-progress-fill" style="width:${pct}%"></div></div>
           <div class="insp-row" style="margin-top:6px"><span>相連礦區總藏量 (${cluster.tiles} 格)</span><strong>${cluster.total} / ${cluster.max}</strong></div>
         `;
-        this.el('insp-close-btn').addEventListener('click', () => this.cb.clearSelection());
+        this.applyInspectorHtml(panel, html, () => {
+          this.el('insp-close-btn').addEventListener('click', () => this.cb.clearSelection());
+        });
         return;
       }
     }
 
+    this.lastInspectorHtml = '';
     panel.classList.add('hidden');
   }
 

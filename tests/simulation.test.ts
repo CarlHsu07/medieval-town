@@ -1623,6 +1623,46 @@ describe('v2.6.0 Grape/Bee/Dairy Chains, Trade Wishlist/Multi-Post, Underground 
     const bonusCrowded = computeCivicHappinessBonus(state);
     assert.ok(bonusCrowded < bonusFull, 'Overcrowded tavern must yield lower civic happiness');
   });
+
+  it('demolishes gold_mine, iron_mine, quarry, and clay_pit cleanly while preserving underground veins', () => {
+    const state = makeTestState();
+    const bus = new EventBus();
+    state.resources.gold = 1000;
+    state.resources.plank = 100;
+    state.resources.stone = 100;
+
+    const mineCases: Array<{ type: 'gold_mine' | 'iron_mine' | 'quarry' | 'clay_pit'; dep: 'gold' | 'iron' | 'stone' | 'clay'; x: number; y: number }> = [
+      { type: 'gold_mine', dep: 'gold', x: 6, y: 6 },
+      { type: 'iron_mine', dep: 'iron', x: 10, y: 6 },
+      { type: 'quarry', dep: 'stone', x: 6, y: 10 },
+      { type: 'clay_pit', dep: 'clay', x: 10, y: 10 },
+    ];
+
+    for (const mc of mineCases) {
+      for (let dy = 0; dy < 2; dy++) {
+        for (let dx = 0; dx < 2; dx++) {
+          const t = getTile(state, mc.x + dx, mc.y + dy)!;
+          t.terrain = 'grass';
+          t.buildingId = null;
+          t.hasRoad = false;
+          t.roadTier = 0;
+        }
+      }
+      const depTile = getTile(state, mc.x, mc.y)!;
+      depTile.depositType = mc.dep;
+      depTile.depositAmount = 200;
+      depTile.depositMax = 200;
+
+      assert.equal(placeBuilding(state, bus, mc.type, mc.x, mc.y), true, `Should place ${mc.type}`);
+      const b = state.buildings.find((x) => x.type === mc.type && x.x === mc.x && x.y === mc.y)!;
+      completeBuildingConstruction(state, bus, b);
+
+      assert.equal(demolishAt(state, bus, mc.x, mc.y, cancelTownieJob), true, `Should demolish ${mc.type}`);
+      assert.equal(state.buildings.some((x) => x.id === b.id), false, `${mc.type} must be removed`);
+      assert.equal(depTile.buildingId, null, `Tile buildingId cleared after ${mc.type} demolish`);
+      assert.equal(depTile.depositType, mc.dep, `Underground ${mc.dep} vein preserved after ${mc.type} demolish`);
+    }
+  });
 });
 
 
