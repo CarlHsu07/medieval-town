@@ -1,5 +1,19 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v3.1.0 (背景升級根治、軍事／工坊自取優先物流、縮放 LOD ＋ O(N log N) 等角排序、頂部列精簡與雲端即時同步)
+- **Background Upgrade Deadlock Fix & Reservation Reconciliation (`LogisticsManager.ts` / `TownieAI.ts` / `TownieShiftsAndDefense.ts` / `BuildingSystem.ts`)**:
+  - 新增 `reconcileLogisticsReservations()` 每 25 ticks 自動對帳場上實際 `haul` 任務並清除外洩的 `reservedIn` / `reservedOut`；`upgradeBuilding()` 立即執行自產吸收並喚醒閒置駐員，且在 `tryDispatchHaulWithFallback()` 遇遠端來源不可達時自動改向倉庫領貨。
+  - 修正 `pickReliefCoverBuilding()` 在有待運建材工地且自由搬運工 `<= 1` 時不搶人代班；當全鎮 `freeCarriers === 0` 且無編制建築等待升級材料時，允許非關鍵崗位就近支援搬運；`tryCreateSupplyJob()` 改為優先向倉庫取整批貨而非遠處零星 1 件。
+- **Staff-First & Military Quartermaster Hauling (`LogisticsManager.ts` / `TownieAI.ts`)**:
+  - 新增 `findMilitarySupplyJob()` 與 `hasAvailableMilitaryQuartermaster()`：兵營教官優先專職替兵營與哨塔搬運軍糧、箭矢、刀劍與鎧甲（不跨區搬運民間物資），僅當無可用軍務人員或兵營停工／未建時才由自由搬運工候補。
+  - 新增 `findOwnBuildingSupplyJob()`：一般生產／服務工坊缺乏配方原料時，由駐廠工人優先自取自家原料。
+- **Zoom-Out LOD Rendering & $O(N \log N)$ Isometric Sort (`IsoSort.ts` / `IsoRenderer.ts`)**:
+  - 重寫 `sortIsometricItems()`：導入螢幕橫軸 `u = minX - maxY .. maxX - minY` 掃描線裁剪 ＋ 二元最小堆取代 $O(N^2)$ 全兩兩比對與 `.splice()`，在 `4,000` 物件下壓至 `< 150ms`。
+  - 新增 `IsoRenderer` 三段縮放 LOD（`full >= 0.52` / `medium >= 0.32` / `overview < 0.32`）：縮遠時逐步隱藏動物、地面微礦貼圖、小人貨物包、一般小人、炊煙與文字標籤（保留建築、城牆與軍隊戰鬥單位），並快取背景漸層、跳過昂貴 CPU `ctx.filter`。
+- **Top-Bar UI Decluttering & Immediate Bidirectional Cloud Sync (`index.html` / `SettingsModal.ts` / `SaveModal.ts` / `SaveManager.ts` / `HudController.ts`)**:
+  - 將頂部控制列 `#top-bar` 行動按鈕由 8 顆減半至 4 顆（`🛡️`/`🔔`/`🐎`/`⚙️`＋條件性 `🆕`），把 `⚖️ 稅率財政`、`🏆 王國年鑑`、`💾 存檔管理` 整合進 `⚙️` 設定捷徑面板。
+  - 新增 `saveAndSyncNow()` 與 `pickPreferredContinueMeta()`：手動存檔、點擊「返回首頁」與分頁切入背景時即時推送並補齊待上傳雲端槽位；首頁 `▶ 繼續` 依雲端最新時間戳偵測 `cloudIsNewer` 並主動彈窗載入最新跨裝置進度，切回首頁分頁自動重刷雲端狀態。
+
 ## v3.0.0 (軍事城防與敵襲系統、2× 擴展地圖與分塊渲染、雙崗位輪班與替補、背景升級修復 & 程式碼模組化重構)
 - **Military Fortifications, Training & Non-Lethal Threat Loop (`DefenseSystem.ts` / `DefenseModal.ts` / `military.ts` / `MilitarySprites.ts` / `EconomySystem.ts` / `TradeSystem.ts` / `AlmanacSystem.ts`)**:
   - 新增第 8 分類 `defense`（`⚔️ 城防`）與 5 座軍事建築（全目錄共 **70 建築 / 47 物資**）：`palisade`（`🪵 木柵牆` 120 HP）、`stone_wall`（`🧱 石城牆` 320 HP，支援兩點連線拖曳與就地覆蓋木柵升級）、`gatehouse`（`⛩️ 城門` 260 HP，友軍與商隊可通過但阻擋山賊）、`barracks`（`⚔️ 兵營` 3×3，40 格大儲倉，2 教官輪班訓練 `archer` / `swordsman` / `heavy_guard`）與 `watchtower`（`🗼 箭塔哨所` 2×2，24 格大儲倉，進駐完訓士兵遠程守禦並消耗軍糧、軍餉與箭矢）。

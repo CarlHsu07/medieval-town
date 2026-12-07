@@ -999,6 +999,18 @@ body {
   gap: 8px;
 }
 
+.settings-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  gap: 6px;
+}
+
+.settings-quick-grid .btn-small {
+  width: 100%;
+  text-align: center;
+  padding: 7px 8px;
+}
+
 .tax-opt {
   display: flex;
   justify-content: space-between;

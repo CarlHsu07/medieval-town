@@ -69,7 +69,15 @@ import {
   getNearbyDepositSummary,
   getTile,
 } from '../world/WorldMap';
-import { AUTOSAVE_SLOT, MANUAL_SLOTS, listAllSlotMeta, loadFromSlot } from '../storage/SaveManager';
+import {
+  AUTOSAVE_SLOT,
+  MANUAL_SLOTS,
+  listAllSlotMeta,
+  loadFromCloudSlot,
+  loadFromSlot,
+  pickPreferredContinueMeta,
+  saveAndSyncNow,
+} from '../storage/SaveManager';
 import {
   getCurrentCloudUser,
   signInWithGoogle,
@@ -269,6 +277,16 @@ export class HudController {
         this.renderActiveModal();
       }
     });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        if (this.isOnHome) {
+          this.refreshHomeCloudBar();
+          void this.refreshHomeContinueButton();
+        }
+      } else if (!this.isOnHome) {
+        void saveAndSyncNow(AUTOSAVE_SLOT, '自動存檔', this.cb.getState());
+      }
+    });
     this.refresh();
   }
 
@@ -350,13 +368,15 @@ export class HudController {
 
   private async refreshHomeContinueButton(): Promise<void> {
     const metas = await listAllSlotMeta();
-    const hasAuto = Boolean(metas[AUTOSAVE_SLOT]);
-    const hasAnyManual = MANUAL_SLOTS.some((id) => Boolean(metas[id]));
+    const latest = pickPreferredContinueMeta(metas);
     const btn = this.el('btn-home-continue');
-    if (hasAuto || hasAnyManual) {
-      const latest = metas[AUTOSAVE_SLOT] ?? MANUAL_SLOTS.map((id) => metas[id]).find(Boolean)!;
-      const townLabel = latest.townName || '橡木谷鎮';
-      btn.textContent = `▶ 繼續「${townLabel}」（第 ${latest.day} 天 · 人口 ${latest.population}）`;
+    if (latest) {
+      const useCloud = Boolean(latest.cloudIsNewer || latest.syncStatus === 'cloud_only');
+      const townLabel = (useCloud ? latest.cloudTownName : latest.townName) || latest.townName || '橡木谷鎮';
+      const showDay = useCloud && latest.cloudDay !== undefined ? latest.cloudDay : latest.day;
+      const showPop = useCloud && latest.cloudPopulation !== undefined ? latest.cloudPopulation : latest.population;
+      const cloudTag = useCloud ? ' · ☁️雲端最新' : '';
+      btn.textContent = `▶ 繼續「${townLabel}」（第 ${showDay} 天 · 人口 ${showPop}${cloudTag}）`;
       btn.classList.remove('hidden');
     } else {
       btn.classList.add('hidden');
@@ -445,25 +465,52 @@ export class HudController {
 
     this.el('btn-home-continue').addEventListener('click', async () => {
       this.sound.playClick();
-      let loaded = await loadFromSlot(AUTOSAVE_SLOT);
+      const metas = await listAllSlotMeta();
+      const latest = pickPreferredContinueMeta(metas);
+      const enterLoaded = (loaded: GameState | null) => {
+        if (loaded) {
+          this.cb.setState(loaded);
+          this.enterGame();
+          this.pushLog('info', `歡迎回到「${loaded.townName || '橡木谷鎮'}」！已載入第 ${loaded.day} 天的進度`);
+        } else {
+          this.openConfirmDialog({
+            title: '⚠️ 存檔讀取失敗',
+            body: '偵測到舊版或異常存檔資料，建議開啟存檔管理刪除舊紀錄並建立新王國。',
+            confirmLabel: '開啟存檔管理',
+            onConfirm: () => this.openModal('save'),
+          });
+        }
+      };
+
+      if (latest?.cloudIsNewer) {
+        const cloudDayLabel = latest.cloudDay ?? latest.day;
+        this.openConfirmDialog({
+          title: '☁️ 雲端有較新進度',
+          body: `偵測到雲端存檔比此裝置更新（☁️ 第 ${cloudDayLabel} 天 vs 本機 第 ${latest.day} 天），要直接下載並載入雲端最新進度嗎？`,
+          confirmLabel: '☁️ 載入雲端最新進度',
+          onConfirm: async () => {
+            enterLoaded(await loadFromCloudSlot(latest.slotId));
+          },
+        });
+        return;
+      }
+
+      if (latest?.syncStatus === 'cloud_only') {
+        enterLoaded(await loadFromCloudSlot(latest.slotId));
+        return;
+      }
+
+      let loaded = latest ? await loadFromSlot(latest.slotId) : null;
+      if (!loaded) {
+        loaded = await loadFromSlot(AUTOSAVE_SLOT);
+      }
       if (!loaded) {
         for (const id of MANUAL_SLOTS) {
           loaded = await loadFromSlot(id);
           if (loaded) break;
         }
       }
-      if (loaded) {
-        this.cb.setState(loaded);
-        this.enterGame();
-        this.pushLog('info', `歡迎回到「${loaded.townName || '橡木谷鎮'}」！已載入第 ${loaded.day} 天的進度`);
-      } else {
-        this.openConfirmDialog({
-          title: '⚠️ 存檔讀取失敗',
-          body: '偵測到舊版或異常存檔資料，建議開啟存檔管理刪除舊紀錄並建立新王國。',
-          confirmLabel: '開啟存檔管理',
-          onConfirm: () => this.openModal('save'),
-        });
-      }
+      enterLoaded(loaded);
     });
 
     this.el('btn-home-new').addEventListener('click', () => {
@@ -654,7 +701,7 @@ export class HudController {
       this.sound.playClick();
       this.openModal('trade');
     });
-    this.el('btn-almanac').addEventListener('click', () => {
+    document.getElementById('btn-almanac')?.addEventListener('click', () => {
       this.sound.playClick();
       this.openModal('almanac');
     });
@@ -663,12 +710,12 @@ export class HudController {
       this.taxTab = 'morale';
       this.openModal('tax');
     });
-    this.el('btn-tax').addEventListener('click', () => {
+    document.getElementById('btn-tax')?.addEventListener('click', () => {
       this.sound.playClick();
       this.taxTab = 'fiscal';
       this.openModal('tax');
     });
-    this.el('btn-save').addEventListener('click', () => {
+    document.getElementById('btn-save')?.addEventListener('click', () => {
       this.sound.playClick();
       this.openModal('save');
     });
@@ -1800,6 +1847,11 @@ export class HudController {
         isOnHome: () => this.isOnHome,
         showHome: () => this.showHome(),
         onOpenSaveModal: () => this.openModal('save'),
+        onOpenTax: () => {
+          this.taxTab = 'fiscal';
+          this.openModal('tax');
+        },
+        onOpenAlmanac: () => this.openModal('almanac'),
         onOpenManual: () => {
           this.manualChapter = 'intro';
           this.openModal('manual');

@@ -56,6 +56,9 @@ export interface SavePayload {
 
 export interface MergedSlotMeta extends SaveSlotMeta {
   cloudUpdatedAt?: number;
+  cloudDay?: number;
+  cloudPopulation?: number;
+  cloudTownName?: string;
   hasConflict?: boolean;
   cloudIsNewer?: boolean;
 }
@@ -341,6 +344,28 @@ export async function syncAllPendingSlots(): Promise<{ uploaded: number; failed:
   return { uploaded, failed };
 }
 
+export async function saveAndSyncNow(
+  slotId: string,
+  label: string,
+  state: GameState
+): Promise<{ ok: boolean; cloudSynced: boolean; pendingRemaining: number }> {
+  const ok = await saveToSlot(slotId, label, state);
+  if (!ok) {
+    return { ok: false, cloudSynced: false, pendingRemaining: 0 };
+  }
+  if (!isCloudSignedIn() || !cloudAdapter) {
+    return { ok: true, cloudSynced: false, pendingRemaining: 0 };
+  }
+  const flushRes = await syncAllPendingSlots();
+  const savedRec = await getSaveRecord(slotId);
+  const cloudSynced = savedRec?.meta.syncStatus === 'synced';
+  return {
+    ok: true,
+    cloudSynced,
+    pendingRemaining: flushRes.failed + (cloudSynced ? 0 : 1),
+  };
+}
+
 export async function deleteSlot(slotId: string): Promise<void> {
   await deleteSaveRecord(slotId);
   if (isCloudSignedIn() && cloudAdapter) {
@@ -398,6 +423,9 @@ export async function listAllSlotMeta(): Promise<Record<string, MergedSlotMeta |
         townName: cloudMeta.townName?.trim() || pickFallbackTownName(id),
         syncStatus: 'cloud_only',
         cloudUpdatedAt: cloudMeta.updatedAt,
+        cloudDay: cloudMeta.day,
+        cloudPopulation: cloudMeta.population,
+        cloudTownName: cloudMeta.townName?.trim() || pickFallbackTownName(id),
       };
       continue;
     }
@@ -412,11 +440,31 @@ export async function listAllSlotMeta(): Promise<Record<string, MergedSlotMeta |
       ...localMeta,
       townName: localMeta.townName?.trim() || pickFallbackTownName(id),
       cloudUpdatedAt: cloudMeta?.updatedAt,
+      cloudDay: cloudMeta?.day,
+      cloudPopulation: cloudMeta?.population,
+      cloudTownName: cloudMeta?.townName?.trim() || (cloudMeta ? pickFallbackTownName(id) : undefined),
       hasConflict,
       cloudIsNewer,
     };
   }
   return result;
+}
+
+export function pickPreferredContinueMeta(
+  metas: Record<string, MergedSlotMeta | null>
+): MergedSlotMeta | null {
+  let best: MergedSlotMeta | null = null;
+  let bestTs = -1;
+  for (const id of [AUTOSAVE_SLOT, ...MANUAL_SLOTS]) {
+    const m = metas[id];
+    if (!m) continue;
+    const effectiveTs = Math.max(m.updatedAt ?? 0, m.cloudUpdatedAt ?? 0);
+    if (best === null || effectiveTs > bestTs) {
+      best = m;
+      bestTs = effectiveTs;
+    }
+  }
+  return best;
 }
 
 export function exportStateJson(state: GameState): string {

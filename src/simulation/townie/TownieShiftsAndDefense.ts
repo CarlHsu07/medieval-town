@@ -1,5 +1,5 @@
 import { BuildingInstance, GameState, TownieInstance } from '../../core/types';
-import { getBuildingById } from '../BuildingSystem';
+import { getBuildingById, hasAllSiteMaterials } from '../BuildingSystem';
 import { BUILDINGS } from '../ResourceDef';
 import { findPathToAny } from '../../world/Pathfinder';
 import { getBuildingAccessTiles } from '../../world/WorldMap';
@@ -74,6 +74,7 @@ export function canTakeRoutineBreak(
 /**
  * Temporarily assigns an idle unassigned carrier to cover a critical building whose
  * assigned staff are all away resting, leisuring, or recovering.
+ * Preserves at least one free carrier whenever construction/upgrade sites still await materials.
  */
 export function pickReliefCoverBuilding(
   state: GameState,
@@ -81,6 +82,22 @@ export function pickReliefCoverBuilding(
 ): BuildingInstance | null {
   if ((townie.roleType ?? 'worker') !== 'worker' || townie.workBuildingId !== null) {
     return null;
+  }
+
+  const hasPendingSiteWork = state.buildings.some(
+    (b) => (!b.isConstructed || b.isUpgrading) && !b.isOnFire && b.unreachableCooldown <= 0 && !hasAllSiteMaterials(b)
+  );
+  if (hasPendingSiteWork) {
+    const freeCarriers = state.townies.filter(
+      (t) =>
+        (t.roleType ?? 'worker') === 'worker' &&
+        t.workBuildingId === null &&
+        !t.coverBuildingId &&
+        isWorkerActiveOnDuty(t)
+    ).length;
+    if (freeCarriers <= 1) {
+      return null;
+    }
   }
 
   for (const b of state.buildings) {

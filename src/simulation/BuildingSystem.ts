@@ -1392,6 +1392,14 @@ export function upgradeBuilding(
   b.upgradeDurationSec = getUpgradeDurationSec(b);
   b.constructionCost = cost;
   b.constructionDelivered = {};
+  b.unreachableCooldown = 0;
+  absorbSelfUpgradeMaterials(b);
+  for (const wid of b.assignedWorkerIds) {
+    const w = state.townies.find((t) => t.id === wid);
+    if (w && w.state === 'IDLE') {
+      w.idleCooldown = 0;
+    }
+  }
   const missingHint = getMissingSiteMaterialHint(b);
   b.statusText = missingHint ? `⬆️ 升級備料：${missingHint}` : '⬆️ 升級施工準備中';
 

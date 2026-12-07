@@ -71,6 +71,11 @@ export class IsoRenderer {
   private timeSec = 0;
   private powerSaver = false;
   private seasonFxEnabled = true;
+  private cachedBgW = -1;
+  private cachedBgH = -1;
+  private cachedBgGrad: CanvasGradient | null = null;
+  private cachedClearH = -1;
+  private cachedClearGrad: CanvasGradient | null = null;
 
   setPowerSaver(enabled: boolean): void {
     this.powerSaver = enabled;
@@ -109,14 +114,23 @@ export class IsoRenderer {
     this.smokeParticles = [];
     this.weatherParticles = [];
     this.projectiles = [];
+    this.cachedBgGrad = null;
+    this.cachedBgW = -1;
+    this.cachedBgH = -1;
+    this.cachedClearGrad = null;
+    this.cachedClearH = -1;
     this.terrainCache.dispose();
   }
 
   clearScreen(ctx: CanvasRenderingContext2D, canvasW: number, canvasH: number): void {
-    const bg = ctx.createLinearGradient(0, 0, 0, canvasH);
-    bg.addColorStop(0, '#142331');
-    bg.addColorStop(1, '#0b141e');
-    ctx.fillStyle = bg;
+    if (!this.cachedClearGrad || this.cachedClearH !== canvasH) {
+      const bg = ctx.createLinearGradient(0, 0, 0, canvasH);
+      bg.addColorStop(0, '#142331');
+      bg.addColorStop(1, '#0b141e');
+      this.cachedClearGrad = bg;
+      this.cachedClearH = canvasH;
+    }
+    ctx.fillStyle = this.cachedClearGrad;
     ctx.fillRect(0, 0, canvasW, canvasH);
   }
 
@@ -146,17 +160,25 @@ export class IsoRenderer {
     selectedBuildingId: string | null,
     selectedTownieId: string | null
   ): void {
+    const lod: 'full' | 'medium' | 'overview' =
+      camera.zoom >= 0.52 ? 'full' : camera.zoom >= 0.32 ? 'medium' : 'overview';
+
     this.timeSec += realDt;
-    this.updateParticles(state, realDt, canvasW, canvasH);
+    this.updateParticles(state, realDt, canvasW, canvasH, lod);
 
     // Enforce crisp micro-pixel rendering (no bilinear blur)
     ctx.imageSmoothingEnabled = false;
 
-    // 1. Background gradient
-    const bg = ctx.createLinearGradient(0, 0, 0, canvasH);
-    bg.addColorStop(0, '#234459');
-    bg.addColorStop(1, '#182f3f');
-    ctx.fillStyle = bg;
+    // 1. Background gradient (cached across frames)
+    if (!this.cachedBgGrad || this.cachedBgW !== canvasW || this.cachedBgH !== canvasH) {
+      const bg = ctx.createLinearGradient(0, 0, 0, canvasH);
+      bg.addColorStop(0, '#234459');
+      bg.addColorStop(1, '#182f3f');
+      this.cachedBgGrad = bg;
+      this.cachedBgW = canvasW;
+      this.cachedBgH = canvasH;
+    }
+    ctx.fillStyle = this.cachedBgGrad;
     ctx.fillRect(0, 0, canvasW, canvasH);
 
     ctx.save();
@@ -297,7 +319,7 @@ export class IsoRenderer {
             },
           });
         }
-        const dep = getTileDepositType(tile);
+        const dep = lod === 'full' ? getTileDepositType(tile) : null;
         if (dep && getTileRoadTier(tile) === 0) {
           const c = gridCenterToWorld(tx, ty);
           if (!inView(c.x, c.y)) continue;
@@ -363,11 +385,18 @@ export class IsoRenderer {
           }
           const cond = b.condition ?? 100;
           if (b.isDamaged) {
-            ctx2.save();
-            ctx2.filter = 'brightness(0.62) sepia(0.45)';
-            ctx2.drawImage(sprite.canvas, dx, dy);
-            ctx2.restore();
-          } else if (b.isConstructed && cond < 45) {
+            if (lod === 'full') {
+              ctx2.save();
+              ctx2.filter = 'brightness(0.62) sepia(0.45)';
+              ctx2.drawImage(sprite.canvas, dx, dy);
+              ctx2.restore();
+            } else {
+              ctx2.save();
+              ctx2.globalAlpha = 0.62;
+              ctx2.drawImage(sprite.canvas, dx, dy);
+              ctx2.restore();
+            }
+          } else if (b.isConstructed && cond < 45 && lod === 'full') {
             ctx2.save();
             ctx2.filter = cond < 20 ? 'brightness(0.72) sepia(0.45)' : 'brightness(0.84) sepia(0.26)';
             ctx2.drawImage(sprite.canvas, dx, dy);
@@ -385,14 +414,16 @@ export class IsoRenderer {
             ctx2.fillRect(bx, by, barW, 6);
             ctx2.fillStyle = ready ? '#38bdf8' : '#fbbf24';
             ctx2.fillRect(bx + 1, by + 1, Math.round((barW - 2) * b.constructionProgress), 4);
-            ctx2.fillStyle = ready ? '#e0f2fe' : '#fef08a';
-            ctx2.font = 'bold 9px system-ui, sans-serif';
-            ctx2.textAlign = 'center';
-            ctx2.fillText(
-              ready ? `🏗️ ${Math.floor(b.constructionProgress * 100)}%` : '📦 待料',
-              Math.round(anchor.x),
-              Math.round(by - 3)
-            );
+            if (lod === 'full') {
+              ctx2.fillStyle = ready ? '#e0f2fe' : '#fef08a';
+              ctx2.font = 'bold 9px system-ui, sans-serif';
+              ctx2.textAlign = 'center';
+              ctx2.fillText(
+                ready ? `🏗️ ${Math.floor(b.constructionProgress * 100)}%` : '📦 待料',
+                Math.round(anchor.x),
+                Math.round(by - 3)
+              );
+            }
             return;
           }
 
@@ -404,7 +435,7 @@ export class IsoRenderer {
               Math.round(fCenter.x - flame.anchorX),
               Math.round(fCenter.y - flame.anchorY - 6)
             );
-            if (b.width > 1) {
+            if (lod === 'full' && b.width > 1) {
               const flame2 = this.sprites.getFireFlame((flameFrame + 1) % 2);
               ctx2.drawImage(
                 flame2.canvas,
@@ -424,27 +455,33 @@ export class IsoRenderer {
               Math.round(((barW - 2) * Math.min(100, b.fireProgress ?? 0)) / 100),
               4
             );
-            ctx2.fillStyle = '#fecaca';
-            ctx2.font = 'bold 9px system-ui, sans-serif';
-            ctx2.textAlign = 'center';
-            ctx2.fillText('🔥 失火', Math.round(anchor.x), Math.round(by - 3));
+            if (lod === 'full') {
+              ctx2.fillStyle = '#fecaca';
+              ctx2.font = 'bold 9px system-ui, sans-serif';
+              ctx2.textAlign = 'center';
+              ctx2.fillText('🔥 失火', Math.round(anchor.x), Math.round(by - 3));
+            }
             return;
           }
 
           if (b.isDamaged) {
-            const barW = 46;
-            const bx = Math.round(anchor.x - barW * 0.5);
-            const by = Math.round(anchor.y - 38);
-            ctx2.fillStyle = 'rgba(124, 45, 18, 0.92)';
-            ctx2.fillRect(bx, by, barW, 13);
-            ctx2.fillStyle = '#fed7aa';
-            ctx2.font = 'bold 9px system-ui, sans-serif';
-            ctx2.textAlign = 'center';
-            ctx2.fillText(
-              (b.repairProgress ?? 0) > 0 ? `🛠️ ${Math.floor(b.repairProgress ?? 0)}%` : '🛠️ 受損待修',
-              Math.round(anchor.x),
-              Math.round(by + 10)
-            );
+            if (lod !== 'overview') {
+              const barW = 46;
+              const bx = Math.round(anchor.x - barW * 0.5);
+              const by = Math.round(anchor.y - 38);
+              ctx2.fillStyle = 'rgba(124, 45, 18, 0.92)';
+              ctx2.fillRect(bx, by, barW, 13);
+              if (lod === 'full') {
+                ctx2.fillStyle = '#fed7aa';
+                ctx2.font = 'bold 9px system-ui, sans-serif';
+                ctx2.textAlign = 'center';
+                ctx2.fillText(
+                  (b.repairProgress ?? 0) > 0 ? `🛠️ ${Math.floor(b.repairProgress ?? 0)}%` : '🛠️ 受損待修',
+                  Math.round(anchor.x),
+                  Math.round(by + 10)
+                );
+              }
+            }
             return;
           }
 
@@ -462,161 +499,171 @@ export class IsoRenderer {
               Math.round((barW - 2) * (b.upgradeProgress ?? 0)),
               4
             );
-            ctx2.fillStyle = '#e9d5ff';
-            ctx2.font = 'bold 9px system-ui, sans-serif';
-            ctx2.textAlign = 'center';
-            ctx2.fillText(
-              ready ? `⬆️ ${Math.floor((b.upgradeProgress ?? 0) * 100)}%` : '⬆️ 待料',
-              Math.round(anchor.x),
-              Math.round(by - 3)
-            );
+            if (lod === 'full') {
+              ctx2.fillStyle = '#e9d5ff';
+              ctx2.font = 'bold 9px system-ui, sans-serif';
+              ctx2.textAlign = 'center';
+              ctx2.fillText(
+                ready ? `⬆️ ${Math.floor((b.upgradeProgress ?? 0) * 100)}%` : '⬆️ 待料',
+                Math.round(anchor.x),
+                Math.round(by - 3)
+              );
+            }
             return;
           }
 
-          if ((b.level ?? 1) > 1) {
-            const lvl = b.level ?? 2;
-            const stars = lvl >= 3 ? '★★' : '★';
-            const badgeW = lvl >= 3 ? 34 : 28;
-            ctx2.fillStyle = lvl >= 3 ? 'rgba(92, 45, 12, 0.92)' : 'rgba(36, 22, 10, 0.88)';
-            ctx2.fillRect(Math.round(anchor.x + 10), Math.round(anchor.y - 35), badgeW, 12);
-            ctx2.strokeStyle = lvl >= 3 ? '#facc15' : '#ca8a04';
-            ctx2.lineWidth = 1;
-            ctx2.strokeRect(Math.round(anchor.x + 10.5), Math.round(anchor.y - 34.5), badgeW - 1, 11);
-            ctx2.fillStyle = '#fde047';
-            ctx2.font = 'bold 8px system-ui, sans-serif';
-            ctx2.textAlign = 'center';
-            ctx2.fillText(
-              `${stars}Lv${lvl}`,
-              Math.round(anchor.x + 10 + badgeW * 0.5),
-              Math.round(anchor.y - 26)
-            );
-          }
-          if (cond < 45) {
-            ctx2.fillStyle = cond < 20 ? 'rgba(153, 27, 27, 0.9)' : 'rgba(146, 64, 14, 0.9)';
-            ctx2.fillRect(Math.round(anchor.x - 24), Math.round(anchor.y - 38), 22, 11);
-            ctx2.fillStyle = '#fef3c7';
-            ctx2.font = 'bold 8px system-ui, sans-serif';
-            ctx2.textAlign = 'center';
-            ctx2.fillText(cond < 20 ? '🏚️危' : '⚠️舊', Math.round(anchor.x - 13), Math.round(anchor.y - 29.5));
-          }
-          if ((b.targetWorkers ?? 1) === 0 && BUILDINGS[b.type].workersNeeded > 0) {
-            ctx2.fillStyle = 'rgba(120, 30, 30, 0.88)';
-            ctx2.fillRect(Math.round(anchor.x - 10), Math.round(anchor.y - 38), 20, 12);
-            ctx2.fillStyle = '#fecaca';
-            ctx2.font = 'bold 9px system-ui, sans-serif';
-            ctx2.textAlign = 'center';
-            ctx2.fillText('⏸', Math.round(anchor.x), Math.round(anchor.y - 29));
-          }
-          if (isWallBuildingType(b.type) && b.wallMaxHp && (b.wallHp ?? b.wallMaxHp) < b.wallMaxHp) {
-            const barW = 24;
-            const bx = Math.round(anchor.x - barW * 0.5);
-            const by = Math.round(anchor.y - 24);
-            ctx2.fillStyle = '#1f140c';
-            ctx2.fillRect(bx, by, barW, 4);
-            ctx2.fillStyle = '#93c5fd';
-            ctx2.fillRect(
-              bx + 1,
-              by + 1,
-              Math.round(((barW - 2) * Math.max(0, b.wallHp ?? 0)) / b.wallMaxHp),
-              2
-            );
-          }
-          if (b.isWorking && b.productionProgress > 0) {
-            const barW = 34;
-            const bx = Math.round(anchor.x - barW * 0.5);
-            const by = Math.round(anchor.y - 34);
-            ctx2.fillStyle = '#1f140c';
-            ctx2.fillRect(bx, by, barW, 5);
-            ctx2.fillStyle = '#facc15';
-            ctx2.fillRect(bx + 1, by + 1, Math.round((barW - 2) * b.productionProgress), 3);
-          }
-        },
-      });
-    }
-
-    // Townies (pre-baked Hi-Bit sprites + carried bundle sprites)
-    for (const t of state.townies) {
-      const ix = t.prevX + (t.x - t.prevX) * alpha;
-      const iy = t.prevY + (t.y - t.prevY) * alpha;
-      const pos = gridCenterToWorld(ix, iy);
-      if (!inView(pos.x, pos.y)) continue;
-      const selected = t.id === selectedTownieId;
-      const isWalking =
-        t.state === 'WALK_TO_PICKUP' ||
-        t.state === 'WALK_TO_DELIVER' ||
-        t.state === 'WALK_TO_WORK' ||
-        t.state === 'WALK_TO_CHOP' ||
-        t.state === 'WALK_TO_HUNT' ||
-        t.state === 'WALK_TO_EAT' ||
-        t.state === 'WALK_TO_BUILD' ||
-        t.state === 'WALK_TO_EXTINGUISH' ||
-        t.state === 'WALK_TO_REPAIR' ||
-        t.state === 'WALK_TO_REST' ||
-        t.state === 'WALK_TO_LEISURE' ||
-        t.state === 'WALK_TO_HEAL' ||
-        t.state === 'WALK_TO_HERBARY';
-      const stepFrame = isWalking ? Math.floor(t.walkPhase * 0.65) % 2 : 0;
-      const sprite = this.sprites.getTownie(t.tunicColor, stepFrame);
-      const px = Math.round(pos.x);
-      const py = Math.round(pos.y);
-
-      items.push({
-        minX: ix + 0.35,
-        maxX: ix + 0.65,
-        minY: iy + 0.35,
-        maxY: iy + 0.65,
-        depth: ix + iy + 1.0,
-        draw: (ctx2) => {
-          if (selected) {
-            ctx2.strokeStyle = '#fde047';
-            ctx2.lineWidth = 1.5;
-            ctx2.beginPath();
-            ctx2.ellipse(px, py, 8, 4, 0, 0, Math.PI * 2);
-            ctx2.stroke();
-          }
-          ctx2.drawImage(sprite.canvas, px - sprite.anchorX, py - sprite.anchorY);
-          if (t.carrying) {
-            const bundle = this.sprites.getBundle(t.carrying.resource);
-            ctx2.drawImage(
-              bundle.canvas,
-              px - bundle.anchorX,
-              py - 18 - (stepFrame === 1 ? 1 : 0) - bundle.anchorY
-            );
-          } else if (t.isSick) {
-            ctx2.font = '9px system-ui, sans-serif';
-            ctx2.textAlign = 'center';
-            ctx2.fillText('🤒', px, py - 21);
-          } else if (t.state === 'LEISURING') {
-            ctx2.font = '9px system-ui, sans-serif';
-            ctx2.textAlign = 'center';
-            ctx2.fillText('🍻', px, py - 21);
+          if (lod === 'full') {
+            if ((b.level ?? 1) > 1) {
+              const lvl = b.level ?? 2;
+              const stars = lvl >= 3 ? '★★' : '★';
+              const badgeW = lvl >= 3 ? 34 : 28;
+              ctx2.fillStyle = lvl >= 3 ? 'rgba(92, 45, 12, 0.92)' : 'rgba(36, 22, 10, 0.88)';
+              ctx2.fillRect(Math.round(anchor.x + 10), Math.round(anchor.y - 35), badgeW, 12);
+              ctx2.strokeStyle = lvl >= 3 ? '#facc15' : '#ca8a04';
+              ctx2.lineWidth = 1;
+              ctx2.strokeRect(Math.round(anchor.x + 10.5), Math.round(anchor.y - 34.5), badgeW - 1, 11);
+              ctx2.fillStyle = '#fde047';
+              ctx2.font = 'bold 8px system-ui, sans-serif';
+              ctx2.textAlign = 'center';
+              ctx2.fillText(
+                `${stars}Lv${lvl}`,
+                Math.round(anchor.x + 10 + badgeW * 0.5),
+                Math.round(anchor.y - 26)
+              );
+            }
+            if (cond < 45) {
+              ctx2.fillStyle = cond < 20 ? 'rgba(153, 27, 27, 0.9)' : 'rgba(146, 64, 14, 0.9)';
+              ctx2.fillRect(Math.round(anchor.x - 24), Math.round(anchor.y - 38), 22, 11);
+              ctx2.fillStyle = '#fef3c7';
+              ctx2.font = 'bold 8px system-ui, sans-serif';
+              ctx2.textAlign = 'center';
+              ctx2.fillText(cond < 20 ? '🏚️危' : '⚠️舊', Math.round(anchor.x - 13), Math.round(anchor.y - 29.5));
+            }
+            if ((b.targetWorkers ?? 1) === 0 && BUILDINGS[b.type].workersNeeded > 0) {
+              ctx2.fillStyle = 'rgba(120, 30, 30, 0.88)';
+              ctx2.fillRect(Math.round(anchor.x - 10), Math.round(anchor.y - 38), 20, 12);
+              ctx2.fillStyle = '#fecaca';
+              ctx2.font = 'bold 9px system-ui, sans-serif';
+              ctx2.textAlign = 'center';
+              ctx2.fillText('⏸', Math.round(anchor.x), Math.round(anchor.y - 29));
+            }
+            if (isWallBuildingType(b.type) && b.wallMaxHp && (b.wallHp ?? b.wallMaxHp) < b.wallMaxHp) {
+              const barW = 24;
+              const bx = Math.round(anchor.x - barW * 0.5);
+              const by = Math.round(anchor.y - 24);
+              ctx2.fillStyle = '#1f140c';
+              ctx2.fillRect(bx, by, barW, 4);
+              ctx2.fillStyle = '#93c5fd';
+              ctx2.fillRect(
+                bx + 1,
+                by + 1,
+                Math.round(((barW - 2) * Math.max(0, b.wallHp ?? 0)) / b.wallMaxHp),
+                2
+              );
+            }
+            if (b.isWorking && b.productionProgress > 0) {
+              const barW = 34;
+              const bx = Math.round(anchor.x - barW * 0.5);
+              const by = Math.round(anchor.y - 34);
+              ctx2.fillStyle = '#1f140c';
+              ctx2.fillRect(bx, by, barW, 5);
+              ctx2.fillStyle = '#facc15';
+              ctx2.fillRect(bx + 1, by + 1, Math.round((barW - 2) * b.productionProgress), 3);
+            }
           }
         },
       });
     }
 
-    // Roaming forest wildlife (deer & boars)
-    for (const w of state.wildlife ?? []) {
-      const ix = w.prevX + (w.x - w.prevX) * alpha;
-      const iy = w.prevY + (w.y - w.prevY) * alpha;
-      const pos = gridCenterToWorld(ix, iy);
-      if (!inView(pos.x, pos.y)) continue;
-      const isMoving = Math.hypot(w.targetX - w.x, w.targetY - w.y) > 0.05;
-      const stepFrame = isMoving ? Math.floor(this.timeSec * 5) % 2 : 0;
-      const sprite = this.sprites.getWildlife(w.species, stepFrame);
-      const px = Math.round(pos.x);
-      const py = Math.round(pos.y);
+    // Townies (hidden in overview LOD zoom < 0.32; bundles/emojis hidden in medium LOD)
+    if (lod !== 'overview') {
+      for (const t of state.townies) {
+        const ix = t.prevX + (t.x - t.prevX) * alpha;
+        const iy = t.prevY + (t.y - t.prevY) * alpha;
+        const pos = gridCenterToWorld(ix, iy);
+        if (!inView(pos.x, pos.y)) continue;
+        const selected = t.id === selectedTownieId;
+        const isWalking =
+          t.state === 'WALK_TO_PICKUP' ||
+          t.state === 'WALK_TO_DELIVER' ||
+          t.state === 'WALK_TO_WORK' ||
+          t.state === 'WALK_TO_CHOP' ||
+          t.state === 'WALK_TO_HUNT' ||
+          t.state === 'WALK_TO_EAT' ||
+          t.state === 'WALK_TO_BUILD' ||
+          t.state === 'WALK_TO_EXTINGUISH' ||
+          t.state === 'WALK_TO_REPAIR' ||
+          t.state === 'WALK_TO_REST' ||
+          t.state === 'WALK_TO_LEISURE' ||
+          t.state === 'WALK_TO_HEAL' ||
+          t.state === 'WALK_TO_HERBARY';
+        const stepFrame = isWalking ? Math.floor(t.walkPhase * 0.65) % 2 : 0;
+        const sprite = this.sprites.getTownie(t.tunicColor, stepFrame);
+        const px = Math.round(pos.x);
+        const py = Math.round(pos.y);
 
-      items.push({
-        minX: ix + 0.35,
-        maxX: ix + 0.65,
-        minY: iy + 0.35,
-        maxY: iy + 0.65,
-        depth: ix + iy + 0.9,
-        draw: (ctx2) => {
-          ctx2.drawImage(sprite.canvas, px - sprite.anchorX, py - sprite.anchorY);
-        },
-      });
+        items.push({
+          minX: ix + 0.35,
+          maxX: ix + 0.65,
+          minY: iy + 0.35,
+          maxY: iy + 0.65,
+          depth: ix + iy + 1.0,
+          draw: (ctx2) => {
+            if (selected) {
+              ctx2.strokeStyle = '#fde047';
+              ctx2.lineWidth = 1.5;
+              ctx2.beginPath();
+              ctx2.ellipse(px, py, 8, 4, 0, 0, Math.PI * 2);
+              ctx2.stroke();
+            }
+            ctx2.drawImage(sprite.canvas, px - sprite.anchorX, py - sprite.anchorY);
+            if (lod === 'full') {
+              if (t.carrying) {
+                const bundle = this.sprites.getBundle(t.carrying.resource);
+                ctx2.drawImage(
+                  bundle.canvas,
+                  px - bundle.anchorX,
+                  py - 18 - (stepFrame === 1 ? 1 : 0) - bundle.anchorY
+                );
+              } else if (t.isSick) {
+                ctx2.font = '9px system-ui, sans-serif';
+                ctx2.textAlign = 'center';
+                ctx2.fillText('🤒', px, py - 21);
+              } else if (t.state === 'LEISURING') {
+                ctx2.font = '9px system-ui, sans-serif';
+                ctx2.textAlign = 'center';
+                ctx2.fillText('🍻', px, py - 21);
+              }
+            }
+          },
+        });
+      }
+    }
+
+    // Roaming forest wildlife (deer & boars - rendered only in full close-up LOD)
+    if (lod === 'full') {
+      for (const w of state.wildlife ?? []) {
+        const ix = w.prevX + (w.x - w.prevX) * alpha;
+        const iy = w.prevY + (w.y - w.prevY) * alpha;
+        const pos = gridCenterToWorld(ix, iy);
+        if (!inView(pos.x, pos.y)) continue;
+        const isMoving = Math.hypot(w.targetX - w.x, w.targetY - w.y) > 0.05;
+        const stepFrame = isMoving ? Math.floor(this.timeSec * 5) % 2 : 0;
+        const sprite = this.sprites.getWildlife(w.species, stepFrame);
+        const px = Math.round(pos.x);
+        const py = Math.round(pos.y);
+
+        items.push({
+          minX: ix + 0.35,
+          maxX: ix + 0.65,
+          minY: iy + 0.35,
+          maxY: iy + 0.65,
+          depth: ix + iy + 0.9,
+          draw: (ctx2) => {
+            ctx2.drawImage(sprite.canvas, px - sprite.anchorX, py - sprite.anchorY);
+          },
+        });
+      }
     }
 
     // Garrisoned & Patrol Soldiers
@@ -772,18 +819,20 @@ export class IsoRenderer {
       }
     }
 
-    // 6. Micro-pixel square smoke puffs (Bakery & Townhouse chimneys)
-    for (const p of this.smokeParticles) {
-      const pos = gridCenterToWorld(p.gx, p.gy);
-      const life = 1 - p.age / p.maxAge;
-      const sz = Math.max(2, Math.round(p.size * (1 + p.age * 0.5)));
-      ctx.fillStyle = `rgba(240, 236, 228, ${life * 0.5})`;
-      ctx.fillRect(
-        Math.round(pos.x + p.offsetX - sz * 0.5),
-        Math.round(pos.y + p.offsetY - sz * 0.5),
-        sz,
-        sz
-      );
+    // 6. Micro-pixel square smoke puffs (Bakery & Townhouse chimneys - full LOD only)
+    if (lod === 'full') {
+      for (const p of this.smokeParticles) {
+        const pos = gridCenterToWorld(p.gx, p.gy);
+        const life = 1 - p.age / p.maxAge;
+        const sz = Math.max(2, Math.round(p.size * (1 + p.age * 0.5)));
+        ctx.fillStyle = `rgba(240, 236, 228, ${life * 0.5})`;
+        ctx.fillRect(
+          Math.round(pos.x + p.offsetX - sz * 0.5),
+          Math.round(pos.y + p.offsetY - sz * 0.5),
+          sz,
+          sz
+        );
+      }
     }
 
     // 6.5 Combat projectiles (arrows & bolts)
@@ -1061,7 +1110,8 @@ export class IsoRenderer {
     state: GameState,
     dt: number,
     canvasW: number,
-    canvasH: number
+    canvasH: number,
+    lod: 'full' | 'medium' | 'overview'
   ): void {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       this.projectiles[i].progress += dt * 4.5;
@@ -1076,23 +1126,23 @@ export class IsoRenderer {
       }
     }
 
-    if (!this.powerSaver && Math.random() < dt * 4.5 && this.smokeParticles.length < 40) {
-      const smokers = state.buildings.filter(
-        (b) => (b.type === 'bakery' && b.isWorking) || isHousingBuildingType(b.type)
-      );
-      if (smokers.length > 0) {
-        const b = smokers[Math.floor(Math.random() * smokers.length)];
-        this.smokeParticles.push({
-          gx: b.x + 0.7,
-          gy: b.y + 0.5,
-          offsetX: (Math.random() - 0.5) * 3,
-          offsetY: -42,
-          vx: 4 + Math.random() * 4,
-          vy: -15 - Math.random() * 5,
-          age: 0,
-          maxAge: 1.8 + Math.random() * 0.6,
-          size: 3,
-        });
+    if (lod === 'full' && !this.powerSaver && Math.random() < dt * 4.5 && this.smokeParticles.length < 40 && state.buildings.length > 0) {
+      for (let probe = 0; probe < 5; probe++) {
+        const b = state.buildings[Math.floor(Math.random() * state.buildings.length)];
+        if ((b.type === 'bakery' && b.isWorking) || isHousingBuildingType(b.type)) {
+          this.smokeParticles.push({
+            gx: b.x + 0.7,
+            gy: b.y + 0.5,
+            offsetX: (Math.random() - 0.5) * 3,
+            offsetY: -42,
+            vx: 4 + Math.random() * 4,
+            vy: -15 - Math.random() * 5,
+            age: 0,
+            maxAge: 1.8 + Math.random() * 0.6,
+            size: 3,
+          });
+          break;
+        }
       }
     }
 

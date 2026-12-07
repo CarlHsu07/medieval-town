@@ -3,7 +3,9 @@ import { UpdateManager } from '../../core/UpdateManager';
 import { APP_RELEASE_HIGHLIGHTS, APP_VERSION } from '../../core/version';
 import { BUILD_MENU_ORDER, RESOURCE_LIST } from '../../simulation/ResourceDef';
 import { SoundSynth } from '../../audio/SoundSynth';
-import { AUTOSAVE_SLOT, saveToSlot } from '../../storage/SaveManager';
+import { getEffectiveTaxRatePct } from '../../simulation/EconomySystem';
+import { getCurrentCloudUser } from '../../storage/CloudSync';
+import { AUTOSAVE_SLOT, saveAndSyncNow } from '../../storage/SaveManager';
 import { preserveModalScroll } from './modalUtils';
 
 export interface SettingsModalDeps {
@@ -21,6 +23,8 @@ export interface SettingsModalDeps {
   isOnHome: () => boolean;
   showHome: () => void;
   onOpenSaveModal: () => void;
+  onOpenTax?: () => void;
+  onOpenAlmanac?: () => void;
   onOpenManual: () => void;
   onTogglePeaceMode?: (peace: boolean) => void;
   onClose: () => void;
@@ -39,12 +43,41 @@ export function renderSettingsModal(
   const seasonFx = deps.isSeasonFxEnabled();
   const upd = deps.updater.getLatestInfo();
   const volLocked = deps.isVolumeLocked();
+  const cloudUser = getCurrentCloudUser();
 
   let bodyHtml = '';
 
   if (tab === 'general') {
+    const taxRatePct = getEffectiveTaxRatePct(state);
+    const unlockedCount = state.almanac?.unlockedAchievements?.length ?? 0;
+    const kingdomHubHtml = !deps.isOnHome()
+      ? `
+        <div class="setting-row" style="flex-direction:column;align-items:stretch;gap:8px;background:rgba(180,138,86,0.12);border-color:rgba(214,178,122,0.45)">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <div class="setting-title">🏰 王國政務與存檔捷徑</div>
+            <span style="font-size:11px;color:${cloudUser ? '#86efac' : '#d6b27a'}">${cloudUser ? `☁️ ${cloudUser.displayName}` : '📱 本機模式'}</span>
+          </div>
+          <div class="settings-quick-grid">
+            ${deps.onOpenTax ? `<button id="btn-settings-open-tax" class="btn-small btn-primary">⚖️ 稅率財政 (${taxRatePct}%)</button>` : ''}
+            ${deps.onOpenAlmanac ? `<button id="btn-settings-open-almanac" class="btn-small">🏆 王國年鑑 (${unlockedCount})</button>` : ''}
+            <button id="btn-settings-open-saves" class="btn-small btn-primary">💾 存檔與雲端同步</button>
+          </div>
+        </div>
+      `
+      : `
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">☁️ 雲端帳號與存檔管理</div>
+            <div class="setting-sub">綁定 Google 帳號同步進度，或管理／刪除本機與雲端存檔</div>
+          </div>
+          <button id="btn-settings-open-saves" class="btn-small btn-primary">開啟存檔</button>
+        </div>
+      `;
+
     bodyHtml = `
       <div class="settings-list">
+        ${kingdomHubHtml}
+
         <div class="setting-row">
           <div>
             <div class="setting-title">🔋 省電模式</div>
@@ -96,21 +129,13 @@ export function renderSettingsModal(
           </button>
         </div>
 
-        <div class="setting-row">
-          <div>
-            <div class="setting-title">☁️ 雲端帳號與存檔管理</div>
-            <div class="setting-sub">${deps.isOnHome() ? '綁定 Google 帳號同步進度，或管理／刪除本機與雲端存檔' : '檢視雲端同步狀態與切換存檔（刪除功能僅於首頁開放）'}</div>
-          </div>
-          <button id="btn-settings-open-saves" class="btn-small btn-primary">開啟存檔</button>
-        </div>
-
         ${
           !deps.isOnHome()
             ? `
         <div class="setting-row">
           <div>
-            <div class="setting-title">🏠 返回遊戲首頁</div>
-            <div class="setting-sub">自動保存目前進度並回到首頁切換地圖或開新局</div>
+            <div class="setting-title">🏠 儲存並返回首頁</div>
+            <div class="setting-sub">保存目前進度並立即同步至雲端後返回首頁</div>
           </div>
           <button id="btn-back-home" class="btn-small">回首頁</button>
         </div>
@@ -241,13 +266,30 @@ export function renderSettingsModal(
       if (volLbl) volLbl.textContent = `音量 ${pct}%`;
     });
 
+    content.querySelector('#btn-settings-open-tax')?.addEventListener('click', () => {
+      deps.sound.playClick();
+      deps.onOpenTax?.();
+    });
+
+    content.querySelector('#btn-settings-open-almanac')?.addEventListener('click', () => {
+      deps.sound.playClick();
+      deps.onOpenAlmanac?.();
+    });
+
     content.querySelector('#btn-settings-open-saves')?.addEventListener('click', () => {
       deps.sound.playClick();
       deps.onOpenSaveModal();
     });
 
-    content.querySelector('#btn-back-home')?.addEventListener('click', async () => {
-      await saveToSlot(AUTOSAVE_SLOT, '自動存檔', deps.getState());
+    content.querySelector('#btn-back-home')?.addEventListener('click', async (ev) => {
+      const btn = ev.currentTarget as HTMLButtonElement;
+      btn.disabled = true;
+      btn.innerHTML = `<span class="btn-spinner"></span>同步中...`;
+      const res = await saveAndSyncNow(AUTOSAVE_SLOT, '自動存檔', deps.getState());
+      deps.onLog(
+        'info',
+        res.cloudSynced ? '☁️ 已保存進度並同步至 Google 雲端' : '💾 已保存本機進度'
+      );
       deps.onClose();
       deps.showHome();
     });

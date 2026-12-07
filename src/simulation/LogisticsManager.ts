@@ -277,6 +277,51 @@ export function getNearestFoodHub(
   return best;
 }
 
+export function reconcileLogisticsReservations(state: GameState): void {
+  const expectedOut = new Map<string, Partial<Record<ResourceType, number>>>();
+  const expectedIn = new Map<string, Partial<Record<ResourceType, number>>>();
+
+  const addExp = (
+    map: Map<string, Partial<Record<ResourceType, number>>>,
+    bldId: string,
+    res: ResourceType,
+    amt: number
+  ) => {
+    let rec = map.get(bldId);
+    if (!rec) {
+      rec = {};
+      map.set(bldId, rec);
+    }
+    rec[res] = (rec[res] ?? 0) + amt;
+  };
+
+  for (const t of state.townies) {
+    const job = t.job;
+    if (!job || job.kind !== 'haul' || !job.resource || !job.amount || job.amount <= 0) continue;
+    if (!t.carrying && job.sourceBuildingId) {
+      addExp(expectedOut, job.sourceBuildingId, job.resource, job.amount);
+    }
+    if (job.targetBuildingId) {
+      addExp(expectedIn, job.targetBuildingId, job.resource, job.amount);
+    }
+  }
+
+  for (const b of state.buildings) {
+    const expO = expectedOut.get(b.id);
+    if (expO) {
+      b.reservedOut = expO;
+    } else if (Object.keys(b.reservedOut).length > 0) {
+      b.reservedOut = {};
+    }
+    const expI = expectedIn.get(b.id);
+    if (expI) {
+      b.reservedIn = expI;
+    } else if (Object.keys(b.reservedIn).length > 0) {
+      b.reservedIn = {};
+    }
+  }
+}
+
 export function releaseJobReservations(state: GameState, townie: TownieInstance): void {
   const job = townie.job;
   if (!job || job.kind !== 'haul' || !job.resource || !job.amount) return;
@@ -304,11 +349,18 @@ export function tryCreateSupplyJob(
   warehouse: BuildingInstance,
   dst: BuildingInstance,
   reqRes: ResourceType,
-  spaceLeft: number
+  spaceLeft: number,
+  excludeSrcIds?: Set<string>
 ): TownieJob | null {
+  if (spaceLeft <= 0) return null;
   const wantAmt = Math.min(Math.max(4, getHaulBatchLimit(state, reqRes, 2)), spaceLeft);
+  const whAvail =
+    excludeSrcIds?.has(warehouse.id)
+      ? 0
+      : (state.resources[reqRes] ?? 0) - getBufferAmount(warehouse.reservedOut, reqRes);
+  const whDist = Math.hypot(warehouse.x - dst.x, warehouse.y - dst.y);
 
-  // 1a. Direct from producer building output buffer
+  // 1a. Direct from producer building output buffer (unless tiny distant fragment when warehouse has bulk stock)
   let bestSrc: BuildingInstance | null = null;
   let bestDist = Infinity;
   for (const src of state.buildings) {
@@ -317,6 +369,7 @@ export function tryCreateSupplyJob(
       src.isOnFire ||
       src.isDamaged ||
       src.id === dst.id ||
+      excludeSrcIds?.has(src.id) ||
       src.unreachableCooldown > 0 ||
       (BUILDINGS[src.type].storageCapacity ?? 0) > 0
     ) {
@@ -336,21 +389,24 @@ export function tryCreateSupplyJob(
   if (bestSrc) {
     const avail =
       getBufferAmount(bestSrc.outputBuffer, reqRes) - getBufferAmount(bestSrc.reservedOut, reqRes);
-    const amount = Math.min(wantAmt, avail);
-    addBufferAmount(bestSrc.reservedOut, reqRes, amount);
-    addBufferAmount(dst.reservedIn, reqRes, amount);
-    return {
-      kind: 'haul',
-      sourceBuildingId: bestSrc.id,
-      targetBuildingId: dst.id,
-      resource: reqRes,
-      amount,
-    };
+    const preferBulkWarehouse =
+      whAvail >= Math.min(wantAmt, 3) && avail <= 1 && bestDist > Math.max(12, whDist * 1.15);
+    if (!preferBulkWarehouse) {
+      const amount = Math.min(wantAmt, avail);
+      addBufferAmount(bestSrc.reservedOut, reqRes, amount);
+      addBufferAmount(dst.reservedIn, reqRes, amount);
+      return {
+        kind: 'haul',
+        sourceBuildingId: bestSrc.id,
+        targetBuildingId: dst.id,
+        resource: reqRes,
+        amount,
+      };
+    }
   }
 
   // 1b. Pull from Warehouse / Town Hall global inventory
-  const whAvail = (state.resources[reqRes] ?? 0) - getBufferAmount(warehouse.reservedOut, reqRes);
-  if (whAvail > 0) {
+  if (whAvail > 0 && !excludeSrcIds?.has(warehouse.id)) {
     const amount = Math.min(wantAmt, whAvail);
     addBufferAmount(warehouse.reservedOut, reqRes, amount);
     addBufferAmount(dst.reservedIn, reqRes, amount);
@@ -361,6 +417,24 @@ export function tryCreateSupplyJob(
       resource: reqRes,
       amount,
     };
+  }
+
+  // Fallback to tiny producer buffer if warehouse was empty
+  if (bestSrc) {
+    const avail =
+      getBufferAmount(bestSrc.outputBuffer, reqRes) - getBufferAmount(bestSrc.reservedOut, reqRes);
+    if (avail > 0) {
+      const amount = Math.min(wantAmt, avail);
+      addBufferAmount(bestSrc.reservedOut, reqRes, amount);
+      addBufferAmount(dst.reservedIn, reqRes, amount);
+      return {
+        kind: 'haul',
+        sourceBuildingId: bestSrc.id,
+        targetBuildingId: dst.id,
+        resource: reqRes,
+        amount,
+      };
+    }
   }
 
   return null;
@@ -442,44 +516,263 @@ export function findTradingPostStagingJob(
   return null;
 }
 
+function tryCreateMilitarySupplyForBuilding(
+  state: GameState,
+  warehouse: BuildingInstance,
+  dst: BuildingInstance,
+  excludeSrcIds?: Set<string>
+): TownieJob | null {
+  if (dst.type !== 'barracks' && dst.type !== 'watchtower') return null;
+  if (!dst.isConstructed || dst.isOnFire || dst.isDamaged || dst.isUpgrading || dst.unreachableCooldown > 0) {
+    return null;
+  }
+  const cap = BUILDINGS[dst.type].inputMax;
+  let totalUsed = 0;
+  for (const v of Object.values(dst.inputBuffer)) totalUsed += v ?? 0;
+  for (const v of Object.values(dst.reservedIn)) totalUsed += v ?? 0;
+  const space = cap - totalUsed;
+  if (space <= 0) return null;
+
+  const rationTarget = dst.type === 'barracks' ? 12 : 6;
+  let currentRations = 0;
+  for (const r of MILITARY_RATION_PRIORITY) {
+    currentRations += getBufferAmount(dst.inputBuffer, r) + getBufferAmount(dst.reservedIn, r);
+  }
+  if (currentRations < rationTarget) {
+    for (const r of MILITARY_RATION_PRIORITY) {
+      const job = tryCreateSupplyJob(
+        state,
+        warehouse,
+        dst,
+        r,
+        Math.min(6, rationTarget - currentRations, space),
+        excludeSrcIds
+      );
+      if (job) return job;
+    }
+  }
+  const gearPlan: Array<[ResourceType, number]> =
+    dst.type === 'barracks'
+      ? [
+          ['arrows', 12],
+          ['sword', 4],
+          ['armor', 3],
+        ]
+      : [
+          ['arrows', 12],
+          ['sword', 2],
+        ];
+  for (const [res, targetAmt] of gearPlan) {
+    const cur = getBufferAmount(dst.inputBuffer, res) + getBufferAmount(dst.reservedIn, res);
+    if (cur < targetAmt) {
+      const job = tryCreateSupplyJob(
+        state,
+        warehouse,
+        dst,
+        res,
+        Math.min(4, targetAmt - cur, space),
+        excludeSrcIds
+      );
+      if (job) return job;
+    }
+  }
+  return null;
+}
+
+export function hasAvailableMilitaryQuartermaster(state: GameState): boolean {
+  const townieMap = new Map(state.townies.map((t) => [t.id, t]));
+  for (const b of state.buildings) {
+    if (b.type !== 'barracks' || !b.isConstructed || b.isDamaged || b.isOnFire || b.unreachableCooldown > 0) {
+      continue;
+    }
+    if ((b.targetWorkers ?? BUILDINGS.barracks.workersNeeded) <= 0) continue;
+    for (const wid of b.assignedWorkerIds) {
+      const w = townieMap.get(wid);
+      if (!w || w.isSick) continue;
+      if (
+        w.state === 'IDLE' ||
+        w.state === 'WORKING' ||
+        w.state === 'WALK_TO_WORK'
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function findMilitarySupplyJob(
+  state: GameState,
+  townie: TownieInstance,
+  preferredBarracks?: BuildingInstance,
+  excludeSrcIds?: Set<string>
+): TownieJob | null {
+  const warehouse = getNearestWarehouse(state, townie.x, townie.y);
+  if (!warehouse) return null;
+
+  if (preferredBarracks && preferredBarracks.isUpgrading) {
+    absorbSelfUpgradeMaterials(preferredBarracks);
+    for (const req of getRequiredSiteMaterials(preferredBarracks)) {
+      const reserved = getBufferAmount(preferredBarracks.reservedIn, req.resource);
+      const rem = req.required - req.delivered - reserved;
+      if (rem <= 0) continue;
+      const job = tryCreateSupplyJob(state, warehouse, preferredBarracks, req.resource, rem, excludeSrcIds);
+      if (job) return job;
+    }
+  }
+
+  const targets: BuildingInstance[] = [];
+  if (preferredBarracks) targets.push(preferredBarracks);
+  for (const b of state.buildings) {
+    if (b.id === preferredBarracks?.id) continue;
+    if (b.type === 'barracks' || b.type === 'watchtower') {
+      targets.push(b);
+    }
+  }
+
+  for (const dst of targets) {
+    if (dst.isUpgrading && (dst.type === 'barracks' || dst.type === 'watchtower')) {
+      for (const req of getRequiredSiteMaterials(dst)) {
+        const reserved = getBufferAmount(dst.reservedIn, req.resource);
+        const rem = req.required - req.delivered - reserved;
+        if (rem <= 0) continue;
+        const job = tryCreateSupplyJob(state, warehouse, dst, req.resource, rem, excludeSrcIds);
+        if (job) return job;
+      }
+    }
+    const milJob = tryCreateMilitarySupplyForBuilding(state, warehouse, dst, excludeSrcIds);
+    if (milJob) return milJob;
+  }
+  return null;
+}
+
+export function findOwnBuildingSupplyJob(
+  state: GameState,
+  townie: TownieInstance,
+  wb: BuildingInstance,
+  excludeSrcIds?: Set<string>
+): TownieJob | null {
+  if (!wb.isConstructed || wb.isOnFire || wb.isDamaged || wb.unreachableCooldown > 0) return null;
+  const warehouse = getNearestWarehouse(state, townie.x, townie.y);
+  if (!warehouse) return null;
+
+  if (wb.isUpgrading) {
+    absorbSelfUpgradeMaterials(wb);
+    for (const req of getRequiredSiteMaterials(wb)) {
+      const reserved = getBufferAmount(wb.reservedIn, req.resource);
+      const rem = req.required - req.delivered - reserved;
+      if (rem <= 0) continue;
+      const job = tryCreateSupplyJob(state, warehouse, wb, req.resource, rem, excludeSrcIds);
+      if (job) return job;
+    }
+    return null;
+  }
+
+  const def = BUILDINGS[wb.type];
+  const reqs = getBuildingRequiredInputs(wb);
+  if (reqs.primary.length === 0) return null;
+  const levelInputMax = def.inputMax + Math.max(0, (wb.level ?? 1) - 1) * 2;
+
+  let totalIn = 0;
+  for (const res of reqs.allTracked) {
+    totalIn += getBufferAmount(wb.inputBuffer, res) + getBufferAmount(wb.reservedIn, res);
+  }
+  const spaceLeft = levelInputMax - totalIn;
+  if (spaceLeft <= 0) return null;
+
+  const sortedIngs = [...reqs.primary].sort((a, b) => {
+    const ca = getBufferAmount(wb.inputBuffer, a.resource) + getBufferAmount(wb.reservedIn, a.resource);
+    const cb = getBufferAmount(wb.inputBuffer, b.resource) + getBufferAmount(wb.reservedIn, b.resource);
+    return ca - cb;
+  });
+
+  const ingCap =
+    reqs.primary.length === 1
+      ? levelInputMax
+      : Math.max(2, Math.ceil(levelInputMax / reqs.primary.length));
+
+  for (const ing of sortedIngs) {
+    const cur = getBufferAmount(wb.inputBuffer, ing.resource) + getBufferAmount(wb.reservedIn, ing.resource);
+    if (cur < ingCap) {
+      const batch = getHaulBatchLimit(state, ing.resource, 2);
+      const job = tryCreateSupplyJob(
+        state,
+        warehouse,
+        wb,
+        ing.resource,
+        Math.min(batch, spaceLeft, ingCap - cur),
+        excludeSrcIds
+      );
+      if (job) return job;
+    }
+    for (const altPair of reqs.altPairs) {
+      if (altPair.primary !== ing.resource) continue;
+      const altCur = getBufferAmount(wb.inputBuffer, altPair.alt) + getBufferAmount(wb.reservedIn, altPair.alt);
+      if (altCur < ingCap) {
+        const altBatch = getHaulBatchLimit(state, altPair.alt, 2);
+        const altJob = tryCreateSupplyJob(
+          state,
+          warehouse,
+          wb,
+          altPair.alt,
+          Math.min(altBatch, spaceLeft, ingCap - altCur),
+          excludeSrcIds
+        );
+        if (altJob) return altJob;
+      }
+    }
+  }
+  return null;
+}
+
+export function findSiteSupplyJob(
+  state: GameState,
+  townie: TownieInstance,
+  excludeSrcIds?: Set<string>
+): TownieJob | null {
+  const warehouse = getNearestWarehouse(state, townie.x, townie.y);
+  if (!warehouse) return null;
+
+  // Prioritize upgrading sites first, then closest sites
+  const candidates = state.buildings
+    .filter((b) => (!b.isConstructed || b.isUpgrading) && !b.isOnFire && b.unreachableCooldown <= 0)
+    .sort((a, b) => {
+      const au = a.isUpgrading ? 0 : 1;
+      const bu = b.isUpgrading ? 0 : 1;
+      if (au !== bu) return au - bu;
+      return (
+        Math.hypot(a.x - townie.x, a.y - townie.y) -
+        Math.hypot(b.x - townie.x, b.y - townie.y)
+      );
+    });
+
+  for (const dst of candidates) {
+    if (dst.isUpgrading) {
+      absorbSelfUpgradeMaterials(dst);
+    }
+    const reqs = getRequiredSiteMaterials(dst);
+    for (const r of reqs) {
+      const reserved = getBufferAmount(dst.reservedIn, r.resource);
+      const remaining = r.required - r.delivered - reserved;
+      if (remaining <= 0) continue;
+      const job = tryCreateSupplyJob(state, warehouse, dst, r.resource, remaining, excludeSrcIds);
+      if (job) return job;
+    }
+  }
+  return null;
+}
+
 export function findBestHaulJob(
   state: GameState,
-  townie: TownieInstance
+  townie: TownieInstance,
+  opts?: { excludeMilitary?: boolean; excludeSrcIds?: Set<string> }
 ): TownieJob | null {
   const warehouse = getNearestWarehouse(state, townie.x, townie.y);
   if (!warehouse) return null;
 
   // Priority 0.5: Deliver required materials to unconstructed blueprints & upgrading buildings
-  for (const dst of state.buildings) {
-    if (dst.isConstructed && !dst.isUpgrading) continue;
-    if (dst.isOnFire || dst.unreachableCooldown > 0) continue;
-    const reqs = getRequiredSiteMaterials(dst);
-    // Self-supply first: if an upgrading building already produced its own upgrade material, consume it on-site!
-    if (dst.isUpgrading) {
-      if (!dst.constructionDelivered) dst.constructionDelivered = {};
-      for (const r of reqs) {
-        const curRem = r.required - r.delivered;
-        if (curRem <= 0) continue;
-        const availSelf =
-          getBufferAmount(dst.outputBuffer, r.resource) -
-          getBufferAmount(dst.reservedOut, r.resource);
-        if (availSelf > 0) {
-          const take = Math.min(curRem, availSelf);
-          addBufferAmount(dst.outputBuffer, r.resource, -take);
-          dst.constructionDelivered[r.resource] =
-            (dst.constructionDelivered[r.resource] ?? 0) + take;
-          r.delivered += take;
-        }
-      }
-    }
-    for (const r of reqs) {
-      const reserved = getBufferAmount(dst.reservedIn, r.resource);
-      const remaining = r.required - r.delivered - reserved;
-      if (remaining <= 0) continue;
-      const job = tryCreateSupplyJob(state, warehouse, dst, r.resource, remaining);
-      if (job) return job;
-    }
-  }
+  const siteJob = findSiteSupplyJob(state, townie, opts?.excludeSrcIds);
+  if (siteJob) return siteJob;
 
   // Priority 1: Supply workshops & service buildings based on active slot recipes (infirmary herbs first)
   const operationalInfirmaries = state.buildings.filter(
@@ -526,46 +819,16 @@ export function findBestHaulJob(
     return tier(a) - tier(b);
   });
 
+  const allowMilitaryFallback = !opts?.excludeMilitary && !hasAvailableMilitaryQuartermaster(state);
+
   for (const dst of supplyTargets) {
     if (!dst.isConstructed || dst.isOnFire || dst.isDamaged || dst.isUpgrading || dst.unreachableCooldown > 0) {
       continue;
     }
     if (dst.type === 'barracks' || dst.type === 'watchtower') {
-      const cap = BUILDINGS[dst.type].inputMax;
-      let totalUsed = 0;
-      for (const v of Object.values(dst.inputBuffer)) totalUsed += v ?? 0;
-      for (const v of Object.values(dst.reservedIn)) totalUsed += v ?? 0;
-      const space = cap - totalUsed;
-      if (space > 0) {
-        const rationTarget = dst.type === 'barracks' ? 12 : 6;
-        let currentRations = 0;
-        for (const r of MILITARY_RATION_PRIORITY) {
-          currentRations += getBufferAmount(dst.inputBuffer, r) + getBufferAmount(dst.reservedIn, r);
-        }
-        if (currentRations < rationTarget) {
-          for (const r of MILITARY_RATION_PRIORITY) {
-            const job = tryCreateSupplyJob(state, warehouse, dst, r, Math.min(6, rationTarget - currentRations, space));
-            if (job) return job;
-          }
-        }
-        const gearPlan: Array<[ResourceType, number]> =
-          dst.type === 'barracks'
-            ? [
-                ['arrows', 12],
-                ['sword', 4],
-                ['armor', 3],
-              ]
-            : [
-                ['arrows', 12],
-                ['sword', 2],
-              ];
-        for (const [res, targetAmt] of gearPlan) {
-          const cur = getBufferAmount(dst.inputBuffer, res) + getBufferAmount(dst.reservedIn, res);
-          if (cur < targetAmt) {
-            const job = tryCreateSupplyJob(state, warehouse, dst, res, Math.min(4, targetAmt - cur, space));
-            if (job) return job;
-          }
-        }
+      if (allowMilitaryFallback) {
+        const milJob = tryCreateMilitarySupplyForBuilding(state, warehouse, dst, opts?.excludeSrcIds);
+        if (milJob) return milJob;
       }
       continue;
     }

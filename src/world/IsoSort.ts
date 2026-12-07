@@ -33,9 +33,46 @@ export function isStrictlyBehind(a: IsoSortable, b: IsoSortable): boolean {
   return true;
 }
 
+function heapPush(heap: number[], val: number): void {
+  heap.push(val);
+  let idx = heap.length - 1;
+  while (idx > 0) {
+    const parent = (idx - 1) >> 1;
+    if (heap[parent] <= heap[idx]) break;
+    const tmp = heap[parent];
+    heap[parent] = heap[idx];
+    heap[idx] = tmp;
+    idx = parent;
+  }
+}
+
+function heapPop(heap: number[]): number {
+  const top = heap[0];
+  const last = heap.pop()!;
+  if (heap.length > 0) {
+    heap[0] = last;
+    let idx = 0;
+    const len = heap.length;
+    while (true) {
+      const left = idx * 2 + 1;
+      const right = left + 1;
+      let smallest = idx;
+      if (left < len && heap[left] < heap[smallest]) smallest = left;
+      if (right < len && heap[right] < heap[smallest]) smallest = right;
+      if (smallest === idx) break;
+      const tmp = heap[idx];
+      heap[idx] = heap[smallest];
+      heap[smallest] = tmp;
+      idx = smallest;
+    }
+  }
+  return top;
+}
+
 /**
  * Performs exact Kahn's topological sort on isometric renderables so adjacent multi-tile
  * buildings and moving townies never suffer from non-transitive Array.sort clipping artifacts.
+ * Uses u-interval (minX - maxY .. maxX - minY) sweep-and-prune + binary min-heap for O(N log N + E).
  */
 export function sortIsometricItems<T extends IsoSortable>(items: T[]): T[] {
   const n = items.length;
@@ -44,12 +81,27 @@ export function sortIsometricItems<T extends IsoSortable>(items: T[]): T[] {
   // Pre-sort by depth ascending for deterministic tie-breaking
   items.sort((a, b) => a.depth - b.depth);
 
+  const uMins = new Float64Array(n);
+  const uMaxs = new Float64Array(n);
+  const uOrder = new Int32Array(n);
+  for (let i = 0; i < n; i++) {
+    const it = items[i];
+    uMins[i] = it.minX - it.maxY;
+    uMaxs[i] = it.maxX - it.minY;
+    uOrder[i] = i;
+  }
+  uOrder.sort((a, b) => uMins[a] - uMins[b]);
+
   const adj: number[][] = Array.from({ length: n }, () => []);
   const inDegree = new Int32Array(n);
 
-  for (let i = 0; i < n; i++) {
+  for (let p = 0; p < n; p++) {
+    const i = uOrder[p];
     const a = items[i];
-    for (let j = i + 1; j < n; j++) {
+    const aMaxU = uMaxs[i];
+    for (let q = p + 1; q < n; q++) {
+      const j = uOrder[q];
+      if (uMins[j] >= aMaxU) break;
       const b = items[j];
       if (isStrictlyBehind(a, b)) {
         adj[i].push(j);
@@ -61,33 +113,31 @@ export function sortIsometricItems<T extends IsoSortable>(items: T[]): T[] {
     }
   }
 
-  // Min-index queue preserves depth ordering among independent items
+  // Min-heap preserves depth ordering among independent items
   const ready: number[] = [];
   for (let i = 0; i < n; i++) {
-    if (inDegree[i] === 0) ready.push(i);
+    if (inDegree[i] === 0) heapPush(ready, i);
   }
 
-  const result: T[] = [];
+  const result: T[] = new Array(n);
+  let outIdx = 0;
   while (ready.length > 0) {
-    // Pick smallest depth index among ready nodes
-    let minPos = 0;
-    for (let k = 1; k < ready.length; k++) {
-      if (ready[k] < ready[minPos]) minPos = k;
-    }
-    const u = ready[minPos];
-    ready.splice(minPos, 1);
-    result.push(items[u]);
+    const u = heapPop(ready);
+    result[outIdx++] = items[u];
 
-    for (const v of adj[u]) {
+    const neighbors = adj[u];
+    for (let k = 0; k < neighbors.length; k++) {
+      const v = neighbors[k];
       inDegree[v]--;
       if (inDegree[v] === 0) {
-        ready.push(v);
+        heapPush(ready, v);
       }
     }
   }
 
   // Fallback for any degenerate overlapping entities
-  if (result.length < n) {
+  if (outIdx < n) {
+    result.length = outIdx;
     const placed = new Set(result);
     for (const item of items) {
       if (!placed.has(item)) result.push(item);

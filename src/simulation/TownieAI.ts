@@ -24,11 +24,15 @@ import {
   addBufferAmount,
   findBestHaulJob,
   findBuildingToConstruct,
+  findMilitarySupplyJob,
+  findOwnBuildingSupplyJob,
+  findSiteSupplyJob,
   findTradingPostStagingJob,
   getBufferAmount,
   getNearestFoodHub,
   getNearestWarehouse,
   rebalanceWorkers,
+  reconcileLogisticsReservations,
   releaseJobReservations,
   tryCreateSupplyJob,
 } from './LogisticsManager';
@@ -279,6 +283,42 @@ export function getCropSiteModifiers(
     yieldMult,
     hasWellIrrigation,
   };
+}
+
+function tryDispatchHaulWithFallback(
+  state: GameState,
+  townie: TownieInstance,
+  buildJob: (excludeSrcIds: Set<string>) => ReturnType<typeof findBestHaulJob>
+): boolean {
+  const excludeSrcIds = new Set<string>();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const job = buildJob(excludeSrcIds);
+    if (!job || !job.sourceBuildingId) return false;
+    const src = getBuildingById(state, job.sourceBuildingId);
+    if (!src) {
+      townie.job = job;
+      releaseJobReservations(state, townie);
+      townie.job = null;
+      excludeSrcIds.add(job.sourceBuildingId);
+      continue;
+    }
+    const access = getBuildingAccessTiles(state, src);
+    const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
+    if (path !== null) {
+      townie.job = job;
+      townie.path = path;
+      townie.state = 'WALK_TO_PICKUP';
+      return true;
+    }
+    townie.job = job;
+    releaseJobReservations(state, townie);
+    townie.job = null;
+    excludeSrcIds.add(src.id);
+    if (isBuildingIsolated(state, src, access)) {
+      src.unreachableCooldown = 4;
+    }
+  }
+  return false;
 }
 
 function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus): void {
@@ -684,28 +724,21 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
             return;
           }
         } else {
-          // Help haul missing materials for own building upgrade directly!
-          const warehouse = getNearestWarehouse(state, townie.x, townie.y);
-          if (warehouse) {
-            for (const req of getRequiredSiteMaterials(wb)) {
-              const rem = req.required - req.delivered - getBufferAmount(wb.reservedIn, req.resource);
-              if (rem <= 0) continue;
-              const uJob = tryCreateSupplyJob(state, warehouse, wb, req.resource, rem);
-              if (uJob && uJob.sourceBuildingId) {
-                const src = getBuildingById(state, uJob.sourceBuildingId);
-                if (src) {
-                  const access = getBuildingAccessTiles(state, src);
-                  const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
-                  if (path !== null) {
-                    townie.job = uJob;
-                    townie.path = path;
-                    townie.state = 'WALK_TO_PICKUP';
-                    return;
-                  }
-                  releaseJobReservations(state, { ...townie, job: uJob });
-                }
-              }
-            }
+          // Help haul missing materials for own building upgrade directly (with warehouse fallback!)
+          if (
+            tryDispatchHaulWithFallback(state, townie, (excl) =>
+              findOwnBuildingSupplyJob(state, townie, wb, excl)
+            )
+          ) {
+            return;
+          }
+          // Avoid drifting into unrelated town hauling while own upgrade lacks materials in global stock
+          const freeWorkers = state.townies.filter(
+            (t) => (t.roleType ?? 'worker') === 'worker' && t.workBuildingId === null
+          ).length;
+          if (freeWorkers > 0) {
+            townie.idleCooldown = 0.8;
+            return;
           }
         }
       } else if (def.isPassiveProducer) {
@@ -770,7 +803,16 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
       } else if (wb.type === 'exchequer') {
         wb.statusText = '🏛️ 官員核計稅務、管理金庫與平抑通膨中';
       } else if (wb.type === 'barracks') {
-        // Training progress & status managed in DefenseSystem; instructor stands guard
+        if (
+          tryDispatchHaulWithFallback(state, townie, (excl) =>
+            findMilitarySupplyJob(state, townie, wb, excl)
+          )
+        ) {
+          return;
+        }
+        // Keep barracks personnel in district rather than wandering away to haul civilian wheat/logs
+        townie.idleCooldown = 1.0;
+        return;
       } else if (wb.type === 'repair_workshop') {
         // Status already updated in 1.3 above
       } else if (wb.type === 'woodcutter' && def.isGatherer && activeRecipe?.output) {
@@ -938,6 +980,13 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
           wb.statusText = `輸出槽已滿 (${RESOURCES[out.resource].name})`;
         } else if (!hasInputs) {
           wb.statusText = `等待原料: ${missingHint}`;
+          if (
+            tryDispatchHaulWithFallback(state, townie, (excl) =>
+              findOwnBuildingSupplyJob(state, townie, wb, excl)
+            )
+          ) {
+            return;
+          }
         } else {
           const access = getBuildingAccessTiles(state, wb);
           const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
@@ -960,27 +1009,37 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
     }
   }
 
-  // 3. Logistics hauling
-  const haulJob = findBestHaulJob(state, townie);
-  if (haulJob && haulJob.sourceBuildingId) {
-    const src = getBuildingById(state, haulJob.sourceBuildingId);
-    if (src) {
-      const access = getBuildingAccessTiles(state, src);
-      const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);
-      if (path !== null) {
-        townie.job = haulJob;
-        townie.path = path;
-        townie.state = 'WALK_TO_PICKUP';
+  // 2.5 Emergency site/upgrade supply backup if zero free carriers exist (so unstaffed upgrades never stall)
+  if (townie.workBuildingId) {
+    const wb = getBuildingById(state, townie.workBuildingId);
+    const keepStation =
+      wb?.type === 'barracks' ||
+      wb?.type === 'fire_tower' ||
+      wb?.type === 'infirmary' ||
+      wb?.type === 'church' ||
+      wb?.type === 'cathedral';
+    if (!keepStation) {
+      const freeCarrierCount = state.townies.filter(
+        (t) => (t.roleType ?? 'worker') === 'worker' && t.workBuildingId === null && !t.coverBuildingId
+      ).length;
+      if (
+        freeCarrierCount === 0 &&
+        tryDispatchHaulWithFallback(state, townie, (excl) =>
+          findSiteSupplyJob(state, townie, excl)
+        )
+      ) {
         return;
-      } else {
-        townie.job = haulJob;
-        releaseJobReservations(state, townie);
-        townie.job = null;
-        if (isBuildingIsolated(state, src, access)) {
-          src.unreachableCooldown = 4;
-        }
       }
     }
+  }
+
+  // 3. Logistics hauling (with source fallback)
+  if (
+    tryDispatchHaulWithFallback(state, townie, (excl) =>
+      findBestHaulJob(state, townie, { excludeSrcIds: excl })
+    )
+  ) {
+    return;
   }
 
   townie.idleCooldown = 0.8;
@@ -988,6 +1047,9 @@ function assignNextTask(state: GameState, townie: TownieInstance, bus?: EventBus
 
 export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
   rebalanceWorkers(state);
+  if (state.tick % 25 === 0) {
+    reconcileLogisticsReservations(state);
+  }
   if (state.tick % 30 === 0) {
     syncSeasonalFestivalRotation(state, false);
   }

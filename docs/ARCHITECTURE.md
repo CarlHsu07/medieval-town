@@ -1,6 +1,6 @@
 # 《中世紀小鎮 Medieval Town》完整技術架構與開發指南 (Architecture & Developer Spec)
 
-> 本文件整併原設計文件與 `v1.0–v3.0.0` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
+> 本文件整併原設計文件與 `v1.0–v3.1.0` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
 
 ---
 
@@ -10,9 +10,9 @@
 | :--- | :--- |
 | **遊戲類型** | 2D 等角（2:1 Isometric）中世紀城鎮模擬經營與防衛遊戲 |
 | **技術架構** | Zero-Framework Vanilla **TypeScript** + **HTML5 Canvas 2D** + **Vite 5** |
-| **核心規模** | **70 種建築（8 大目錄分類）**、**47 種物資**、**軍事城防系統（木柵/石牆/城門/兵營3兵種/箭塔駐防/敵襲威脅與和平切換）**、**64–160 格 2× 擴展地形與分塊渲染**、雙崗位輪班與替補制度、自家遠征商隊與自動派遣、六大民心維度、衛生堆肥與公共澡堂、4 大專屬倉儲池、倍增金庫容量與公職薪俸制度 |
+| **核心規模** | **70 種建築（8 大目錄分類）**、**47 種物資**、**軍事城防系統（木柵/石牆/城門/兵營3兵種/箭塔駐防/敵襲威脅與和平切換）**、**64–160 格 2× 擴展地形與分塊 3 段 LOD 渲染**、軍事／工坊自取優先物流與雙崗位輪班、自家遠征商隊與自動派遣、六大民心維度、衛生堆肥與公共澡堂、4 大專屬倉儲池、倍增金庫容量與公職薪俸制度 |
 | **部署模式** | 1) PWA 靜態站台（`dist/` + `sw.js` + `version.json`）<br/>2) 單檔離線版（`dist-single/index.html` via `vite-plugin-singlefile`） |
-| **品質把關** | `64` 項無頭模擬整合測試（`29` 測試套件 `node:test`）、嚴格型別檢查（`tsc --noEmit`）、`390×844` 行動端＋`1440×900` 電腦端雙視口 Playwright E2E 驗證 |
+| **品質把關** | `71` 項無頭模擬整合測試（`30` 測試套件 `node:test`）、嚴格型別檢查（`tsc --noEmit`）、`390×844` 行動端＋`1440×900` 電腦端雙視口 Playwright E2E 驗證 |
 
 ---
 
@@ -20,7 +20,7 @@
 
 ```text
 medieval-town/
-├── index.html                  # HUD 框架、頂部列(#top-bar，含 🛡️ 軍防 / 🔔 警報鐘)、訊息與熱點列(#msg-row)、方案A 底部快捷列與開局地形/敵襲設定
+├── index.html                  # HUD 框架、精簡頂部列(#top-bar，留 🛡️/🔔/🐎/⚙️)、訊息與熱點列(#msg-row)、方案A 底部快捷列與開局設定
 ├── public/
 │   ├── manifest.webmanifest    # PWA 設定
 │   ├── sw.js                   # Service Worker（Cache-Control / version.json no-store）
@@ -34,7 +34,7 @@ medieval-town/
 │   │   ├── EventBus.ts         # 發布訂閱總線（hud:update, terrain:dirty, projectile:spawn, sound:play, log:message）
 │   │   ├── MessageLog.ts       # 歷史日誌佇列與分類篩選（alert/economy/production/info）
 │   │   ├── UpdateManager.ts    # /version.json 自動與手動版本比對、SW SKIP_WAITING 與清快取重載
-│   │   └── version.ts          # APP_VERSION (3.0.0) 與玩家向更新亮點（APP_RELEASE_HIGHLIGHTS）
+│   │   └── version.ts          # APP_VERSION (3.1.0) 與玩家向更新亮點（APP_RELEASE_HIGHLIGHTS）
 │   ├── data/                   # 模組化靜態定義表（自 ResourceDef.ts 拆出）
 │   │   ├── svgIcons.ts         # 17 組內嵌微像素物資圖示 SVG
 │   │   ├── resources.ts        # 47 種 RESOURCES 定義與重貨/輕貨/專倉分類集合
@@ -48,17 +48,17 @@ medieval-town/
 │   │   ├── IsoMath.ts          # 2:1 等角投影與逆變換（gridCenterToWorld / worldToGrid）
 │   │   ├── WorldMap.ts         # 五地形（含 borderlands）、64–160 格多階 fBm 生成、城門友敵差異化通行（isTileWalkableForRaider）與上限 48 野生動物
 │   │   ├── Pathfinder.ts       # Zero-GC Epoch 複用式 Binary Min-Heap A* 尋路、planRoadPath 與 planWallPath 連續築牆規劃
-│   │   ├── IsoSort.ts          # 拓樸深度排序
+│   │   ├── IsoSort.ts          # u-區間掃描裁剪 ＋ 二元最小堆拓樸深度排序 O(N log N + E)
 │   │   └── Camera2D.ts         # 平移/雙指縮放（0.20×–2.5×）與視口邊界裁剪
 │   ├── simulation/
 │   │   ├── ResourceDef.ts      # 向下相容 Barrel 匯出（轉接 src/data/*）
 │   │   ├── GameState.ts        # 4 棟初始民宅（12 人：8 勞工+4 家眷）、擴增開局資源與 createDefaultDefenseState
 │   │   ├── SeasonSystem.ts     # 春/夏/秋/冬（每 4 天一季）與色票/林木/農田/火災加成係數
-│   │   ├── BuildingSystem.ts   # 藍圖擺放、placeWallBatch（支援石牆原地強化木柵）、多配方切換、背景自主升級推進與修繕邏輯
-│   │   ├── LogisticsManager.ts # 優先級物流調度（含軍營 40 格／箭塔 24 格軍糧軍械供給、優先無工頭工地、shiftSlot 分配與替補釋放）
-│   │   ├── TownieAI.ts         # 居民狀態機（雙崗位輪班、警報避險 WALK_TO_SHELTER、自運自建升級與教堂/藥草/市集駐守）
+│   │   ├── BuildingSystem.ts   # 藍圖擺放、placeWallBatch（支援石牆原地強化木柵）、立即吸收自產升級料與喚醒駐員、背景自主升級推進
+│   │   ├── LogisticsManager.ts # 軍需自取優先（findMilitarySupplyJob）、自家原料自取（findOwnBuildingSupplyJob）、保留量對帳（reconcileLogisticsReservations）與倉庫整批供料優先
+│   │   ├── TownieAI.ts         # 居民狀態機（駐員自取優先、零搬運工工地保底接手、雙崗位輪班、警報避險 WALK_TO_SHELTER 與來源失敗回退）
 │   │   ├── townie/
-│   │   │   └── TownieShiftsAndDefense.ts # 錯班休假檢定、關鍵建築替補指派（coverBuildingId）與警報疏散調度
+│   │   │   └── TownieShiftsAndDefense.ts # 錯班休假檢定、保護最後搬運工的替補防呆（pickReliefCoverBuilding）與警報疏散
 │   │   ├── DefenseSystem.ts    # 軍事總控（兵營訓練、箭塔駐防調度、城牆攻防、威脅度 85% 提前預警、非致命山賊襲擾與醫館傷兵復原）
 │   │   ├── TradeSystem.ts      # 馬車驛站季節商隊、許願清單、自家遠征（含巡邏衛兵減免護衛費最高 65%）與自動派遣
 │   │   ├── AlmanacSystem.ts    # 王國年鑑爵位評等、里程碑與城防成就解鎖（銅牆鐵壁 / 邊境破敵）
@@ -69,12 +69,12 @@ medieval-town/
 │   │   │   ├── SpritePrimitives.ts # 基礎等角方塊、人物與繪圖輔助原語
 │   │   │   └── MilitarySprites.ts  # 木柵/石牆/城門/兵營/箭塔、3 兵種士兵與 3 階山賊微像素精繪
 │   │   ├── SpriteBank.ts       # 70 種建築、47 種包裹與士兵／山賊貼圖快取
-│   │   ├── IsoRenderer.ts      # O(visible) 視口網格裁剪渲染管線、城牆 HP 條、箭塔射程圈、彈道投射物與連線築牆預覽
+│   │   ├── IsoRenderer.ts      # 3 段縮放 LOD 渲染（full / medium / overview）、背景漸層快取、視口網格裁剪與彈道／連線築牆預覽
 │   │   └── MiniMap.ts          # 等角螢幕對齊小地圖（含城牆藍圖線條、軍防藍點與敵襲脈衝紅點）
 │   ├── input/
 │   │   └── PointerManager.ts   # 觸控/滑鼠手勢（平移、捏合縮放、兩點連線拖曳與準星手把）
 │   ├── storage/
-│   │   └── SaveManager.ts      # v3 packedTiles RLE 壓縮存檔與舊版安全遷移（pre-v3.0 舊存檔預設 peaceMode: true）
+│   │   └── SaveManager.ts      # v3 packedTiles RLE 壓縮存檔、saveAndSyncNow 即時全欄位補傳、pickPreferredContinueMeta 與舊版遷移
 │   ├── audio/
 │   │   └── SoundSynth.ts       # Web Audio API 程式合成中世紀音效
 │   └── ui/

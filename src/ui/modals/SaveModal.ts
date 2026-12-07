@@ -21,7 +21,7 @@ import {
   loadFromCloudSlot,
   loadFromSlot,
   pushLocalSlotToCloud,
-  saveToSlot,
+  saveAndSyncNow,
   syncAllPendingSlots,
 } from '../../storage/SaveManager';
 
@@ -324,13 +324,22 @@ export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps)
       const slotId = btn.dataset.saveSlot!;
       const label = btn.dataset.label!;
       const origHtml = btn.innerHTML;
-      setBtnSpinner(btn, '存檔中');
-      const ok = await saveToSlot(slotId, label, deps.getState());
-      deps.onLog(ok ? 'info' : 'alert', ok ? `已儲存至「${label}」` : '存檔失敗');
-      if (ok) {
-        await refreshSlotRowInfoInPlace(slotId);
+      setBtnSpinner(btn, '同步中');
+      const res = await saveAndSyncNow(slotId, label, deps.getState());
+      deps.onLog(
+        res.ok ? 'info' : 'alert',
+        res.ok
+          ? res.cloudSynced
+            ? `已儲存至「${label}」並同步雲端`
+            : `已儲存至本機「${label}」`
+          : '存檔失敗'
+      );
+      if (res.ok) {
+        await Promise.all(
+          [AUTOSAVE_SLOT, ...MANUAL_SLOTS].map((id) => refreshSlotRowInfoInPlace(id))
+        );
       }
-      setBtnDone(btn, ok, '已儲存', '失敗', origHtml);
+      setBtnDone(btn, res.ok, res.cloudSynced ? '已同步' : '已儲存', '失敗', origHtml);
       deps.onRefreshHomeContinue();
     });
   });

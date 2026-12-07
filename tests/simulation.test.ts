@@ -2273,6 +2273,7 @@ describe('v2.9.0 Handcart System (Wheelwright/Carts) & Auto-Expedition Dispatch'
 });
 
 import './v3_defense_and_shifts.test';
+import './v31_logistics_upgrade_sync.test';
 
 
 
