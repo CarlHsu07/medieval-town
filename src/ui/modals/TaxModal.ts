@@ -1,13 +1,15 @@
-import { GameState, isHousingBuildingType } from '../../core/types';
+import { GameState } from '../../core/types';
 import { EventBus } from '../../core/EventBus';
 import { LogCategory, MessageLog } from '../../core/MessageLog';
 import { getGoldCapacity } from '../../simulation/BuildingSystem';
+import { escapeHtml } from '../escapeHtml';
 import { preserveModalScroll } from './modalUtils';
 import {
   COIN_RECAST_COST,
   computeDailySalariesSummary,
   computeDetailedMorale,
   computeSanitationSummary,
+  estimateDailyTaxRevenue,
   getEffectiveInflationMult,
   getEffectiveTaxRatePct,
   getGoldBarAvailableSpace,
@@ -15,7 +17,6 @@ import {
   getTaxHappinessDelta,
   getTaxRateLabel,
   getToolsEfficiencyInfo,
-  getTownHallTaxMult,
   hasActiveExchequer,
   hasActiveTreasuryVault,
   recastExcessGoldOneShot,
@@ -27,32 +28,6 @@ import {
 export interface TaxModalOptions {
   tab?: 'morale' | 'fiscal';
   onSetTab?: (tab: 'morale' | 'fiscal') => void;
-}
-
-function estimateDailyTaxRevenue(state: GameState, taxRatePct: number): number {
-  const rate = taxRatePct / 100;
-  const hallMult = getTownHallTaxMult(state);
-  let est = 0;
-  for (const b of state.buildings) {
-    if (!b.isConstructed || b.isDamaged || b.isOnFire) continue;
-    const lvl = b.level ?? 1;
-    if (isHousingBuildingType(b.type)) {
-      if (rate <= 0) continue;
-      const residents = state.townies.filter((t) => t.homeBuildingId === b.id).length;
-      est += residents * 3 * rate * hallMult;
-    } else if (b.type === 'market') {
-      est += 8 * lvl;
-    } else if (b.type === 'tavern') {
-      est += 9 * lvl;
-    } else if (b.type === 'bathhouse') {
-      est += 6 * lvl;
-    } else if (b.type === 'grand_plaza') {
-      est += 12 * lvl;
-    } else if (b.type === 'arena') {
-      est += 14 * lvl;
-    }
-  }
-  return Math.round(est);
 }
 
 export function renderTaxModal(
@@ -119,6 +94,9 @@ export function renderTaxModal(
           基礎 50 ｜ 住宅期望(Lv.${morale.avgHouseLevel.toFixed(1)}) ${morale.housingExpectationPenalty > 0 ? `-${morale.housingExpectationPenalty}` : '±0'} ｜ 稅率 ${morale.taxDelta >= 0 ? '+' : ''}${morale.taxDelta}
           ${morale.crowdingPenalty > 0 ? ` ｜ <span style="color:#f87171">擁擠 -${morale.crowdingPenalty}</span>` : ''}
           ${morale.inflationPenalty > 0 ? ` ｜ <span style="color:#fbbf24">通膨 -${morale.inflationPenalty}</span>` : ''}
+          ${(morale.decreeMoraleDelta ?? 0) !== 0 ? ` ｜ <span style="color:${(morale.decreeMoraleDelta ?? 0) > 0 ? '#86efac' : '#f87171'}">政令 ${(morale.decreeMoraleDelta ?? 0) > 0 ? '+' : ''}${morale.decreeMoraleDelta}</span>` : ''}
+          ${(morale.unpaidSalaryPenalty ?? 0) > 0 ? ` ｜ <span style="color:#f87171">欠薪 -${morale.unpaidSalaryPenalty}</span>` : ''}
+          ${(morale.winterColdPenalty ?? 0) > 0 ? ` ｜ <span style="color:#93c5fd">寒冬失溫 -${morale.winterColdPenalty}</span>` : ''}
         </div>
         <div style="font-size:11px;color:var(--parchment-dim);margin-top:2px">
           🧼 衛生潔淨度：<strong>${san.sanitationPct}%</strong>（清潔力 ${san.cleaningCapacity} / 負荷 ${san.pollutionLoad} · 染病率 ×${san.sickRateMult} · ${san.hasSoapBath ? '✨香皂浴啟用' : san.bathhouseCount > 0 ? '建議配給香皂' : '未建澡堂'}）
@@ -229,7 +207,7 @@ export function renderTaxModal(
             value="${autoThreshold}"
             ${!exchOk || !vaultOk ? 'disabled' : ''}
           />
-          <div id="auto-recast-hint" style="font-size:10px;color:var(--parchment-dim)">0%=關閉；設為 60%～95% 時每日滿線將自動回收並重鑄 ${batchCount} 根金條</div>
+          <div id="auto-recast-hint" style="font-size:10px;color:var(--parchment-dim)">0%=關閉；設為 50%～95% 時每日滿線將自動回收並重鑄 ${batchCount} 根金條</div>
         </div>
         ${
           !exchOk || !vaultOk
@@ -394,7 +372,7 @@ export function renderLogModal(
               <button class="log-item log-${e.category} ${hasCoord ? 'clickable' : ''}" data-gx="${e.gx ?? ''}" data-gy="${e.gy ?? ''}">
                 <span>${e.icon}</span>
                 <span class="log-day">第 ${e.day} 天</span>
-                <span>${e.message}${hasCoord ? ' 📍' : ''}</span>
+                <span>${escapeHtml(e.message)}${hasCoord ? ' 📍' : ''}</span>
               </button>
             `;
           })

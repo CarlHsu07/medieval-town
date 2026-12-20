@@ -3,6 +3,8 @@ import { InspectorPanel } from './InspectorPanel';
 import {
   BuildingType,
   BuildUiCategory,
+  CharterId,
+  DecreeId,
   DifficultyPreset,
   GameState,
   GridPoint,
@@ -118,6 +120,8 @@ export interface HudCallbacks {
     mode: 'archer_first' | 'balanced' | 'paused'
   ) => void;
   onRepairAllWalls: () => void;
+  onUnlockCharter: (id: CharterId) => boolean;
+  onSetDecree: (id: DecreeId | null) => boolean;
   onTogglePeaceMode: (peace: boolean) => void;
   onToggleAlarm: () => void;
   getSelection: () => {
@@ -151,6 +155,7 @@ type ModalKind =
   | 'workforce'
   | 'trade'
   | 'almanac'
+  | 'charters'
   | 'hotspots'
   | 'build_catalog'
   | 'manual'
@@ -1124,6 +1129,7 @@ export class HudController {
           this.openModal('tax');
         },
         onOpenAlmanac: () => this.openModal('almanac'),
+        onOpenCharters: () => this.openModal('charters'),
         onOpenManual: () => {
           this.manualChapter = 'intro';
           this.openModal('manual');
@@ -1209,7 +1215,29 @@ export class HudController {
         onSetAutoExpeditionRule: this.cb.onSetAutoExpeditionRule,
       });
     } else if (this.activeModal === 'almanac') {
-      renderAlmanacModal(content, this.cb.getState(), () => this.closeModal());
+      renderAlmanacModal(content, this.cb.getState(), () => this.closeModal(), {
+        onOpenCharters: () => this.openModal('charters'),
+      });
+    } else if (this.activeModal === 'charters') {
+      content.classList.add('modal-wide', 'modal-fixed-height');
+      content.innerHTML = `<div class="modal-header"><h3>👑 領主典章與城鎮政令</h3><button class="insp-close" id="modal-close-btn">✕</button></div><div class="modal-scroll-body"><div class="setting-sub" style="padding:12px">載入典章面板中...</div></div>`;
+      content.querySelector('#modal-close-btn')?.addEventListener('click', () => this.closeModal());
+      import('./modals/ChartersModal')
+        .then(({ renderChartersModal }) => {
+          if (this.activeModal !== 'charters') return;
+          renderChartersModal(content, {
+            getState: this.cb.getState,
+            onUnlockCharter: this.cb.onUnlockCharter,
+            onSetDecree: this.cb.onSetDecree,
+            onClose: () => this.closeModal(),
+            onPlayClick: () => this.sound.playClick(),
+          });
+        })
+        .catch(() => {
+          if (this.activeModal !== 'charters') return;
+          const body = content.querySelector('.modal-scroll-body');
+          if (body) body.textContent = '無法載入典章模組，請重新整理後再試。';
+        });
     } else if (this.activeModal === 'hotspots') {
       renderHotspotModal(content, {
         getState: this.cb.getState,

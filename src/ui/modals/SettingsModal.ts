@@ -4,6 +4,7 @@ import { APP_RELEASE_HIGHLIGHTS, APP_VERSION } from '../../core/version';
 import { BUILD_MENU_ORDER, RESOURCE_LIST } from '../../simulation/ResourceDef';
 import { SoundSynth } from '../../audio/SoundSynth';
 import { getEffectiveTaxRatePct } from '../../simulation/EconomySystem';
+import { CHARTER_LIST } from '../../simulation/CharterSystem';
 import { getCurrentCloudUser } from '../../storage/CloudSync';
 import { AUTOSAVE_SLOT, saveAndSyncNow } from '../../storage/SaveManager';
 import { preserveModalScroll } from './modalUtils';
@@ -25,6 +26,7 @@ export interface SettingsModalDeps {
   onOpenSaveModal: () => void;
   onOpenTax?: () => void;
   onOpenAlmanac?: () => void;
+  onOpenCharters?: () => void;
   onOpenManual: () => void;
   onTogglePeaceMode?: (peace: boolean) => void;
   onClose: () => void;
@@ -50,6 +52,7 @@ export function renderSettingsModal(
   if (tab === 'general') {
     const taxRatePct = getEffectiveTaxRatePct(state);
     const unlockedCount = state.almanac?.unlockedAchievements?.length ?? 0;
+    const charterCount = state.charters?.unlockedIds?.length ?? 0;
     const kingdomHubHtml = !deps.isOnHome()
       ? `
         <div class="setting-row" style="flex-direction:column;align-items:stretch;gap:8px;background:rgba(180,138,86,0.12);border-color:rgba(214,178,122,0.45)">
@@ -59,8 +62,9 @@ export function renderSettingsModal(
           </div>
           <div class="settings-quick-grid">
             ${deps.onOpenTax ? `<button id="btn-settings-open-tax" class="btn-small btn-primary">⚖️ 稅率財政 (${taxRatePct}%)</button>` : ''}
+            ${deps.onOpenCharters ? `<button id="btn-settings-open-charters" class="btn-small btn-primary">👑 領主典章 (${charterCount}/${CHARTER_LIST.length})</button>` : ''}
             ${deps.onOpenAlmanac ? `<button id="btn-settings-open-almanac" class="btn-small">🏆 王國年鑑 (${unlockedCount})</button>` : ''}
-            <button id="btn-settings-open-saves" class="btn-small btn-primary">💾 存檔與雲端同步</button>
+            <button id="btn-settings-open-saves" class="btn-small">💾 存檔與雲端同步</button>
           </div>
         </div>
       `
@@ -150,7 +154,7 @@ export function renderSettingsModal(
         <div class="setting-row">
           <div>
             <div class="setting-title">📘 完整領主百科手冊（v${APP_VERSION}）</div>
-            <div class="setting-sub">收錄全 ${BUILD_MENU_ORDER.length} 座建築用途配方、${RESOURCE_LIST.length} 種物資生態、人力衛生與季節財政規則</div>
+            <div class="setting-sub">收錄全 ${BUILD_MENU_ORDER.length} 座建築用途配方、${RESOURCE_LIST.length} 種物資生態、典章政令與季節財政規則</div>
           </div>
           <button id="btn-open-full-manual" class="btn-small btn-primary">開啟手冊</button>
         </div>
@@ -190,12 +194,12 @@ export function renderSettingsModal(
           ${APP_RELEASE_HIGHLIGHTS.map((line) => `• ${line}`).join('<br/>')}
         </div>
         <div class="guide-card">
-          <strong>v3.4 裝飾造景系統（decor）、4-bit 城牆連通與暖光街景</strong><br/>
-          • 新增 6 種免工人／免老化造景建築（76 建築 / 9 大分類）與局部空間魅力光環（上限 +8），木柵牆與石城牆自動四向連通，並修復 Service Worker 非導航離線 503 回傳與戰報失守次數。
+          <strong>v3.5 軍事調度深化、城牆一鍵修繕與 16 項健檢修復</strong><br/>
+          • 新增兵營內聯兵種微調、箭塔駐防模式、四向集結令與一鍵修補城牆；修正山賊撤退／重甲耐久與牆體升級血量，並新增「園林領主」成就。
         </div>
         <div class="guide-card">
-          <strong>v3.0–v3.3 軍事城防、超大地形、零 any 型別與模組重構</strong><br/>
-          • 實裝兵營／箭塔／敵襲與 64–160 格 LOD 地圖、雙崗位輪班、礦脈存檔修復、SimIndex 索引、領域模組化與 PWA 分包。
+          <strong>v3.0–v3.4 軍事城防、造景連通城牆、零 any 型別與分包重構</strong><br/>
+          • 實裝 76 座建築／9 大分類、64–160 格 LOD 地圖、4-bit 自動連通城牆、雙崗位輪班、SimIndex 索引與 PWA 分包。
         </div>
       </div>
     `;
@@ -269,6 +273,11 @@ export function renderSettingsModal(
     content.querySelector('#btn-settings-open-tax')?.addEventListener('click', () => {
       deps.sound.playClick();
       deps.onOpenTax?.();
+    });
+
+    content.querySelector('#btn-settings-open-charters')?.addEventListener('click', () => {
+      deps.sound.playClick();
+      deps.onOpenCharters?.();
     });
 
     content.querySelector('#btn-settings-open-almanac')?.addEventListener('click', () => {

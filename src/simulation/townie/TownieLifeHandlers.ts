@@ -1,8 +1,9 @@
 import { GameState, isHousingBuildingType, TownieInstance } from '../../core/types';
 import { EventBus } from '../../core/EventBus';
 import { SimIndex } from '../SimIndex';
-import { getBuildingById } from '../BuildingSystem';
+import { getBuildingById, addGoldCapped } from '../BuildingSystem';
 import { addBufferAmount } from '../LogisticsManager';
+import { FOOD_RESOURCE_KEYS } from '../economy/EconomyWeatherAndTax';
 import { advanceAlongPath } from './TownieCommon';
 import { assignNextTask } from './TownieTasks';
 
@@ -169,7 +170,7 @@ export function handleTownieLifeState(
           const herbary = getBuildingById(state, townie.job?.targetBuildingId, index);
           if (herbary && (herbary.inputBuffer.herbs ?? 0) > 0) {
             addBufferAmount(herbary.inputBuffer, 'herbs', -1);
-            state.resources.gold += 3;
+            addGoldCapped(state, bus, 3);
             if (townie.isSick) {
               townie.herbShieldDays = 2;
               if (Math.random() < 0.45) {
@@ -229,40 +230,20 @@ export function handleTownieLifeState(
             }
             state.economy.fedCountThisDay += 1;
             bus.emit('hud:update');
-          } else if ((state.resources.raw_meat ?? 0) > 0) {
-            state.resources.raw_meat -= 1;
-            townie.hunger = 0;
-            state.economy.fedCountThisDay += 1;
-            bus.emit('hud:update');
-          } else if ((state.resources.fish ?? 0) > 0) {
-            state.resources.fish -= 1;
-            townie.hunger = 0;
-            state.economy.fedCountThisDay += 1;
-            bus.emit('hud:update');
-          } else if ((state.resources.bread ?? 0) > 0) {
-            state.resources.bread -= 1;
-            townie.hunger = 0;
-            state.economy.fedCountThisDay += 1;
-            bus.emit('hud:update');
-          } else if ((state.resources.sausage ?? 0) > 0) {
-            state.resources.sausage -= 1;
-            townie.hunger = 0;
-            townie.energy = Math.min(100, (townie.energy ?? 100) + 12);
-            state.economy.fedCountThisDay += 1;
-            bus.emit('hud:update');
-          } else if ((state.resources.cured_meat ?? 0) > 0) {
-            state.resources.cured_meat -= 1;
-            townie.hunger = 0;
-            state.economy.fedCountThisDay += 1;
-            bus.emit('hud:update');
-          } else if ((state.resources.smoked_fish ?? 0) > 0) {
-            state.resources.smoked_fish -= 1;
-            townie.hunger = 0;
-            state.economy.fedCountThisDay += 1;
-            bus.emit('hud:update');
           } else {
-            townie.hunger = 55;
-            state.economy.hungryCountThisDay += 1;
+            const availFood = FOOD_RESOURCE_KEYS.find((k) => (state.resources[k] ?? 0) > 0);
+            if (availFood) {
+              state.resources[availFood] = Math.max(0, (state.resources[availFood] ?? 0) - 1);
+              townie.hunger = 0;
+              if (availFood === 'sausage') {
+                townie.energy = Math.min(100, (townie.energy ?? 100) + 12);
+              }
+              state.economy.fedCountThisDay += 1;
+              bus.emit('hud:update');
+            } else {
+              townie.hunger = 55;
+              state.economy.hungryCountThisDay += 1;
+            }
           }
           townie.job = null;
           townie.state = 'IDLE';

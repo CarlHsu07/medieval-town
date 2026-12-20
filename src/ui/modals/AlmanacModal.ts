@@ -4,21 +4,37 @@ import {
   TOWN_MILESTONES,
   getCurrentTownTitle,
 } from '../../simulation/AlmanacSystem';
+import { CHARTER_LIST } from '../../simulation/CharterSystem';
+import { BUILDINGS } from '../../simulation/ResourceDef';
 import { escapeHtml } from '../escapeHtml';
 
 export function renderAlmanacModal(
   content: HTMLElement,
   state: GameState,
-  onClose: () => void
+  onClose: () => void,
+  options?: { onOpenCharters?: () => void }
 ): void {
   const alm = state.almanac;
   const title = getCurrentTownTitle(state);
   const unlockedM = alm?.unlockedMilestones ?? ['hamlet'];
   const unlockedA = alm?.unlockedAchievements ?? [];
+  const raidsDefended = Math.max(alm?.raidsDefended ?? 0, state.defense?.raidsDefended ?? 0);
+  const decorCount = state.buildings.filter((b) => b.isConstructed && BUILDINGS[b.type].isDecor).length;
+  const charterCount = state.charters?.unlockedIds?.length ?? 0;
 
   const eventBanner = alm?.activeEvent
     ? `<div class="update-banner" style="background:rgba(66,44,24,0.85);border-color:var(--gold);margin-bottom:8px">
          <div><strong>${escapeHtml(alm.activeEvent.title)}</strong>（剩 ${alm.activeEvent.daysLeft} 天）<br/><small>${escapeHtml(alm.activeEvent.desc)}</small></div>
+       </div>`
+    : '';
+
+  const charterShortcut = options?.onOpenCharters
+    ? `<div class="setting-row" style="margin-bottom:8px;padding:7px 10px;background:rgba(180,138,86,0.12);border-color:rgba(214,178,122,0.45)">
+         <div>
+           <strong style="font-size:12px">👑 領主典章與城鎮政令</strong>
+           <div class="setting-sub">已頒布 ${charterCount}/${CHARTER_LIST.length} 項 · 可消耗重鑄金條解鎖永久加成</div>
+         </div>
+         <button id="btn-almanac-open-charters" class="btn-small btn-primary">開啟典章</button>
        </div>`
     : '';
 
@@ -68,6 +84,7 @@ export function renderAlmanacModal(
     </div>
     <div class="modal-sticky-top">
       ${eventBanner}
+      ${charterShortcut}
       <div class="wf-summary">
         <div class="wf-stat-card"><strong>${alm?.peakPop ?? state.townies.length}</strong><span>最高人口</span></div>
         <div class="wf-stat-card"><strong>${state.economy.totalTaxCollected ?? 0}</strong><span>累計稅收</span></div>
@@ -75,6 +92,8 @@ export function renderAlmanacModal(
         <div class="wf-stat-card"><strong>${alm?.firesExtinguished ?? 0}</strong><span>撲滅火災</span></div>
         <div class="wf-stat-card"><strong>${alm?.repairsCompleted ?? 0}</strong><span>完成修繕</span></div>
         <div class="wf-stat-card"><strong>${alm?.healingsCompleted ?? 0}</strong><span>醫館治癒</span></div>
+        <div class="wf-stat-card"><strong>${raidsDefended}</strong><span>擊退敵襲</span></div>
+        <div class="wf-stat-card"><strong>${decorCount}</strong><span>造景數</span></div>
       </div>
     </div>
     <div class="modal-scroll-body">
@@ -88,4 +107,7 @@ export function renderAlmanacModal(
   `;
 
   content.querySelector('#modal-close-btn')?.addEventListener('click', onClose);
+  content.querySelector('#btn-almanac-open-charters')?.addEventListener('click', () => {
+    options?.onOpenCharters?.();
+  });
 }

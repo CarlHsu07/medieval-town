@@ -22,6 +22,7 @@ import {
   isTileWalkableForRaider,
 } from '../world/WorldMap';
 import { allocateId, createDefaultDefenseState } from './GameState';
+import { getDecreeDefenseMult, shouldSkipSoldierRationToday } from './CharterSystem';
 import {
   addGoldCapped,
   canAfford,
@@ -224,7 +225,7 @@ export function getWallRepairEstimate(state: GameState): WallRepairEstimate {
   for (const b of state.buildings) {
     if (!b.isConstructed || b.isOnFire || !isWallBuildingType(b.type)) continue;
     if (!b.isDamaged && !isWallNeedingRepair(b) && (b.condition ?? 100) >= 98) continue;
-    const cost = getManualRepairCost(b);
+    const cost = getManualRepairCost(b, state);
     est.count += 1;
     est.log += cost.log ?? 0;
     est.plank += cost.plank ?? 0;
@@ -250,7 +251,7 @@ export function repairDamagedWallsBatch(
 
   let repairedCount = 0;
   for (const b of targets) {
-    const cost = getManualRepairCost(b);
+    const cost = getManualRepairCost(b, state);
     if (!canAfford(state, cost)) break;
     spendCost(state, cost);
     completeBuildingRepair(bus, b);
@@ -714,7 +715,7 @@ function fireShot(
     }
   }
 
-  target.hp -= finalDmg;
+  target.hp -= Math.round(finalDmg * getDecreeDefenseMult(state));
   bus.emit('projectile:spawn', { fromGx, fromGy, toGx, toGy, color });
 }
 
@@ -1154,7 +1155,8 @@ function tickRaiders(state: GameState, bus: EventBus, dt: number, index: SimInde
     if (Math.hypot(r.x - bx, r.y - by) <= Math.max(targetB.width, targetB.height) * 0.6 + 0.9) {
       if (isWallBuildingType(targetB.type)) {
         if (r.attackCooldown <= 0) {
-          targetB.wallHp = Math.max(0, (targetB.wallHp ?? 100) - r.damage * 1.4);
+          const wallDmg = (r.damage * 1.4) / getDecreeDefenseMult(state);
+          targetB.wallHp = Math.max(0, (targetB.wallHp ?? 100) - wallDmg);
           r.attackCooldown = 1.1;
           if (targetB.wallHp <= 0) {
             destroyBreachedWall(state, bus, targetB);
@@ -1361,31 +1363,39 @@ export function spawnRaidWave(
 export function tickDefenseDaily(state: GameState, bus: EventBus): void {
   const def = ensureDefenseState(state, false);
 
-  // Daily soldier rations consumption (salary is handled in EconomySystem.tickDailyEconomy)
-  let hungrySoldiers = 0;
-  for (const s of def.soldiers) {
-    const spec = SOLDIER_SPECS[s.soldierClass];
-    const supplyB = getPreferredArmorSupplyBuilding(state, s);
-    let fed = false;
-    for (const r of MILITARY_RATION_PRIORITY) {
-      if (supplyB) {
-        if (consumeSupplyItem(state, supplyB, r, spec.dailyFood)) {
+  // Daily soldier rations consumption (salary is handled in EconomySystem.tickEconomy)
+  const skipRations = shouldSkipSoldierRationToday(state);
+  if (skipRations && def.soldiers.length > 0) {
+    bus.emit('log:message', {
+      message: `🛡️ 常備軍制屯田補給生效：今日（第 ${state.day} 天）全軍 ${def.soldiers.length} 人免耗軍糧！`,
+      category: 'economy',
+    });
+  } else {
+    let hungrySoldiers = 0;
+    for (const s of def.soldiers) {
+      const spec = SOLDIER_SPECS[s.soldierClass];
+      const supplyB = getPreferredArmorSupplyBuilding(state, s);
+      let fed = false;
+      for (const r of MILITARY_RATION_PRIORITY) {
+        if (supplyB) {
+          if (consumeSupplyItem(state, supplyB, r, spec.dailyFood)) {
+            fed = true;
+            break;
+          }
+        } else if ((state.resources[r] ?? 0) >= spec.dailyFood) {
+          state.resources[r] -= spec.dailyFood;
           fed = true;
           break;
         }
-      } else if ((state.resources[r] ?? 0) >= spec.dailyFood) {
-        state.resources[r] -= spec.dailyFood;
-        fed = true;
-        break;
       }
+      if (!fed) hungrySoldiers += 1;
     }
-    if (!fed) hungrySoldiers += 1;
-  }
-  if (hungrySoldiers > 0) {
-    bus.emit('log:message', {
-      message: `🍞 有 ${hungrySoldiers} 名守軍今日軍糧短缺，請補充肉品／麵包至兵營與哨塔！`,
-      category: 'alert',
-    });
+    if (hungrySoldiers > 0) {
+      bus.emit('log:message', {
+        message: `🍞 有 ${hungrySoldiers} 名守軍今日軍糧短缺，請補充肉品／麵包至兵營與哨塔！`,
+        category: 'alert',
+      });
+    }
   }
 
   if (def.peaceMode) {

@@ -1,7 +1,7 @@
 import { GameState } from '../core/types';
 import { EventBus } from '../core/EventBus';
-import { RESOURCES, RESOURCE_LIST } from './ResourceDef';
-import { addGoldCapped, getTotalStoredResources, getWarehouseCapacity } from './BuildingSystem';
+import { getResourceStoragePool, RESOURCES, RESOURCE_LIST } from './ResourceDef';
+import { addGoldCapped, canBatchFitStoragePools } from './BuildingSystem';
 import { ensureTradeState, getAvailableSellStock, getTradingPostStats, deductStagedFromTradingPosts, spawnVisitingCaravans, finalizeMerchantDepartureIfReady } from './trade/TradeCaravanCore';
 import { resolveArrivedExpeditions, tryDispatchAutoExpeditions } from './trade/TradeExpeditions';
 
@@ -112,7 +112,7 @@ export function tickTradeDaily(state: GameState, bus: EventBus): void {
       }
     }
 
-    // Auto-buy: buys from active merchant offers when stock < buyBelow
+    // Auto-buy: buys from active merchant offers when stock < buyBelow (respecting storage pool rules)
     if (rule.buyBelow !== undefined && remainingQuota > 0) {
       for (const merchant of merchants) {
         if (merchant.awaitingDeparture || remainingQuota <= 0) continue;
@@ -121,7 +121,12 @@ export function tickTradeDaily(state: GameState, bus: EventBus): void {
         const offer = merchant.selling.find((s) => s.resource === res);
         if (!offer || offer.stock <= 0) continue;
 
-        const space = Math.max(0, getWarehouseCapacity(state) - getTotalStoredResources(state));
+        const fit = canBatchFitStoragePools(state);
+        const targetPool = getResourceStoragePool(res);
+        const space =
+          targetPool === 'general'
+            ? Math.max(0, fit.generalFreeAfter)
+            : Math.max(0, fit.poolFreeAfter[targetPool] + Math.max(0, fit.generalFreeAfter));
         const maxAfford = Math.floor(state.resources.gold / offer.price);
         const qty = Math.min(remainingQuota, offer.stock, rule.buyBelow - cur, space, maxAfford);
         if (qty > 0) {

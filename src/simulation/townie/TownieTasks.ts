@@ -94,7 +94,7 @@ export function assignNextTask(state: GameState, townie: TownieInstance, bus?: E
   }
   const isWorker = (townie.roleType ?? 'worker') === 'worker';
 
-  // 1. Hunger check: eat most perishable food first (raw_meat -> fish -> bread -> sausage -> cured_meat -> smoked_fish)
+  // 1. Hunger check: eat most perishable food first across all 11 FOOD_RESOURCE_KEYS
   if (townie.hunger >= 80) {
     const hub = getNearestFoodHub(state, townie.x, townie.y);
     const eatOrder: ResourceType[] = [

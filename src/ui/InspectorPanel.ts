@@ -484,7 +484,7 @@ export class InspectorPanel {
       }
 
       const canManualRepair = needsBuildingRepair(b);
-      const repairCost = getManualRepairCost(b);
+      const repairCost = getManualRepairCost(b, state);
       const repairAffordable = canManualRepair && canAfford(state, repairCost);
       const repairCostParts: string[] = [];
       if (repairCost.log) repairCostParts.push(`🪵${repairCost.log}`);

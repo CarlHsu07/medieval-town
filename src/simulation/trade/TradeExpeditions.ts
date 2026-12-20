@@ -6,8 +6,18 @@ import {
   TradeCart,
 } from '../../core/types';
 import { EventBus } from '../../core/EventBus';
-import { RESOURCES, RESOURCE_LIST } from '../ResourceDef';
-import { addGoldCapped, getTotalStoredResources, getWarehouseCapacity } from '../BuildingSystem';
+import { getResourceStoragePool, RESOURCES, RESOURCE_LIST } from '../ResourceDef';
+import {
+  addGoldCapped,
+  canBatchFitStoragePools,
+  getStoragePoolBreakdown,
+} from '../BuildingSystem';
+import { hasActiveExchequer } from '../economy/EconomyTreasury';
+import { allocateId } from '../GameState';
+import {
+  getCharterExpeditionCargoBonus,
+  getCharterExpeditionDays,
+} from '../CharterSystem';
 import {
   ensureTradeState,
   getAvailableSellStock,
@@ -57,7 +67,8 @@ export function getExpeditionStats(state: GameState): ExpeditionStats {
         Math.max(0, stats.maxLevel - 1) * 35 +
         Math.max(0, stats.mannedCount - 1) * 30 +
         (hasBasketBonus ? 25 : 0) +
-        (hasCartBonus ? 50 : 0);
+        (hasCartBonus ? 50 : 0) +
+        getCharterExpeditionCargoBonus(state);
   const maxConcurrent = stats.mannedCount > 0 ? Math.min(3, stats.mannedCount) : 0;
   return {
     builtCount: stats.builtCount,
@@ -65,11 +76,22 @@ export function getExpeditionStats(state: GameState): ExpeditionStats {
     maxConcurrent,
     activeCount: (trade.activeExpeditions ?? []).length,
     cargoCapacity,
-    tripDays: 2,
+    tripDays: getCharterExpeditionDays(state),
     baseEscortFee: 25,
     hasBasketBonus,
     hasCartBonus,
   };
+}
+
+export function calcExpeditionEscortFee(state: GameState, totalUnits: number): number {
+  if (totalUnits <= 0) return 0;
+  const expStats = getExpeditionStats(state);
+  const activeSoldiers = (state.defense?.soldiers ?? []).filter(
+    (s) => s.state !== 'WOUNDED' && s.state !== 'HEALING'
+  ).length;
+  const escortDiscount = Math.min(0.65, activeSoldiers * 0.12);
+  const rawEscortFee = expStats.baseEscortFee + Math.floor(totalUnits * 0.4);
+  return Math.round(rawEscortFee * (1 - escortDiscount));
 }
 
 export function getExpeditionPrice(
@@ -80,18 +102,7 @@ export function getExpeditionPrice(
   const stats = getTradingPostStats(state);
   const eventBonus = state.almanac?.activeEvent?.id === 'harvest_caravan' ? 1.2 : 1.0;
   const rawInf = Math.max(0, state.economy.inflationPct ?? 0);
-  const exchActive =
-    (state.economy.unpaidSalaryDays ?? 0) === 0 &&
-    state.buildings.some(
-      (b) =>
-        b.type === 'exchequer' &&
-        b.isConstructed &&
-        !b.isDamaged &&
-        !b.isOnFire &&
-        b.assignedWorkerIds.length > 0 &&
-        (b.targetWorkers ?? 1) > 0
-    );
-  const infMult = 1 + (exchActive ? rawInf * 0.5 : rawInf) / 100;
+  const infMult = 1 + (hasActiveExchequer(state) ? rawInf * 0.5 : rawInf) / 100;
   return {
     sellPrice: Math.max(1, Math.round(base * 1.25 * stats.sellBonusMult * eventBonus)),
     buyPrice: Math.max(2, Math.round(base * 1.15 * infMult)),
@@ -117,6 +128,8 @@ export function previewExpedition(state: GameState, cart: TradeCart): Expedition
   const expStats = getExpeditionStats(state);
   const sellItems: ExpeditionPreview['sellItems'] = [];
   const buyItems: ExpeditionPreview['buyItems'] = [];
+  const buyMap: Partial<Record<ResourceType, number>> = {};
+  const sellMap: Partial<Record<ResourceType, number>> = {};
   let expectedGoldIncome = 0;
   let buyCostGold = 0;
   let sellUnits = 0;
@@ -136,6 +149,7 @@ export function previewExpedition(state: GameState, cart: TradeCart): Expedition
     const subtotal = qty * sellPrice;
     expectedGoldIncome += subtotal;
     sellUnits += qty;
+    sellMap[res] = (sellMap[res] ?? 0) + qty;
     sellItems.push({ resource: res, qty, unitPrice: sellPrice, subtotal });
   }
 
@@ -148,18 +162,13 @@ export function previewExpedition(state: GameState, cart: TradeCart): Expedition
     const subtotal = qty * buyPrice;
     buyCostGold += subtotal;
     buyUnits += qty;
+    buyMap[res] = (buyMap[res] ?? 0) + qty;
     buyItems.push({ resource: res, qty, unitPrice: buyPrice, subtotal });
   }
 
-  const trainedSoldiers = (state.defense?.soldiers ?? []).length;
-  const escortDiscount = Math.min(0.65, trainedSoldiers * 0.12);
-  const rawEscortFee =
-    sellUnits + buyUnits > 0
-      ? expStats.baseEscortFee + Math.floor((sellUnits + buyUnits) * 0.4)
-      : 0;
-  const escortFee = Math.round(rawEscortFee * (1 - escortDiscount));
+  const escortFee = calcExpeditionEscortFee(state, sellUnits + buyUnits);
   const upfrontGoldCost = buyCostGold + escortFee;
-  const whSpace = Math.max(0, getWarehouseCapacity(state) - getTotalStoredResources(state));
+  const poolFit = buyUnits > 0 ? canBatchFitStoragePools(state, buyMap, sellMap) : { ok: true, generalFreeAfter: 0, poolFreeAfter: { general: 0, grain: 0, cellar: 0, metal: 0 } };
 
   let blockReason: string | undefined;
   if (expStats.builtCount <= 0) {
@@ -178,8 +187,9 @@ export function previewExpedition(state: GameState, cart: TradeCart): Expedition
     blockReason = `返程採購超過商隊上限 (${buyUnits}/${expStats.cargoCapacity})`;
   } else if (upfrontGoldCost > state.resources.gold) {
     blockReason = `金幣不足支付護衛費與採購預付款（需 ${upfrontGoldCost} 💰）`;
-  } else if (buyUnits > whSpace + sellUnits) {
-    blockReason = `倉庫預計剩餘空間不足容納返程貨物（剩餘 ${whSpace} 格）`;
+  } else if (!poolFit.ok) {
+    const overName = poolFit.overflowRes ? RESOURCES[poolFit.overflowRes].name : '貨物';
+    blockReason = `對應倉儲池空間不足容納返程 ${overName}（通用倉餘裕 ${Math.max(0, poolFit.generalFreeAfter)} 格，請擴建對應倉庫）`;
   }
 
   return {
@@ -220,7 +230,7 @@ export function dispatchExpedition(
     if (bufTake > 0) deductStagedFromTradingPosts(state, s.resource, bufTake);
   }
 
-  const id = `exp_${state.day}_${(trade.activeExpeditions?.length ?? 0) + 1}_${Math.floor(Math.random() * 1000)}`;
+  const id = allocateId(state, 'exp');
   const leaders = ['羅蘭', '格雷戈', '瑪麗亞', '卡斯帕', '阿爾文', '露西亞'];
   const leaderName = leaders[(state.day + (trade.activeExpeditions?.length ?? 0)) % leaders.length];
   const sellRecord: Partial<Record<ResourceType, number>> = {};
@@ -272,10 +282,15 @@ export function resolveArrivedExpeditions(state: GameState, bus: EventBus): void
       gainedGold = gRes.added;
     }
     const boughtEntries = Object.entries(exp.buyItems ?? {}) as [ResourceType, number][];
+    let overflowed = false;
     for (const [res, rawQty] of boughtEntries) {
       const qty = Math.floor(rawQty ?? 0);
       if (qty <= 0 || RESOURCES[res].nonWarehouse) continue;
       state.resources[res] = (state.resources[res] ?? 0) + qty;
+    }
+    const poolsAfter = getStoragePoolBreakdown(state);
+    if (poolsAfter.general.used > poolsAfter.general.cap) {
+      overflowed = true;
     }
     state.economy.totalTradeGold =
       (state.economy.totalTradeGold ?? 0) + gainedGold + exp.paidBuyGold;
@@ -289,6 +304,12 @@ export function resolveArrivedExpeditions(state: GameState, bus: EventBus): void
       message: `🧭 自家遠征商隊「${exp.leaderName}隊」滿載凱旋！${gainedGold > 0 ? `銷貨入帳 +${gainedGold}💰` : ''}${gainedGold > 0 && buyDesc ? '；' : ''}${buyDesc ? `帶回 ${buyDesc}` : ''}`,
       category: 'economy',
     });
+    if (overflowed) {
+      bus.emit('log:message', {
+        message: '⚠️ 遠征貨物已暫放於滿載倉庫外（超出通用倉容量），請儘速擴建倉庫或對應專倉！',
+        category: 'alert',
+      });
+    }
   }
   trade.activeExpeditions = remaining;
 }
@@ -359,7 +380,6 @@ export function tryDispatchAutoExpeditions(state: GameState, bus: EventBus): boo
 
   const reserve = Math.max(0, cfg.minReserveGold ?? 150);
   const availableGoldAfterReserve = Math.max(0, state.resources.gold - reserve);
-  const whSpace = Math.max(0, getWarehouseCapacity(state) - getTotalStoredResources(state));
 
   const cart: TradeCart = { sell: {}, buy: {} };
   let sellUnits = 0;
@@ -388,7 +408,7 @@ export function tryDispatchAutoExpeditions(state: GameState, bus: EventBus): boo
     }
   }
 
-  // 2. Pack buyBelow deficits from remote expedition pool within cargo, warehouse space & gold reserve
+  // 2. Pack buyBelow deficits from remote expedition pool within cargo, storage pool space & gold reserve
   for (const res of EXPEDITION_IMPORT_POOL) {
     if (buyUnits >= expStats.cargoCapacity) break;
     const th = cfg.buyBelow[res];
@@ -397,10 +417,16 @@ export function tryDispatchAutoExpeditions(state: GameState, bus: EventBus): boo
     const deficit = Math.max(0, th - cur);
     if (deficit <= 0) continue;
 
+    const poolFitNow = canBatchFitStoragePools(state, cart.buy, cart.sell);
+    const targetPool = getResourceStoragePool(res);
+    const maxPoolAvail =
+      targetPool === 'general'
+        ? Math.max(0, poolFitNow.generalFreeAfter)
+        : Math.max(0, poolFitNow.poolFreeAfter[targetPool] + Math.max(0, poolFitNow.generalFreeAfter));
     const maxBySpace = Math.min(
       deficit,
       expStats.cargoCapacity - buyUnits,
-      Math.max(0, whSpace + sellUnits - buyUnits)
+      maxPoolAvail
     );
     if (maxBySpace <= 0) continue;
 
@@ -408,12 +434,17 @@ export function tryDispatchAutoExpeditions(state: GameState, bus: EventBus): boo
     let qty = maxBySpace;
     while (qty > 0) {
       const nextBuyCost = buyCostGold + qty * buyPrice;
-      const nextEscort = expStats.baseEscortFee + Math.floor((sellUnits + buyUnits + qty) * 0.4);
+      const nextEscort = calcExpeditionEscortFee(state, sellUnits + buyUnits + qty);
       if (nextBuyCost + nextEscort <= availableGoldAfterReserve) break;
       qty--;
     }
+    while (qty > 0) {
+      const trialBuy = { ...cart.buy, [res]: (cart.buy[res] ?? 0) + qty };
+      if (canBatchFitStoragePools(state, trialBuy, cart.sell).ok) break;
+      qty--;
+    }
     if (qty > 0) {
-      cart.buy[res] = qty;
+      cart.buy[res] = (cart.buy[res] ?? 0) + qty;
       buyUnits += qty;
       buyCostGold += qty * buyPrice;
     }
@@ -421,8 +452,8 @@ export function tryDispatchAutoExpeditions(state: GameState, bus: EventBus): boo
 
   if (sellUnits + buyUnits <= 0) return false;
 
-  // Ensure escort fee for even sell-only runs stays within gold reserve limit
-  const totalEscort = expStats.baseEscortFee + Math.floor((sellUnits + buyUnits) * 0.4);
+  // Ensure escort fee (using shared active-soldier discount) stays within gold reserve limit
+  const totalEscort = calcExpeditionEscortFee(state, sellUnits + buyUnits);
   if (buyCostGold + totalEscort > availableGoldAfterReserve) {
     return false;
   }

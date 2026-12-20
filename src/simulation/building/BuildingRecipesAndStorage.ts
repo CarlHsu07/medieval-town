@@ -294,6 +294,75 @@ export function canStoreResource(state: GameState, res: ResourceType): boolean {
   return breakdown.general.used < breakdown.general.cap;
 }
 
+export interface StoragePoolFitResult {
+  ok: boolean;
+  overflowRes?: ResourceType;
+  generalFreeAfter: number;
+  poolFreeAfter: Record<StoragePoolType, number>;
+}
+
+/**
+ * Validates whether a simultaneous batch of incoming (buy) and outgoing (sell)
+ * resources fits into specialized storage pools plus general warehouse overflow.
+ * Specialized goods (grain/cellar/metal) may overflow into general; general goods cannot use specialized pools.
+ */
+export function canBatchFitStoragePools(
+  state: GameState,
+  buyMap: Partial<Record<ResourceType, number>> = {},
+  sellMap: Partial<Record<ResourceType, number>> = {}
+): StoragePoolFitResult {
+  const breakdown = getStoragePoolBreakdown(state);
+  const rawUsed: Record<StoragePoolType, number> = {
+    general: 0,
+    grain: 0,
+    cellar: 0,
+    metal: 0,
+  };
+  for (const r of ALL_RESOURCE_KEYS) {
+    if (RESOURCES[r].nonWarehouse) continue;
+    const pool = getResourceStoragePool(r);
+    const cur = state.resources[r] ?? 0;
+    const sold = Math.max(0, Math.floor(sellMap[r] ?? 0));
+    const bought = Math.max(0, Math.floor(buyMap[r] ?? 0));
+    rawUsed[pool] += Math.max(0, cur - sold) + bought;
+  }
+
+  const caps: Record<StoragePoolType, number> = {
+    general: breakdown.general.cap,
+    grain: breakdown.grain.cap,
+    cellar: breakdown.cellar.cap,
+    metal: breakdown.metal.cap,
+  };
+  const grainOverflow = Math.max(0, rawUsed.grain - caps.grain);
+  const cellarOverflow = Math.max(0, rawUsed.cellar - caps.cellar);
+  const metalOverflow = Math.max(0, rawUsed.metal - caps.metal);
+  const generalEffective = rawUsed.general + grainOverflow + cellarOverflow + metalOverflow;
+
+  const generalFreeAfter = caps.general - generalEffective;
+  const poolFreeAfter: Record<StoragePoolType, number> = {
+    general: generalFreeAfter,
+    grain: Math.max(0, caps.grain - rawUsed.grain),
+    cellar: Math.max(0, caps.cellar - rawUsed.cellar),
+    metal: Math.max(0, caps.metal - rawUsed.metal),
+  };
+
+  if (generalEffective <= caps.general) {
+    return { ok: true, generalFreeAfter, poolFreeAfter };
+  }
+
+  let overflowRes: ResourceType | undefined;
+  for (const [k, rawQty] of Object.entries(buyMap)) {
+    const qty = Math.floor(rawQty ?? 0);
+    if (qty <= 0) continue;
+    const r = k as ResourceType;
+    if (RESOURCES[r].nonWarehouse) continue;
+    overflowRes = r;
+    if (getResourceStoragePool(r) === 'general') break;
+  }
+
+  return { ok: false, overflowRes, generalFreeAfter, poolFreeAfter };
+}
+
 export const INITIAL_GOLD_CAPACITY = 1000;
 
 export function getGoldCapacity(state: GameState): number {

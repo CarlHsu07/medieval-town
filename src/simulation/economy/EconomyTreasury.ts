@@ -5,6 +5,7 @@ import { BUILDINGS } from '../ResourceDef';
 import { SOLDIER_SPECS } from '../../data/buildings/military';
 import { COIN_RECAST_COST } from './EconomyWeatherAndTax';
 import { recalculateTargetHappiness } from './EconomyMorale';
+import { getCharterSoldierSalaryMult } from '../CharterSystem';
 
 export function hasActiveExchequer(state: GameState): boolean {
   if ((state.economy.unpaidSalaryDays ?? 0) > 0) return false;
@@ -75,16 +76,23 @@ export function computeDailySalariesSummary(state: GameState): DailySalarySummar
 
   const soldiers = state.defense?.soldiers ?? [];
   if (soldiers.length > 0) {
-    let soldierPay = 0;
+    let rawSoldierPay = 0;
     for (const s of soldiers) {
-      soldierPay += SOLDIER_SPECS[s.soldierClass].dailySalary;
+      rawSoldierPay += SOLDIER_SPECS[s.soldierClass].dailySalary;
     }
+    const soldierPay = Math.max(
+      1,
+      Math.round(rawSoldierPay * getCharterSoldierSalaryMult(state))
+    );
     totalDailySalary += soldierPay;
     staffedCount += soldiers.length;
     lines.push({
       buildingId: 'defense_soldiers',
       type: 'barracks',
-      name: '駐防軍餉（兵營／哨塔）',
+      name:
+        getCharterSoldierSalaryMult(state) < 1
+          ? '駐防軍餉（常備軍制 -15%）'
+          : '駐防軍餉（兵營／哨塔）',
       icon: '🛡️',
       staffedWorkers: soldiers.length,
       dailyPerWorker: Math.round((soldierPay / soldiers.length) * 10) / 10,

@@ -155,7 +155,12 @@ export function getToolsEfficiencyInfo(state: GameState): {
       b.type === 'exchequer' ||
       b.type === 'grand_plaza' ||
       b.type === 'arena' ||
-      b.type === 'cathedral'
+      b.type === 'cathedral' ||
+      b.type === 'town_hall' ||
+      b.type === 'church' ||
+      b.type === 'herbary' ||
+      b.type === 'barracks' ||
+      b.type === 'watchtower'
     ) {
       continue;
     }

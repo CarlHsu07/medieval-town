@@ -13,7 +13,12 @@ import {
 } from '../../core/types';
 import { EventBus } from '../../core/EventBus';
 import { RESOURCES } from '../ResourceDef';
-import { addGoldCapped, getTotalStoredResources, getWarehouseCapacity } from '../BuildingSystem';
+import {
+  addGoldCapped,
+  canBatchFitStoragePools,
+} from '../BuildingSystem';
+import { hasActiveExchequer } from '../economy/EconomyTreasury';
+import { getCharterMerchantSellMult, getCharterWishlistBonus } from '../CharterSystem';
 import { createDefaultTradeState } from '../GameState';
 
 interface MerchantArchetypeSpec {
@@ -119,7 +124,7 @@ export const MAX_TRADE_WISHLIST = 12;
 
 export function getMaxWishlistCount(state: GameState): number {
   const built = getOperationalTradingPosts(state).length;
-  return Math.min(MAX_TRADE_WISHLIST, 6 + built * 2);
+  return Math.min(MAX_TRADE_WISHLIST, 6 + built * 2) + getCharterWishlistBonus(state);
 }
 
 export function toggleRequestedResource(
@@ -363,18 +368,7 @@ function buildMerchantInstance(
   const buyShift = (state.day + 1 + slotIndex * 2) % spec.buyPool.length;
 
   const rawInf = Math.max(0, state.economy.inflationPct ?? 0);
-  const exchActive =
-    (state.economy.unpaidSalaryDays ?? 0) === 0 &&
-    state.buildings.some(
-      (b) =>
-        b.type === 'exchequer' &&
-        b.isConstructed &&
-        !b.isDamaged &&
-        !b.isOnFire &&
-        b.assignedWorkerIds.length > 0 &&
-        (b.targetWorkers ?? 1) > 0
-    );
-  const infMult = 1 + (exchActive ? rawInf * 0.5 : rawInf) / 100;
+  const infMult = 1 + (hasActiveExchequer(state) ? rawInf * 0.5 : rawInf) / 100;
 
   const selling: MerchantSellOffer[] = [];
   const requested = state.trade?.requestedResources ?? [];
@@ -413,12 +407,13 @@ function buildMerchantInstance(
     });
   }
 
+  const charterSellMult = getCharterMerchantSellMult(state);
   const buying: MerchantBuyDemand[] = [];
   for (let i = 0; i < buyCount; i++) {
     const res = spec.buyPool[(buyShift + i) % spec.buyPool.length];
     const base = RESOURCES[res].basePrice ?? 5;
     const isHot = i < 2;
-    const mult = (isHot ? 1.45 : 1.15) * sellBonusMult * eventBonus;
+    const mult = (isHot ? 1.45 : 1.15) * sellBonusMult * eventBonus * charterSellMult;
     const price = Math.max(1, Math.round(base * mult));
     const { buyQuota } = getBaseQuotaForResource(res);
     const quotaMax = Math.max(4, Math.round(buyQuota * scale));
@@ -570,6 +565,8 @@ export function previewTradeCart(
 
   const sellLines: TradeCartLine[] = [];
   const buyLines: TradeCartLine[] = [];
+  const buyMap: Partial<Record<ResourceType, number>> = {};
+  const sellMap: Partial<Record<ResourceType, number>> = {};
   let goldIncome = 0;
   let goldExpense = 0;
   let totalBuyUnits = 0;
@@ -597,6 +594,7 @@ export function previewTradeCart(
     const subtotal = qty * demand.price;
     goldIncome += subtotal;
     totalSellUnits += qty;
+    sellMap[res] = (sellMap[res] ?? 0) + qty;
     sellLines.push({ resource: res, qty, unitPrice: demand.price, subtotal });
   }
 
@@ -617,12 +615,20 @@ export function previewTradeCart(
     const subtotal = qty * offer.price;
     goldExpense += subtotal;
     totalBuyUnits += qty;
+    buyMap[res] = (buyMap[res] ?? 0) + qty;
     buyLines.push({ resource: res, qty, unitPrice: offer.price, subtotal });
   }
 
   const netGold = goldIncome - goldExpense;
   const goldAfter = state.resources.gold + netGold;
-  const whSpace = Math.max(0, getWarehouseCapacity(state) - getTotalStoredResources(state));
+  const poolFit =
+    totalBuyUnits > 0
+      ? canBatchFitStoragePools(state, buyMap, sellMap)
+      : {
+          ok: true,
+          generalFreeAfter: 0,
+          poolFreeAfter: { general: 0, grain: 0, cellar: 0, metal: 0 },
+        };
   const pendingTotal = getPendingDeliveryQty(state);
   const dispatchSpaceLeft = Math.max(0, stats.stagingCapacity - pendingTotal);
 
@@ -643,8 +649,9 @@ export function previewTradeCart(
     blockReason = `現有金幣不足以支付採購（還缺 ${Math.ceil(goldExpense - state.resources.gold)} 💰）`;
   } else if (totalSellUnits > dispatchSpaceLeft) {
     blockReason = `驛站待運容量不足（剩餘 ${dispatchSpaceLeft} 格，可升級驛站擴容）`;
-  } else if (totalBuyUnits > whSpace) {
-    blockReason = `倉庫剩餘空間不足（剩餘 ${whSpace} 格）`;
+  } else if (!poolFit.ok) {
+    const overName = poolFit.overflowRes ? RESOURCES[poolFit.overflowRes].name : '貨物';
+    blockReason = `對應倉儲池空間不足容納 ${overName}（通用倉餘裕 ${Math.max(0, poolFit.generalFreeAfter)} 格）`;
   }
 
   return {

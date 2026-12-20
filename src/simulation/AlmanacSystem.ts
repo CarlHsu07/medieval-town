@@ -157,6 +157,20 @@ export const TOWN_ACHIEVEMENTS: AchievementDef[] = [
     check: (s) =>
       s.buildings.filter((b) => b.isConstructed && BUILDINGS[b.type].isDecor).length >= 8,
   },
+  {
+    id: 'charter_patron',
+    icon: '👑',
+    title: '典章名城',
+    desc: '累計頒布 4 項領主典章',
+    check: (s) => (s.charters?.unlockedIds?.length ?? 0) >= 4,
+  },
+  {
+    id: 'veteran_commander',
+    icon: '🎖️',
+    title: '百戰不殆',
+    desc: '累計成功擊退 5 波山賊敵襲',
+    check: (s) => Math.max(s.almanac?.raidsDefended ?? 0, s.defense?.raidsDefended ?? 0) >= 5,
+  },
 ];
 
 export function getCurrentTownTitle(state: GameState): MilestoneDef {

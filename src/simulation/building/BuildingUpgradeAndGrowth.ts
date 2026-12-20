@@ -17,6 +17,11 @@ import {
   canStoreResource,
 } from './BuildingRecipesAndStorage';
 import { getRequiredSiteMaterials, hasAllSiteMaterials, getMissingSiteMaterialHint } from './BuildingPlacement';
+import {
+  getCharterUpgradeDurationMult,
+  getCharterWallHpMult,
+  getDecreeBuildSpeedMult,
+} from '../CharterSystem';
 
 export function absorbSelfUpgradeMaterials(b: BuildingInstance): boolean {
   if (!b.isConstructed || !b.isUpgrading) return false;
@@ -68,7 +73,10 @@ export function tickEnvironmentRegrowth(state: GameState, dt: number, bus?: Even
         );
         if (!hasActiveBuilder) {
           const upgDur = Math.max(4, b.upgradeDurationSec ?? 10);
-          b.upgradeProgress = Math.min(1, (b.upgradeProgress ?? 0) + (dt / upgDur) * 0.65);
+          b.upgradeProgress = Math.min(
+            1,
+            (b.upgradeProgress ?? 0) + (dt / upgDur) * 0.65 * getDecreeBuildSpeedMult(state)
+          );
           b.statusText = `⬆️ 升級施工中 (${Math.min(99, Math.floor((b.upgradeProgress ?? 0) * 100))}%)`;
           if ((b.upgradeProgress ?? 0) >= 1) {
             completeBuildingUpgrade(state, safeBus, b);
@@ -208,11 +216,12 @@ export function getUpgradeCost(b: BuildingInstance): ResourceCost {
   return cost;
 }
 
-export function getUpgradeDurationSec(b: BuildingInstance): number {
+export function getUpgradeDurationSec(b: BuildingInstance, state?: GameState): number {
   const def = BUILDINGS[b.type];
   const lvl = b.level ?? 1;
   const base = Math.max(4, def.buildTimeSec);
-  return lvl === 1 ? Math.round(base * 2.0) : Math.round(base * 3.4);
+  const raw = lvl === 1 ? base * 2.0 : base * 3.4;
+  return Math.max(4, Math.round(raw * getCharterUpgradeDurationMult(state)));
 }
 
 export function completeBuildingUpgrade(
@@ -232,7 +241,9 @@ export function completeBuildingUpgrade(
 
   const def = BUILDINGS[b.type];
   if (def.wallHp) {
-    b.wallMaxHp = Math.round(def.wallHp * (1 + Math.max(0, b.level - 1) * 0.5));
+    b.wallMaxHp = Math.round(
+      def.wallHp * (1 + Math.max(0, b.level - 1) * 0.5) * getCharterWallHpMult(state)
+    );
     b.wallHp = b.wallMaxHp;
   }
   if (def.workersNeeded > 0 && b.targetWorkers > 0) {
@@ -302,7 +313,7 @@ export function upgradeBuilding(
   }
   b.isUpgrading = true;
   b.upgradeProgress = 0;
-  b.upgradeDurationSec = getUpgradeDurationSec(b);
+  b.upgradeDurationSec = getUpgradeDurationSec(b, state);
   b.constructionCost = cost;
   b.constructionDelivered = {};
   b.unreachableCooldown = 0;

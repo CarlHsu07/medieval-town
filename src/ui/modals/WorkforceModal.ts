@@ -27,6 +27,9 @@ export function renderWorkforceModal(
   ).length;
   const sickCount = state.townies.filter((t) => t.isSick).length;
 
+  const townieMap = new Map(state.townies.map((t) => [t.id, t]));
+  const buildingMap = new Map(state.buildings.map((b) => [b.id, b]));
+
   const workplaces = state.buildings.filter(
     (b) => b.isConstructed && BUILDINGS[b.type].workersNeeded > 0
   );
@@ -44,9 +47,7 @@ export function renderWorkforceModal(
                 const curRec = getRecipeForSlot(b, idx);
                 const curId = curRec && 'id' in curRec ? curRec.id : def.recipes![0].id;
                 const workerId = b.assignedWorkerIds[idx];
-                const workerObj = workerId
-                  ? state.townies.find((t) => t.id === workerId)
-                  : undefined;
+                const workerObj = workerId ? townieMap.get(workerId) : undefined;
                 const workerLabel = workerObj ? workerObj.name : '待補';
                 const opts = def.recipes!
                   .map(
@@ -89,9 +90,7 @@ export function renderWorkforceModal(
   const towniesHtml = state.townies
     .map((t) => {
       const isHome = (t.roleType ?? 'worker') === 'homemaker';
-      const wb = t.workBuildingId
-        ? state.buildings.find((b) => b.id === t.workBuildingId)
-        : undefined;
+      const wb = t.workBuildingId ? buildingMap.get(t.workBuildingId) : undefined;
       const roleLabel = isHome
         ? '🏡 居家家眷'
         : wb

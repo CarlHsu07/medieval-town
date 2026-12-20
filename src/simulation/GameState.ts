@@ -21,6 +21,7 @@ import {
   getTile,
   spawnInitialWildlife,
 } from '../world/WorldMap';
+import { createDefaultCharterState, getCharterWallHpMult } from './CharterSystem';
 
 export const CURRENT_SCHEMA_VERSION = 3;
 
@@ -172,8 +173,8 @@ export function createBuildingInstance(
     productionProgress: 0,
     isWorking: false,
     assignedWorkerIds: [],
-    wallHp: def.wallHp,
-    wallMaxHp: def.wallHp,
+    wallHp: def.wallHp ? Math.round(def.wallHp * getCharterWallHpMult(state)) : undefined,
+    wallMaxHp: def.wallHp ? Math.round(def.wallHp * getCharterWallHpMult(state)) : undefined,
     soldierTargets:
       type === 'barracks'
         ? { archer: 2, swordsman: 2, heavy_guard: 1 }
@@ -377,12 +378,14 @@ export function createInitialGameState(options?: {
       recastBatchCount: 1,
       lastDaySalaries: 0,
       unpaidSalaryDays: 0,
+      lastWinterUnheated: false,
       totalTaxCollected: 0,
       totalTradeGold: 0,
     },
     trade: createDefaultTradeState(1),
     almanac: createDefaultAlmanacState(12, townName),
     defense: createDefaultDefenseState(peaceMode, 6),
+    charters: createDefaultCharterState(),
   };
 
   placeInitialBuilding(state, 'warehouse', cx, cy);

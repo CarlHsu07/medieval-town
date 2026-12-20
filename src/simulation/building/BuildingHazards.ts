@@ -10,6 +10,7 @@ import { getSeasonModifiers } from '../SeasonSystem';
 import { BUILDINGS } from '../ResourceDef';
 import { canAfford, spendCost } from './BuildingRecipesAndStorage';
 import { isRoadBuildingType } from './BuildingPlacement';
+import { getCharterWallRepairCostMult } from '../CharterSystem';
 
 export function getFireProtectionRadius(b: BuildingInstance): number {
   const base = BUILDINGS[b.type].fireProtectionRadius ?? 0;
@@ -157,14 +158,26 @@ export function completeBuildingRepair(
 
 export const QUICK_REPAIR_COST: ResourceCost = { plank: 2, gold: 8 };
 
-export function getManualRepairCost(b: BuildingInstance): ResourceCost {
+export function getManualRepairCost(b: BuildingInstance, state?: GameState): ResourceCost {
+  const applyWallDiscount = (cost: ResourceCost): ResourceCost => {
+    if (!isWallBuildingType(b.type) || !state) return cost;
+    const mult = getCharterWallRepairCostMult(state);
+    if (mult >= 1) return cost;
+    const out: ResourceCost = {};
+    for (const [k, v] of Object.entries(cost) as [keyof ResourceCost, number | undefined][]) {
+      if (typeof v === 'number' && v > 0) {
+        out[k] = Math.max(1, Math.round(v * mult));
+      }
+    }
+    return out;
+  };
   if (isWallBuildingType(b.type) && !b.isDamaged && (b.condition ?? 100) >= 98 && isWallNeedingRepair(b)) {
-    return b.type === 'palisade' ? { log: 1, gold: 2 } : { stone: 1, gold: 3 };
+    return applyWallDiscount(b.type === 'palisade' ? { log: 1, gold: 2 } : { stone: 1, gold: 3 });
   }
-  if (b.isDamaged) return { plank: 2, stone: 1, gold: 8 };
+  if (b.isDamaged) return applyWallDiscount({ plank: 2, stone: 1, gold: 8 });
   const cond = b.condition ?? 100;
-  if (cond < 45) return { plank: 2, gold: 6 };
-  return { plank: 1, gold: 4 };
+  if (cond < 45) return applyWallDiscount({ plank: 2, gold: 6 });
+  return applyWallDiscount({ plank: 1, gold: 4 });
 }
 
 export function getArtisanRepairCost(b: BuildingInstance): ResourceCost {
@@ -182,7 +195,7 @@ export function repairDamagedBuilding(
   const b = state.buildings.find((x) => x.id === buildingId);
   if (!b || !needsBuildingRepair(b)) return false;
 
-  const cost = getManualRepairCost(b);
+  const cost = getManualRepairCost(b, state);
   if (!canAfford(state, cost)) {
     const parts: string[] = [];
     if (cost.log) parts.push(`${cost.log} 原木`);

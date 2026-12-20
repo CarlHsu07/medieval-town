@@ -8,6 +8,7 @@ import {
   createDefaultTradeState,
   pickFallbackTownName,
 } from '../simulation/GameState';
+import { ensureCharterState } from '../simulation/CharterSystem';
 import { compressStringToBase64, decompressBase64ToString } from './Compression';
 import {
   SaveSlotMeta,
@@ -622,6 +623,7 @@ function sanitizeLoadedState(state: GameState): GameState {
   state.economy.recastBatchCount ??= 1;
   state.economy.lastDaySalaries ??= 0;
   state.economy.unpaidSalaryDays ??= 0;
+  state.economy.lastWinterUnheated ??= false;
   if (state.economy.taxRatePct === undefined) {
     const lvlMap: Record<string, number> = {
       very_low: 50,
@@ -658,6 +660,7 @@ function sanitizeLoadedState(state: GameState): GameState {
   state.almanac.unlockedMilestones ??= ['hamlet'];
   state.almanac.unlockedAchievements ??= [];
   state.almanac.eventsLog ??= [];
+  ensureCharterState(state);
 
   // Filter out any unknown building types from corrupted or retired-schema saves
   const validBuildings = state.buildings.filter((b) => b && typeof b.type === 'string' && b.type in BUILDINGS);

@@ -514,6 +514,9 @@ export interface MoraleBreakdownSnapshot {
   inflationPenalty: number;
   crowdingPenalty: number;
   sanitationPenalty: number;
+  decreeMoraleDelta?: number;
+  unpaidSalaryPenalty?: number;
+  winterColdPenalty?: number;
   pillars: MoralePillarDetail[];
   netTarget: number;
 }
@@ -537,6 +540,7 @@ export interface EconomyState {
   recastBatchCount?: number; // user-adjustable manual/one-shot batch bars
   lastDaySalaries?: number; // gold paid daily for staffed public & administrative roles
   unpaidSalaryDays?: number; // consecutive days unable to cover full salaries
+  lastWinterUnheated?: boolean; // true if previous winter day ran out of heating fuel
   totalTaxCollected?: number;
   totalTradeGold?: number;
 }
@@ -746,6 +750,25 @@ export interface DefenseState {
   recentReports: string[];
 }
 
+export type CharterId =
+  | 'stone_masonry'
+  | 'crop_rotation'
+  | 'guild_charter'
+  | 'royal_passport'
+  | 'sanitation_act'
+  | 'standing_militia'
+  | 'double_courier'
+  | 'master_builders';
+
+export type DecreeId = 'relief_edict' | 'corvee_drive' | 'martial_austerity';
+
+export interface CharterState {
+  unlockedIds: CharterId[];
+  activeDecreeId?: DecreeId | null;
+  decreeCooldownDays?: number;
+  reliefSuspended?: boolean;
+}
+
 export interface GameState {
   schemaVersion: number;
   townName: string;
@@ -774,4 +797,5 @@ export interface GameState {
   trade?: TradeState;
   almanac?: AlmanacState;
   defense?: DefenseState;
+  charters?: CharterState;
 }

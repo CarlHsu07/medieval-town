@@ -17,6 +17,11 @@ import { tickTradeDaily } from './TradeSystem';
 import { tickAlmanacDaily, triggerSeasonalEvent } from './AlmanacSystem';
 import { tickDefenseDaily } from './DefenseSystem';
 import {
+  getCharterSanitationSickMult,
+  getDecreeTaxMult,
+  tickChartersDaily,
+} from './CharterSystem';
+import {
   BASE_TAX_PER_RESIDENT,
   getTotalFoodCount,
   getSafePantryBuffer,
@@ -30,6 +35,83 @@ import { computeDailySalariesSummary, getTownHallTaxMult, tickInflationDaily } f
 export * from './economy/EconomyWeatherAndTax';
 export * from './economy/EconomyMorale';
 export * from './economy/EconomyTreasury';
+
+function buildResidentsCountMap(state: GameState): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const t of state.townies) {
+    if (!t.homeBuildingId) continue;
+    map.set(t.homeBuildingId, (map.get(t.homeBuildingId) ?? 0) + 1);
+  }
+  return map;
+}
+
+function isCommercialTaxBuilding(type: string): boolean {
+  return (
+    type === 'market' ||
+    type === 'tavern' ||
+    type === 'bathhouse' ||
+    type === 'grand_plaza' ||
+    type === 'arena'
+  );
+}
+
+/**
+ * Shared daily tax & commerce revenue estimator used by both TaxModal preview
+ * and tickEconomy daily settlement (excluding clothes sold at market).
+ */
+export function estimateDailyTaxRevenue(
+  state: GameState,
+  taxRatePct = getEffectiveTaxRatePct(state),
+  includeClothesEstimate = true
+): number {
+  const pop = Math.max(1, state.townies.length);
+  const taxMult = Math.max(0, taxRatePct) / 100;
+  const townHallMult = getTownHallTaxMult(state);
+  const fairBonus = state.almanac?.activeEvent?.id === 'summer_fair' ? 1.35 : 1.0;
+  const festMult = (state.festivalBuffDays ?? 0) > 0 ? 1.15 : 1.0;
+  const decreeTaxMult = getDecreeTaxMult(state);
+  const residentsMap = buildResidentsCountMap(state);
+  let availClothes = state.resources.clothes ?? 0;
+  let total = 0;
+
+  for (const b of state.buildings) {
+    if (!b.isConstructed || b.isDamaged || b.isOnFire) continue;
+    const ageTaxMult = getAgeStageInfo(b.condition ?? 100).taxMult;
+    if (isHousingBuildingType(b.type)) {
+      if (taxRatePct <= 0) continue;
+      const residents = residentsMap.get(b.id) ?? 0;
+      if (residents <= 0) continue;
+      total += Math.max(
+        1,
+        Math.round(
+          residents *
+            BASE_TAX_PER_RESIDENT *
+            taxMult *
+            townHallMult *
+            ageTaxMult *
+            festMult *
+            decreeTaxMult
+        )
+      );
+    } else if (isCommercialTaxBuilding(b.type)) {
+      const def = BUILDINGS[b.type];
+      let bonus = Math.round(
+        ((def.dailyCommerceGold ?? 0) + (b.type === 'market' ? Math.floor(pop * 0.6) : 0)) *
+          ageTaxMult *
+          fairBonus *
+          festMult *
+          decreeTaxMult
+      );
+      if (includeClothesEstimate && b.type === 'market' && availClothes > 0) {
+        const sold = Math.min(availClothes, Math.max(1, Math.floor(pop / 4)));
+        availClothes -= sold;
+        bonus += Math.round(sold * 10 * fairBonus * decreeTaxMult);
+      }
+      total += bonus;
+    }
+  }
+  return total;
+}
 
 export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
   const pop = Math.max(1, state.townies.length);
@@ -74,6 +156,8 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
     const townHallMult = getTownHallTaxMult(state);
     const fairBonus = state.almanac?.activeEvent?.id === 'summer_fair' ? 1.35 : 1.0;
     const festMult = (state.festivalBuffDays ?? 0) > 0 ? 1.15 : 1.0;
+    const decreeTaxMult = getDecreeTaxMult(state);
+    const residentsMap = buildResidentsCountMap(state);
     let totalTax = 0;
 
     for (const b of state.buildings) {
@@ -81,12 +165,18 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       const ageTaxMult = getAgeStageInfo(b.condition ?? 100).taxMult;
       if (isHousingBuildingType(b.type)) {
         if (taxRatePct <= 0) continue;
-        const residents = state.townies.filter((t) => t.homeBuildingId === b.id).length;
+        const residents = residentsMap.get(b.id) ?? 0;
         if (residents <= 0) continue;
         const houseTax = Math.max(
           1,
           Math.round(
-            residents * BASE_TAX_PER_RESIDENT * taxMult * townHallMult * ageTaxMult * festMult
+            residents *
+              BASE_TAX_PER_RESIDENT *
+              taxMult *
+              townHallMult *
+              ageTaxMult *
+              festMult *
+              decreeTaxMult
           )
         );
         totalTax += houseTax;
@@ -96,24 +186,19 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
           text: `+${houseTax}g`,
           color: '#fde047',
         });
-      } else if (
-        b.type === 'market' ||
-        b.type === 'tavern' ||
-        b.type === 'bathhouse' ||
-        b.type === 'grand_plaza' ||
-        b.type === 'arena'
-      ) {
+      } else if (isCommercialTaxBuilding(b.type)) {
         const def = BUILDINGS[b.type];
         let bonus = Math.round(
           ((def.dailyCommerceGold ?? 0) + (b.type === 'market' ? Math.floor(pop * 0.6) : 0)) *
             ageTaxMult *
             fairBonus *
-            festMult
+            festMult *
+            decreeTaxMult
         );
         if (b.type === 'market' && (state.resources.clothes ?? 0) > 0) {
           const sold = Math.min(state.resources.clothes, Math.max(1, Math.floor(pop / 4)));
           state.resources.clothes -= sold;
-          bonus += Math.round(sold * 10 * fairBonus);
+          bonus += Math.round(sold * 10 * fairBonus * decreeTaxMult);
         }
         if (bonus > 0) {
           totalTax += bonus;
@@ -155,9 +240,8 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
         paidSalary = Math.floor(state.resources.gold);
         state.resources.gold = 0;
         state.economy.unpaidSalaryDays = (state.economy.unpaidSalaryDays ?? 0) + 1;
-        state.economy.happiness = Math.max(0, state.economy.happiness - 6);
         bus.emit('log:message', {
-          message: `⚠️ 國庫不足支付本日公職薪俸（需 ${salarySummary.totalDailySalary}💰），行政加成暫停且民心 -6！`,
+          message: `⚠️ 國庫不足支付本日公職薪俸（需 ${salarySummary.totalDailySalary}💰），行政加成暫停且本日民心 -6！`,
           category: 'alert',
         });
       }
@@ -245,6 +329,10 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       if (state.festivalBuffDays === 0) state.festivalTheme = undefined;
     }
 
+    const san = computeSanitationSummary(state);
+    const charterSickMult = getCharterSanitationSickMult(state);
+    const effectiveSickMult = san.sickRateMult * charterSickMult;
+
     // Winter heating consumption
     let winterHeated = true;
     if (getSeasonModifiers(state.season).winterHeating) {
@@ -276,24 +364,31 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       }
       if (heated < heatNeeded) {
         winterHeated = false;
-        state.economy.happiness = Math.max(0, state.economy.happiness - 8);
+        state.economy.lastWinterUnheated = true;
+        const coldSickProb = Math.min(0.65, 0.25 * effectiveSickMult);
         for (const t of state.townies) {
-          if (!t.isSick && (t.herbShieldDays ?? 0) <= 0 && Math.random() < 0.25) {
+          if (!t.isSick && (t.herbShieldDays ?? 0) <= 0 && Math.random() < coldSickProb) {
             t.isSick = true;
             t.sickDays = 0;
           }
         }
         bus.emit('log:message', {
-          message: '❄️ 冬季缺少木炭與原木取暖，居民受凍導致民心下降 (-8) 並可能染病！',
+          message: '❄️ 冬季缺少木炭與原木取暖，居民受凍導致本日民心下降 (-8) 並可能染病！',
           category: 'alert',
         });
+      } else {
+        state.economy.lastWinterUnheated = false;
       }
+    } else {
+      state.economy.lastWinterUnheated = false;
     }
 
-    // Sanitation sickness check + natural recovery progression
-    const san = computeSanitationSummary(state);
+    // Sanitation sickness check (applies sanitation sickRateMult & sanitation_act charter)
     if (san.sanitationPct < 55) {
-      const foulProb = Math.min(0.28, ((55 - san.sanitationPct) / 100) * 0.45);
+      const foulProb = Math.min(
+        0.55,
+        ((55 - san.sanitationPct) / 100) * 0.28 * effectiveSickMult
+      );
       for (const t of state.townies) {
         if (!t.isSick && (t.herbShieldDays ?? 0) <= 0 && Math.random() < foulProb) {
           t.isSick = true;
@@ -346,6 +441,7 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
     const hasPottery = (state.resources.pottery ?? 0) > 0;
     const basePotteryMult = hasPottery ? 0.5 : 1.0;
     const spoiledParts: string[] = [];
+    let potterySavedUnits = 0;
 
     for (const r of Object.keys(RESOURCES) as ResourceType[]) {
       const def = RESOURCES[r];
@@ -357,18 +453,24 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
         if (pool === 'grain' && hasGranary) vaultMult = 0.45;
         else if (pool === 'cellar' && hasCellar) vaultMult = 0.35;
         const effectiveMult = Math.max(0.25, basePotteryMult * vaultMult);
+        const withoutPotteryMult = Math.max(0.25, vaultMult);
         const surplus = stock - safeBuffer;
         const lost = Math.max(1, Math.floor(surplus * def.spoilRate * effectiveMult));
+        const lostWithoutPottery = Math.max(1, Math.floor(surplus * def.spoilRate * withoutPotteryMult));
+        if (hasPottery && lostWithoutPottery > lost) {
+          potterySavedUnits += lostWithoutPottery - lost;
+        }
         state.resources[r] = Math.max(safeBuffer, stock - lost);
         spoiledParts.push(`${def.name} -${lost}`);
       }
     }
     if (spoiledParts.length > 0) {
-      if (hasPottery && state.resources.pottery > 0) {
+      const consumedPottery = hasPottery && potterySavedUnits >= 2 && state.resources.pottery > 0;
+      if (consumedPottery) {
         state.resources.pottery -= 1;
       }
       const notes: string[] = [];
-      if (hasPottery) notes.push('🏺陶器保鮮');
+      if (consumedPottery) notes.push('🏺陶器保鮮');
       if (hasGranary) notes.push('🌾穀倉存儲');
       if (hasCellar) notes.push('🍷地窖冷藏');
       bus.emit('log:message', {
@@ -377,9 +479,11 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       });
     }
 
+    tickChartersDaily(state, bus);
     tickTradeDaily(state, bus);
     tickAlmanacDaily(state, bus);
     tickDefenseDaily(state, bus);
+    recalculateTargetHappiness(state);
 
     const foodAfter = getTotalFoodCount(state);
     if (state.economy.hungryCountThisDay > 0 && foodAfter === 0) {

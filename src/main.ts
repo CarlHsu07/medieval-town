@@ -42,6 +42,7 @@ import {
   tickDefense,
   toggleDefenseAlarm,
 } from './simulation/DefenseSystem';
+import { setActiveDecree, unlockCharter } from './simulation/CharterSystem';
 import {
   dispatchExpedition,
   executeManualTrade,
@@ -54,7 +55,7 @@ import {
   toggleRequestedResource,
 } from './simulation/TradeSystem';
 import { cancelTownieJob, tickTownies } from './simulation/TownieAI';
-import { tickEconomy } from './simulation/EconomySystem';
+import { recalculateTargetHappiness, tickEconomy } from './simulation/EconomySystem';
 import { gridCenterToWorld, worldToGridFloat } from './world/IsoMath';
 import { getTile, getTileDepositType, isInBounds } from './world/WorldMap';
 import { planRoadPath, planWallPath } from './world/Pathfinder';
@@ -608,6 +609,16 @@ function bootstrap(): void {
     },
     onRepairAllWalls: () => {
       repairDamagedWallsBatch(state, bus);
+    },
+    onUnlockCharter: (id) => {
+      const ok = unlockCharter(state, bus, id);
+      if (ok) recalculateTargetHappiness(state);
+      return ok;
+    },
+    onSetDecree: (id) => {
+      const ok = setActiveDecree(state, bus, id);
+      if (ok) recalculateTargetHappiness(state);
+      return ok;
     },
     onTogglePeaceMode: (peace) => {
       setPeaceMode(state, bus, peace);

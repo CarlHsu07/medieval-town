@@ -120,7 +120,9 @@ export function renderResourcesModal(
               ? `<span class="perish-badge" style="background:rgba(250,204,21,0.2);border-color:rgba(250,204,21,0.5);color:#fef08a">💤舒適</span>`
               : r === 'baskets' && v.qty > 0
                 ? `<span class="perish-badge" style="background:rgba(217,119,6,0.24);border-color:rgba(217,119,6,0.55);color:#fde68a">🧺運力×2</span>`
-                : '';
+                : r === 'carts' && v.qty > 0
+                  ? `<span class="perish-badge" style="background:rgba(234,179,8,0.24);border-color:rgba(250,204,21,0.55);color:#fef08a">🛞重運×3</span>`
+                  : '';
 
       return `
         <div class="res-card-row" data-res-row="${r}">

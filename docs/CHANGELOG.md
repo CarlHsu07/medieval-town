@@ -1,5 +1,18 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v3.6.0 (領主典章、城鎮政令與 12 項深層系統問題修復)
+- **Royal Charters & Decrees (`src/data/charters.ts` / `src/simulation/CharterSystem.ts` / `src/ui/modals/ChartersModal.ts`)**:
+  - 維持 `76` 建築 / `9` 分類 / `47` 物資；`GameState` 新增可選 `charters?: CharterState`（`unlockedIds`、`activeDecreeId`、`decreeCooldownDays`、`reliefSuspended`），`SaveManager.sanitizeLoadedState()` 自動補預設並清洗無效 ID。
+  - **8 項永久領主典章**（耗費金幣＋重鑄金條＋門檻）：`stone_masonry`（牆門 HP 上限 `+25%` 並同步既有城牆／修繕 `-20%`）、`crop_rotation`（地力耗損 `-30%`）、`guild_charter`（非農工藝產速 `+12%`）、`royal_passport`（商隊載量 `+25`／往返 `1` 天）、`sanitation_act`（染病率 `-25%`／澡堂潔淨 `+20%`）、`standing_militia`（軍餉 `-15%`／每逢 `day % 7 === 0` 全軍免耗軍糧）、`double_courier`（許願清單突破 `12 → 14`／商隊收購價 `+5%`）、`master_builders`（升級工期 `-20%`）。
+  - **3 項互斥城鎮政令**（2 天切換冷卻）：`relief_edict`（民心 `+6` / 日支 `12💰`，不足停效不變負數）、`corvee_drive`（建造／升級／產速 `+15%` / 民心 `-6`）、`martial_austerity`（守軍傷害與城牆減傷 `+15%` / 稅收 `-10%`）。
+  - `ChartersModal.ts` 採動態 `import()` 懶載分包並同時掛載於 `⚙️ 設定` 政務捷徑與 `🏆 王國年鑑` 頂部（`#top-bar` 維持精簡 4 按鈕）；新增成就 `charter_patron`（典章名城）與 `veteran_commander`（百戰不殆）。
+- **12 Verified Codebase Bug Fixes**:
+  - `EconomySystem.ts`：寒冬缺暖與污穢染病實際乘上 `san.sickRateMult * getCharterSanitationSickMult(state)`；新增 `EconomyState.lastWinterUnheated` 並將欠薪 (`-6`) 與寒冬 (`-8`) 移入 `computeDetailedMorale()` 避免每幀平滑抵消；抽出共用 `estimateDailyTaxRevenue()` 並以 `Map` 統計住宅人口；陶器保鮮改為節省 `>= 2` 單位才消耗 `1` 件。
+  - `TradeCaravanCore.ts` / `TradeExpeditions.ts` / `TradeSystem.ts` / `BuildingRecipesAndStorage.ts`：新增 `canBatchFitStoragePools()` 正確驗證專倉與通用倉溢流規則（阻擋通用貨物借用專倉空間）；復用 `EconomyTreasury.hasActiveExchequer()` 消除重複邏輯；抽出 `calcExpeditionEscortFee()` 排除傷兵並同步用於自動遠征；遠征 ID 改用 `allocateId(state, 'exp')` 並於返程超容時發出警報提示。
+  - `TownieLifeHandlers.ts`：`BUYING_HERBS` 改用 `addGoldCapped(state, bus, 3)`；`EATING` 非預扣備援改迭代全部 11 種 `FOOD_RESOURCE_KEYS`。
+  - `EconomyWeatherAndTax.ts`：`getToolsEfficiencyInfo()` 排除 `town_hall`、`church`、`herbary`、`barracks`、`watchtower`。
+  - `TaxModal.ts` / `ResourcesModal.ts` / `AlmanacModal.ts` / `WorkforceModal.ts` / `EconomyMorale.ts`：`renderLogModal` 補 `escapeHtml()`、對齊自動鑄條提示 `50%～95%`、補 `carts` 增益徽章、年鑑摘要卡補「擊退敵襲」與「造景數」、`WorkforceModal` 改用 `Map` 查詢、`faithPct` 統一為 `score / maxScore`。
+
 ## v3.5.0 (軍務操作體驗升級與 16 項深度健檢缺陷全清)
 - **Military UX Upgrades (`DefenseModal.ts` / `DefenseSystem.ts` / `InspectorPanel.ts` / `types.ts`)**:
   - `DefenseState` 新增可選 `rallyDir`（`north/south/east/west/null`），`BuildingInstance` 新增可選 `garrisonMode`（`archer_first/balanced/paused`）。

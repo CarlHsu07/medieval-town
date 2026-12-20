@@ -19,6 +19,12 @@ import { onTradingPostDeliveryArrived } from '../TradeSystem';
 import { consumeNearbyDeposit, getBuildingAccessTiles, getTile } from '../../world/WorldMap';
 import { findPathToAny } from '../../world/Pathfinder';
 import { advanceAlongPath, cancelTownieJob, getCropSiteModifiers, isBuildingIsolated, releaseDepletedMineWorkers } from './TownieCommon';
+import {
+  getCharterCraftSpeedMult,
+  getCharterCropWearMult,
+  getDecreeBuildSpeedMult,
+  getDecreeWorkSpeedMult,
+} from '../CharterSystem';
 
 export function handleTownieWorkState(
   state: GameState,
@@ -54,12 +60,13 @@ export function handleTownieWorkState(
           break;
         }
         const sickRate = townie.isSick ? 0.6 : 1.0;
+        const buildDecreeMult = getDecreeBuildSpeedMult(state);
         if (site.isUpgrading) {
           const upgDur = Math.max(4, site.upgradeDurationSec ?? 10);
           site.isWorking = true;
           site.upgradeProgress = Math.min(
             1,
-            (site.upgradeProgress ?? 0) + (dt / upgDur) * moodMult * toolsMult * sickRate
+            (site.upgradeProgress ?? 0) + (dt / upgDur) * moodMult * toolsMult * sickRate * buildDecreeMult
           );
           site.statusText = `⬆️ 升級施工中 (${Math.min(99, Math.floor((site.upgradeProgress ?? 0) * 100))}%)`;
           if (site.upgradeProgress >= 1) {
@@ -76,7 +83,7 @@ export function handleTownieWorkState(
         site.isWorking = true;
         site.constructionProgress = Math.min(
           1,
-          site.constructionProgress + (dt / buildDur) * moodMult * toolsMult * sickRate
+          site.constructionProgress + (dt / buildDur) * moodMult * toolsMult * sickRate * buildDecreeMult
         );
         site.statusText = `施工建造中 (${Math.min(99, Math.floor(site.constructionProgress * 100))}%)`;
 
@@ -99,7 +106,9 @@ export function handleTownieWorkState(
           }
           const def = BUILDINGS[wb.type];
           townie.state = 'CHOPPING';
-          townie.actionTimer = (def.recipe?.durationSec ?? 8) / (moodMult * (townie.isSick ? 0.6 : 1));
+          townie.actionTimer =
+            (def.recipe?.durationSec ?? 8) /
+            (moodMult * (townie.isSick ? 0.6 : 1) * getDecreeWorkSpeedMult(state));
           wb.isWorking = true;
           wb.statusText = '伐木作業中';
         }
@@ -113,7 +122,9 @@ export function handleTownieWorkState(
           cancelTownieJob(state, townie.id, index);
           break;
         }
-        const totalDur = (BUILDINGS[wb.type].recipe?.durationSec ?? 8) / (moodMult * (townie.isSick ? 0.6 : 1));
+        const totalDur =
+          (BUILDINGS[wb.type].recipe?.durationSec ?? 8) /
+          (moodMult * (townie.isSick ? 0.6 : 1) * getDecreeWorkSpeedMult(state));
         townie.actionTimer -= dt;
         wb.productionProgress = Math.max(0, Math.min(1, 1 - townie.actionTimer / totalDur));
 
@@ -164,7 +175,9 @@ export function handleTownieWorkState(
           }
           const durMult = usedArrow ? 1.0 : 1.6;
           townie.state = 'HUNTING';
-          townie.actionTimer = (baseDur * durMult) / (moodMult * toolsMult * (townie.isSick ? 0.6 : 1));
+          townie.actionTimer =
+            (baseDur * durMult) /
+            (moodMult * toolsMult * (townie.isSick ? 0.6 : 1) * getDecreeWorkSpeedMult(state));
           wb.isWorking = true;
           wb.statusText = usedArrow ? '🏹 林間射獵中' : '⚠️ 缺箭矢（陷阱狩獵 2 肉）';
         }
@@ -181,7 +194,7 @@ export function handleTownieWorkState(
         const durMult = townie.job?.usedArrow ? 1.0 : 1.6;
         const totalDur =
           ((BUILDINGS[wb.type].recipe?.durationSec ?? 9) * durMult) /
-          (moodMult * toolsMult * (townie.isSick ? 0.6 : 1));
+          (moodMult * toolsMult * (townie.isSick ? 0.6 : 1) * getDecreeWorkSpeedMult(state));
         townie.actionTimer -= dt;
         wb.productionProgress = Math.max(0, Math.min(1, 1 - townie.actionTimer / totalDur));
 
@@ -296,8 +309,11 @@ export function handleTownieWorkState(
 
           const levelMult = 1 + Math.max(0, (wb.level ?? 1) - 1) * 0.25;
           const sickRate = townie.isSick ? 0.6 : 1.0;
+          const craftCharterMult = !cropMod.isCrop && recipe.output ? getCharterCraftSpeedMult(state) : 1.0;
+          const workDecreeMult = getDecreeWorkSpeedMult(state);
           townie.state = 'WORKING';
-          townie.actionTimer = duration / (moodMult * toolsMult * levelMult * cropMod.speedMult * sickRate);
+          townie.actionTimer =
+            duration / (moodMult * toolsMult * levelMult * cropMod.speedMult * sickRate * craftCharterMult * workDecreeMult);
           wb.isWorking = true;
           wb.productionProgress = 0;
           wb.statusText = recipe.output
@@ -347,8 +363,11 @@ export function handleTownieWorkState(
         }
         const levelMult = 1 + Math.max(0, (wb.level ?? 1) - 1) * 0.25;
         const sickRate = townie.isSick ? 0.6 : 1.0;
+        const craftCharterMult = !cropMod.isCrop && recipe?.output ? getCharterCraftSpeedMult(state) : 1.0;
+        const workDecreeMult = getDecreeWorkSpeedMult(state);
         const totalDur =
-          (recipe?.durationSec ?? 6) / (moodMult * toolsMult * levelMult * cropMod.speedMult * sickRate);
+          (recipe?.durationSec ?? 6) /
+          (moodMult * toolsMult * levelMult * cropMod.speedMult * sickRate * craftCharterMult * workDecreeMult);
         townie.actionTimer -= dt;
         wb.productionProgress = Math.max(0, Math.min(1, 1 - townie.actionTimer / totalDur));
 
@@ -371,7 +390,8 @@ export function handleTownieWorkState(
                   color: '#86efac',
                 });
               } else {
-                const wear = (wb.pestDaysLeft ?? 0) > 0 ? 9 : state.weather === 'rain' ? 3 : 5;
+                const rawWear = (wb.pestDaysLeft ?? 0) > 0 ? 9 : state.weather === 'rain' ? 3 : 5;
+                const wear = Math.max(1, Math.round(rawWear * getCharterCropWearMult(state)));
                 wb.soilFertility = Math.max(0, curFert - wear);
               }
             }

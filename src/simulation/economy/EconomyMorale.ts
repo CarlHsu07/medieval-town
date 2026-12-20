@@ -7,6 +7,7 @@ import {
 import { getAgeStageInfo } from '../BuildingSystem';
 import { BUILDINGS } from '../ResourceDef';
 import { getDefenseSummary } from '../DefenseSystem';
+import { getCharterBathCleanMult, getDecreeMoraleDelta } from '../CharterSystem';
 import { FOOD_RESOURCE_KEYS, getEffectiveTaxRatePct, getTaxHappinessDelta } from './EconomyWeatherAndTax';
 
 export interface ServiceCategoryStatus {
@@ -104,7 +105,8 @@ export function computeSanitationSummary(state: GameState): SanitationSummary {
       const workingWorkers = Math.min(b.assignedWorkerIds.length, b.targetWorkers ?? 1);
       if (workingWorkers > 0) {
         const soapIn = (b.inputBuffer.soap ?? 0) > 0 || hasSoap;
-        bathClean += (soapIn ? 26 : 14) + Math.max(0, lvl - 1) * 8;
+        const rawBath = (soapIn ? 26 : 14) + Math.max(0, lvl - 1) * 8;
+        bathClean += Math.round(rawBath * getCharterBathCleanMult(state));
       }
     } else if (b.type === 'well') {
       wellClean += 6 + Math.max(0, lvl - 1) * 3;
@@ -375,6 +377,9 @@ export function computeDetailedMorale(state: GameState): MoraleBreakdownSnapshot
   const taxDelta = getTaxHappinessDelta(taxRate);
   const inflationPct = state.economy.inflationPct ?? 0;
   const inflationPenalty = inflationPct >= 15 ? Math.min(8, Math.floor((inflationPct - 10) / 7)) : 0;
+  const decreeMoraleDelta = getDecreeMoraleDelta(state);
+  const unpaidSalaryPenalty = (state.economy.unpaidSalaryDays ?? 0) > 0 ? 6 : 0;
+  const winterColdPenalty = state.season === 'winter' && state.economy.lastWinterUnheated ? 8 : 0;
 
   const baseHappiness = 50;
   const netRaw =
@@ -386,9 +391,12 @@ export function computeDetailedMorale(state: GameState): MoraleBreakdownSnapshot
     dailyGoodsScore +
     luxuryScore +
     faithScore +
-    entScore -
+    entScore +
+    decreeMoraleDelta -
     svc.penalty -
-    inflationPenalty;
+    inflationPenalty -
+    unpaidSalaryPenalty -
+    winterColdPenalty;
 
   const pillars: MoralePillarDetail[] = [
     {
@@ -443,7 +451,7 @@ export function computeDetailedMorale(state: GameState): MoraleBreakdownSnapshot
       label: '信仰庇佑',
       score: faithScore,
       maxScore: faithMax,
-      coveragePct: svc.faith.cap > 0 ? Math.round(svc.faith.ratio * 100) : 0,
+      coveragePct: Math.max(0, Math.min(100, Math.round((faithScore / faithMax) * 100))),
       summary:
         svc.faith.cap > 0
           ? `容量覆蓋 ${svc.faith.cap}/${svc.pop} (${Math.round(svc.faith.ratio * 100)}%)${candleBonus > 0 ? ' · 🕯️蠟燭供奉+' + candleBonus : ''}`
@@ -476,6 +484,9 @@ export function computeDetailedMorale(state: GameState): MoraleBreakdownSnapshot
     inflationPenalty,
     crowdingPenalty: svc.penalty,
     sanitationPenalty,
+    decreeMoraleDelta,
+    unpaidSalaryPenalty,
+    winterColdPenalty,
     pillars,
     netTarget: Math.max(0, Math.min(100, Math.round(netRaw))),
   };

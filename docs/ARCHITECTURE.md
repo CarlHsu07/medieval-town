@@ -1,6 +1,6 @@
 # 《中世紀小鎮 Medieval Town》完整技術架構與開發指南 (Architecture & Developer Spec)
 
-> 本文件整併原設計文件與 `v1.0–v3.5.0` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
+> 本文件整併原設計文件與 `v1.0–v3.6.0` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
 
 ---
 
@@ -9,10 +9,10 @@
 | 項目 | 說明 |
 | :--- | :--- |
 | **遊戲類型** | 2D 等角（2:1 Isometric）中世紀城鎮模擬經營與防衛遊戲 |
-| **技術架構** | Zero-Framework Vanilla **TypeScript**（全專案零 `any`、嚴格 `noUnusedLocals/Parameters`）+ **HTML5 Canvas 2D** + **Vite 5**（PWA 多 chunk 分包 ＋ `ManualModal` 按需動態載入） |
-| **核心規模** | **76 種建築（9 大目錄分類，含 6 種免老化裝飾造景）**、**47 種物資**、**軍事城防系統（4-bit 自動連通可升級木柵/石牆/城門、兵營3兵種內聯調整、箭塔駐防模式、四向集結令與一鍵修牆）**、**64–160 格 2× 擴展地形與分塊 3 段 LOD 渲染**、軍事／工坊自取優先物流與雙崗位輪班、自家遠征商隊與自動派遣、六大民心維度（含造景魅力光環）、衛生堆肥與公共澡堂、4 大專屬倉儲池、倍增金庫容量與公職薪俸制度 |
-| **部署模式** | 1) PWA 靜態站台（`dist/` + `sw.js` + `version.json`，含 `vendor-firestore` / `vendor-firebase-core` / `game-sprites` / 懶載 `ManualModal` 分包）<br/>2) 單檔離線版（`dist-single/index.html` via `vite-plugin-singlefile`） |
-| **品質把關** | `89` 項無頭模擬整合測試（`33` 測試套件 `node:test`）、嚴格型別檢查（`tsc --noEmit` 含 `noUnusedLocals/Parameters` ＋ `npm run typecheck:tests`）、`390×844` 行動端＋`1440×900` 電腦端雙視口 Playwright E2E 驗證 |
+| **技術架構** | Zero-Framework Vanilla **TypeScript**（全專案零 `any`、嚴格 `noUnusedLocals/Parameters`）+ **HTML5 Canvas 2D** + **Vite 5**（PWA 多 chunk 分包 ＋ `ManualModal` / `ChartersModal` 按需動態載入） |
+| **核心規模** | **76 種建築（9 大目錄分類，含 6 種免老化裝飾造景）**、**47 種物資**、**領主典章（8 項永久解鎖、金條消耗出口）與城鎮政令（3 項互斥切換、2 天冷卻）**、**軍事城防系統（4-bit 自動連通可升級木柵/石牆/城門、兵營3兵種內聯調整、箭塔駐防模式、四向集結令與一鍵修牆）**、**64–160 格 2× 擴展地形與分塊 3 段 LOD 渲染**、軍事／工坊自取優先物流與雙崗位輪班、自家遠征商隊與自動派遣、六大民心維度（含造景魅力光環）、衛生堆肥與公共澡堂、4 大專屬倉儲池、倍增金庫容量與公職薪俸制度 |
+| **部署模式** | 1) PWA 靜態站台（`dist/` + `sw.js` + `version.json`，含 `vendor-firestore` / `vendor-firebase-core` / `game-sprites` / 懶載 `ManualModal` & `ChartersModal` 分包）<br/>2) 單檔離線版（`dist-single/index.html` via `vite-plugin-singlefile`） |
+| **品質把關** | `98` 項無頭模擬整合測試（`34` 測試套件 `node:test`）、嚴格型別檢查（`tsc --noEmit` 含 `noUnusedLocals/Parameters` ＋ `npm run typecheck:tests`）、`390×844` 行動端＋`1440×900` 電腦端雙視口 Playwright E2E 驗證 |
 
 ---
 
@@ -162,19 +162,19 @@ medieval-town/
 | **城防 (`defense`)** | `palisade` 木柵牆、`stone_wall` 石城牆、`gatehouse` 城門、`barracks` 兵營、`watchtower` 箭塔哨所 |
 | **造景 (`decor`)** | `flower_bed` 花圃、`hedge` 修剪樹籬、`street_lamp` 鐵藝路燈、`banner_arch` 慶典旗門、`stone_fountain` 石雕噴泉、`statue` 英雄石像 |
 
-### 後續更新藍圖（v3.6.0+）
-- **v3.6.0**：領主典章與城鎮政令（金條消耗出口、長期被動加成與政令權衡）。
-- **v3.7.0**：地貌特色建築（河岸碼頭／水車灌溉／烽火台／邊境哨站）與年鑑體驗精雕。
+### 後續更新藍圖（v3.7.0+）
+- **v3.7.0**：地貌特色建築（河岸碼頭／水車灌溉／烽火台／邊境哨站）。
+- **v3.8.0**：城防敵種深化（攻城工兵）、外交買路、工匠熟練度與慶典互動。
 
 ---
 
 ## 5. 存檔壓縮、安全邊界與驗證發布流程
 
-- **Save Schema v3（`SaveManager.ts`）**：`packedTiles` 對**所有地形**的地下礦脈（含 `grass` 與 `forest`）一律輸出完整 4 元組 `[idx, amt, maxAmt, depositType]`，搭配 `runWithSlotLock` 同槽位非同步序列化寫入、`CLOCK_SKEW_TOLERANCE_MS` tie-breaking 及異常數值／未知建築過濾清洗；`v2.9.0` 及以前無 `defense` 存檔自動補齊並預設為 `peaceMode: true`（`v3.5.0` 新增可選欄位 `rallyDir` / `garrisonMode`，零破壞性變更）。
+- **Save Schema v3（`SaveManager.ts`）**：`packedTiles` 對**所有地形**的地下礦脈（含 `grass` 與 `forest`）一律輸出完整 4 元組 `[idx, amt, maxAmt, depositType]`，搭配 `runWithSlotLock` 同槽位非同步序列化寫入、`CLOCK_SKEW_TOLERANCE_MS` tie-breaking 及異常數值／未知建築過濾清洗；`v2.9.0` 及以前無 `defense` 存檔自動補齊並預設為 `peaceMode: true`；`v3.5.0` 新增可選欄位 `rallyDir` / `garrisonMode`；`v3.6.0` 新增可選 `charters`（`unlockedIds` / `activeDecreeId` / `decreeCooldownDays` / `reliefSuspended`，自動清洗無效 ID）與 `economy.lastWinterUnheated`，零破壞性變更。
 - **雲端安全備註（`FirebaseConfig.ts`）**：前端公開 Web SDK 設定屬於正常客戶端架構，Firestore Security Rules 必須強制限制 `request.auth != null && request.auth.uid == uid`，確保使用者僅能讀寫自身存檔。
 
 ```bash
-# 1. 執行模擬引擎整合測試 (89 tests / 33 suites) 與測試型別檢查
+# 1. 執行模擬引擎整合測試 (98 tests / 34 suites) 與測試型別檢查
 npm run typecheck:tests && npm test
 
 # 2. TypeScript 嚴格檢查 + 雙模式生產建置 (dist/ 與 dist-single/)
