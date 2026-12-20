@@ -1,5 +1,17 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v3.3.0 (零 `any` 型別安全、Phase 3B 模擬層全模組拆解與 Phase 4 PWA 分包＋動態載入)
+- **Zero-`any` Type Safety & Error Escaping**:
+  - 清除全專案（`src/` + `tests/`）剩餘 9 處 `any`：`SoundSynth.ts`（typed `webkitAudioContext`）、`FirebaseConfig.ts`（typed `ImportMeta`）、`LocalStore.ts`（`LegacySaveState`）、`CloudSync.ts` 與 `SaveModal.ts`（`catch (err: unknown)`）、`HudController.ts`（`unknown` ＋ `escapeHtml`）、`BuildingSystem.ts`（`keyof ResourceCost`）、`WorldMap.ts`（`readonly DepositType[]`）與 `TownieTasks.ts`/`TownieWorkHandlers.ts`（移除 `mineDeps as any`）。
+- **`SimIndex` Full Forwarding (`TownieTasks.ts`)**:
+  - 補齊 `tryDispatchHaulWithFallback` 全 5 處呼叫點、`releaseDepletedMineWorkers` 與 `freeCarrierCount` 對 `SimIndex` 的 O(1) 查詢使用。
+- **Phase 3B — Simulation Domain Decomposition (Re-export Barrels)**:
+  - `BuildingSystem.ts`（`1,903 → 6` 行 Barrel）拆分為 `src/simulation/building/{BuildingRecipesAndStorage,BuildingPlacement,BuildingUpgradeAndGrowth,BuildingHazards,BuildingHotspots}.ts`。
+  - `TradeSystem.ts`（`1,434 → 147` 行門面）拆分為 `src/simulation/trade/{TradeCaravanCore,TradeExpeditions}.ts`。
+  - `EconomySystem.ts`（`1,301 → 410` 行門面）拆分為 `src/simulation/economy/{EconomyWeatherAndTax,EconomyMorale,EconomyTreasury}.ts`。
+- **Phase 4 — PWA Code Splitting & Lazy Loading (`vite.config.ts` / `HudController.ts`)**:
+  - 在非 `SINGLEFILE` 建置中將 `firebase/firestore`、`firebase` Core 與 `src/render/sprites/` 拆分為獨立快取 chunks，並將 `ManualModal` 改為開啟時動態 `import()`（保留 `dist-single/index.html` 完整單檔離線版）。
+
 ## v3.2.0 (存檔礦脈無損修復、併發鎖與資安防線、敵襲戰果修正、SimIndex O(1) 索引與三大核心模組拆解)
 - **Critical Save/Load Mineral Vein Fix, Slot Lock & Sanitization (`SaveManager.ts`)**:
   - 修復 `grass` 與 `forest` 地塊地下礦脈（`stone`/`iron`/`gold`/`clay`）經 `exportStateJson` / `saveToSlot` 壓縮往返後遺失的嚴重 Bug：`packStateForSave()` 一律輸出完整 4 元組 `[idx, amt, maxAmt, depositType]`，`encodeTileChar()` 對非森林礦脈維持舊碼相容。

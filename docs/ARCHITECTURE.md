@@ -1,6 +1,6 @@
 # 《中世紀小鎮 Medieval Town》完整技術架構與開發指南 (Architecture & Developer Spec)
 
-> 本文件整併原設計文件與 `v1.0–v3.2.0` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
+> 本文件整併原設計文件與 `v1.0–v3.3.0` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
 
 ---
 
@@ -9,9 +9,9 @@
 | 項目 | 說明 |
 | :--- | :--- |
 | **遊戲類型** | 2D 等角（2:1 Isometric）中世紀城鎮模擬經營與防衛遊戲 |
-| **技術架構** | Zero-Framework Vanilla **TypeScript** + **HTML5 Canvas 2D** + **Vite 5** |
+| **技術架構** | Zero-Framework Vanilla **TypeScript**（全專案零 `any`、嚴格 `noUnusedLocals/Parameters`）+ **HTML5 Canvas 2D** + **Vite 5**（PWA 多 chunk 分包 ＋ `ManualModal` 按需動態載入） |
 | **核心規模** | **70 種建築（8 大目錄分類）**、**47 種物資**、**軍事城防系統（木柵/石牆/城門/兵營3兵種/箭塔駐防/敵襲威脅與和平切換）**、**64–160 格 2× 擴展地形與分塊 3 段 LOD 渲染**、軍事／工坊自取優先物流與雙崗位輪班、自家遠征商隊與自動派遣、六大民心維度、衛生堆肥與公共澡堂、4 大專屬倉儲池、倍增金庫容量與公職薪俸制度 |
-| **部署模式** | 1) PWA 靜態站台（`dist/` + `sw.js` + `version.json`）<br/>2) 單檔離線版（`dist-single/index.html` via `vite-plugin-singlefile`） |
+| **部署模式** | 1) PWA 靜態站台（`dist/` + `sw.js` + `version.json`，含 `vendor-firestore` / `vendor-firebase-core` / `game-sprites` / 懶載 `ManualModal` 分包）<br/>2) 單檔離線版（`dist-single/index.html` via `vite-plugin-singlefile`） |
 | **品質把關** | `80` 項無頭模擬整合測試（`31` 測試套件 `node:test`）、嚴格型別檢查（`tsc --noEmit` 含 `noUnusedLocals/Parameters` ＋ `npm run typecheck:tests`）、`390×844` 行動端＋`1440×900` 電腦端雙視口 Playwright E2E 驗證 |
 
 ---
@@ -34,7 +34,7 @@ medieval-town/
 │   │   ├── EventBus.ts         # 發布訂閱總線（hud:update, terrain:dirty, projectile:spawn, sound:play, log:message）
 │   │   ├── MessageLog.ts       # 歷史日誌佇列與分類篩選（alert/economy/production/info）
 │   │   ├── UpdateManager.ts    # /version.json 自動與手動版本比對、SW SKIP_WAITING 與清快取重載
-│   │   └── version.ts          # APP_VERSION (3.2.0) 與玩家向更新亮點（APP_RELEASE_HIGHLIGHTS）
+│   │   └── version.ts          # APP_VERSION (3.3.0) 與玩家向更新亮點（APP_RELEASE_HIGHLIGHTS）
 │   ├── data/                   # 模組化靜態定義表（自 ResourceDef.ts 拆出）
 │   │   ├── svgIcons.ts         # 17 組內嵌微像素物資圖示 SVG
 │   │   ├── resources.ts        # 47 種 RESOURCES 定義與重貨/輕貨/專倉分類集合
@@ -55,7 +55,13 @@ medieval-town/
 │   │   ├── SimIndex.ts         # 每 tick 輕量 O(1) 查詢索引（buildingsById、towniesById、freeCarriers）
 │   │   ├── GameState.ts        # 4 棟初始民宅（12 人：8 勞工+4 家眷）、擴增開局資源與 createDefaultDefenseState
 │   │   ├── SeasonSystem.ts     # 春/夏/秋/冬（每 4 天一季）與色票/林木/農田/火災加成係數
-│   │   ├── BuildingSystem.ts   # 藍圖擺放、placeWallBatch（支援石牆原地強化木柵）、立即吸收自產升級料與喚醒駐員、背景自主升級推進
+│   │   ├── BuildingSystem.ts   # 輕量 Re-export Barrel（轉接 building/*）
+│   │   ├── building/
+│   │   │   ├── BuildingRecipesAndStorage.ts # 配方切換、四大專倉、金庫上限與費用扣返
+│   │   │   ├── BuildingPlacement.ts         # 藍圖檢查、建置、築牆/道路批次、拆除與查詢
+│   │   │   ├── BuildingUpgradeAndGrowth.ts  # 升級、人力調整、背景成長推進與單項庫容
+│   │   │   ├── BuildingHazards.ts           # 消防望樓、火災延燒、建築老化與工匠修繕
+│   │   │   └── BuildingHotspots.ts          # 建築異常熱點掃描與季節慶典輪替
 │   │   ├── LogisticsManager.ts # 軍需自取優先（findMilitarySupplyJob）、自家原料自取（findOwnBuildingSupplyJob）、保留量對帳（reconcileLogisticsReservations）與倉庫整批供料優先
 │   │   ├── TownieAI.ts         # 輕量調度門面（Re-export Barrel，每 tick 建構 SimIndex 並委派 townie/*）
 │   │   ├── townie/
@@ -66,9 +72,16 @@ medieval-town/
 │   │   │   ├── TownieLabels.ts          # 居民狀態顯示標籤
 │   │   │   └── TownieShiftsAndDefense.ts # 錯班休假檢定、保護最後搬運工的替補防呆（pickReliefCoverBuilding）與警報疏散
 │   │   ├── DefenseSystem.ts    # 軍事總控（兵營訓練、箭塔駐防調度、城牆攻防、威脅度 85% 提前預警、raidsLost/raidsDefended 判定與贓物回收）
-│   │   ├── TradeSystem.ts      # 馬車驛站季節商隊、許願清單、自家遠征（含巡邏衛兵減免護衛費最高 65%）與自動派遣
+│   │   ├── TradeSystem.ts      # tickTradeDaily 與 trade/* Re-export 門面
+│   │   ├── trade/
+│   │   │   ├── TradeCaravanCore.ts # 外來商隊、許願清單、暫存、預覽成交與自動貿易規則
+│   │   │   └── TradeExpeditions.ts # 自家遠征、價格/護衛費與自動派遣策略
 │   │   ├── AlmanacSystem.ts    # 王國年鑑爵位評等、里程碑與城防成就解鎖（銅牆鐵壁 / 邊境破敵）
-│   │   └── EconomySystem.ts    # 日結算：稅收、士兵軍餉（computeDailySalariesSummary）、六大民心（dailyMax/dailyPct 對齊）與 tickDefenseDaily
+│   │   └── EconomySystem.ts    # tickEconomy 與 economy/* Re-export 門面
+│   │       └── economy/
+│   │           ├── EconomyWeatherAndTax.ts # 糧食安全量、天候、工具效率與稅率生產力
+│   │           ├── EconomyMorale.ts        # 服務容量、衛生評分、六大民心與住宅期待
+│   │           └── EconomyTreasury.ts      # 度支署通膨、公職/軍餉薪俸與金條重鑄
 │   ├── render/
 │   │   ├── TerrainCache.ts     # 16×16 分塊離屏地表快取（徹底避免 160×160 超出行動端 Canvas 上限，保留 2.8s 季節跨畫布漸層）
 │   │   ├── sprites/
@@ -92,7 +105,7 @@ medieval-town/
 │       ├── escapeHtml.ts       # HTML 跳脫與頭像 URL 白名單防護（防 XSS）
 │       ├── DialogManager.ts    # 彈窗／對話框進出動畫、確認/輸入/說明/丟棄對話框
 │       ├── InspectorPanel.ts   # 建築／村民／地塊檢視面板與事件綁定
-│       ├── HudController.ts    # HUD 頂部列、開局敵襲設定與 12 個視窗調度
+│       ├── HudController.ts    # HUD 頂部列、開局敵襲設定與 12 個視窗調度（ManualModal 懶載）
 │       └── modals/             # 固定高度可捲動視窗模組（TradeModal 改用 WeakMap 管理狀態）
 └── tests/
     ├── simulation.test.ts      # 主整合測試入口（含 31 個測試套件）
@@ -103,7 +116,7 @@ medieval-town/
 
 ---
 
-## 3. 核心模擬系統與規則（v2.0–v3.2.0 規格）
+## 3. 核心模擬系統與規則（v2.0–v3.3.0 規格）
 
 ### 3.1 真實平衡派與經濟財政系統
 1. **工具覆蓋率、消耗與維護（`getToolsEfficiencyInfo` / `getArtisanRepairCost`）**：工具依運作中產線比例提升效率（`1.00× / 1.07× / 1.15×`）；工匠保養／大修依據受損與年齡扣取木板、石材與金幣，可修復一般建築、戰損建築與受損城牆（同步補滿 `wallHp`）。
@@ -141,9 +154,8 @@ medieval-town/
 | **樞紐 (`hub`)** | `warehouse` 倉庫、`granary` 穀倉、`cellar` 地窖、`treasury_vault` 皇家金庫、`market` 市集、`trading_post` 馬車驛站、`exchequer` 度支財政署、`town_hall` 市政廳 |
 | **城防 (`defense`)** | `palisade` 木柵牆、`stone_wall` 石城牆、`gatehouse` 城門、`barracks` 兵營、`watchtower` 箭塔哨所 |
 
-### 後續更新藍圖（v3.2.0+）
+### 後續更新藍圖（v3.3.0+）
 - **⛲ 下一順位 — 裝飾與造景建築系統（`decor`）**：石雕噴泉、鮮花樹籬、路燈柱、城門牌樓等美化建築與環境魅力加成光環。
-- **🧩 進階模組拆解與 PWA 分包（可選）**：後續視規模拆解 `BuildingSystem` / `TradeSystem` / `EconomySystem`，並於非 `SINGLEFILE` 建置針對 `ManualModal` 與 `firebase` 導入 chunk 分割。
 
 ---
 

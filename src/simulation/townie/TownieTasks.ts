@@ -485,8 +485,11 @@ export function assignNextTask(state: GameState, townie: TownieInstance, bus?: E
         } else {
           // Help haul missing materials for own building upgrade directly (with warehouse fallback!)
           if (
-            tryDispatchHaulWithFallback(state, townie, (excl) =>
-              findOwnBuildingSupplyJob(state, townie, wb, excl)
+            tryDispatchHaulWithFallback(
+              state,
+              townie,
+              (excl) => findOwnBuildingSupplyJob(state, townie, wb, excl),
+              index
             )
           ) {
             return;
@@ -563,8 +566,11 @@ export function assignNextTask(state: GameState, townie: TownieInstance, bus?: E
         wb.statusText = '🏛️ 官員核計稅務、管理金庫與平抑通膨中';
       } else if (wb.type === 'barracks') {
         if (
-          tryDispatchHaulWithFallback(state, townie, (excl) =>
-            findMilitarySupplyJob(state, townie, wb, excl)
+          tryDispatchHaulWithFallback(
+            state,
+            townie,
+            (excl) => findMilitarySupplyJob(state, townie, wb, excl),
+            index
           )
         ) {
           return;
@@ -718,7 +724,7 @@ export function assignNextTask(state: GameState, townie: TownieInstance, bus?: E
             wb.y,
             wb.width,
             wb.height,
-            mineDeps as any,
+            mineDeps,
             3
           );
           if (summary.total <= 0) {
@@ -727,7 +733,7 @@ export function assignNextTask(state: GameState, townie: TownieInstance, bus?: E
         }
 
         if (depositExhausted) {
-          releaseDepletedMineWorkers(state, wb, bus);
+          releaseDepletedMineWorkers(state, wb, bus, index);
         } else if (!canStoreOut && out) {
           wb.statusText = '倉庫已滿，暫停生產';
         } else if (compostMissingHouse) {
@@ -740,8 +746,11 @@ export function assignNextTask(state: GameState, townie: TownieInstance, bus?: E
         } else if (!hasInputs) {
           wb.statusText = `等待原料: ${missingHint}`;
           if (
-            tryDispatchHaulWithFallback(state, townie, (excl) =>
-              findOwnBuildingSupplyJob(state, townie, wb, excl)
+            tryDispatchHaulWithFallback(
+              state,
+              townie,
+              (excl) => findOwnBuildingSupplyJob(state, townie, wb, excl),
+              index
             )
           ) {
             return;
@@ -778,13 +787,18 @@ export function assignNextTask(state: GameState, townie: TownieInstance, bus?: E
       wb?.type === 'church' ||
       wb?.type === 'cathedral';
     if (!keepStation) {
-      const freeCarrierCount = state.townies.filter(
-        (t) => (t.roleType ?? 'worker') === 'worker' && t.workBuildingId === null && !t.coverBuildingId
-      ).length;
+      const freeCarrierCount = index
+        ? index.freeCarriers.length
+        : state.townies.filter(
+            (t) => (t.roleType ?? 'worker') === 'worker' && t.workBuildingId === null && !t.coverBuildingId
+          ).length;
       if (
         freeCarrierCount === 0 &&
-        tryDispatchHaulWithFallback(state, townie, (excl) =>
-          findSiteSupplyJob(state, townie, excl)
+        tryDispatchHaulWithFallback(
+          state,
+          townie,
+          (excl) => findSiteSupplyJob(state, townie, excl),
+          index
         )
       ) {
         return;
@@ -794,8 +808,11 @@ export function assignNextTask(state: GameState, townie: TownieInstance, bus?: E
 
   // 3. Logistics hauling (with source fallback)
   if (
-    tryDispatchHaulWithFallback(state, townie, (excl) =>
-      findBestHaulJob(state, townie, { excludeSrcIds: excl })
+    tryDispatchHaulWithFallback(
+      state,
+      townie,
+      (excl) => findBestHaulJob(state, townie, { excludeSrcIds: excl }),
+      index
     )
   ) {
     return;

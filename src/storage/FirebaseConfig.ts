@@ -2,8 +2,9 @@ import { FirebaseApp, getApps, initializeApp } from 'firebase/app';
 import { Auth, GoogleAuthProvider, getAuth } from 'firebase/auth';
 import { Firestore, getFirestore } from 'firebase/firestore';
 
+type ViteImportMeta = ImportMeta & { env?: Record<string, string | undefined> };
 const env: Record<string, string | undefined> =
-  (typeof import.meta !== 'undefined' && (import.meta as any).env) || {};
+  (typeof import.meta !== 'undefined' && (import.meta as ViteImportMeta).env) || {};
 
 export const FIREBASE_CONFIG = {
   apiKey: env.VITE_FIREBASE_API_KEY || 'AIzaSyCOTIvROCuOfdjlmVi5ZwYlvIyiPlM7XdM',

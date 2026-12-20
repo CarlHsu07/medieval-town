@@ -1,8 +1,8 @@
-export const APP_VERSION = '3.2.0';
+export const APP_VERSION = '3.3.0';
 
 export const APP_RELEASE_HIGHLIGHTS = [
-  '⛏️ 修復存讀檔地下礦脈遺失重大 Bug：修正 grass / forest 地塊上的石礦、鐵礦、金礦與黏土儲量在壓縮存檔後被清空的問題，全 5 種地形與 64–160 格地圖往返 100% 完整保留！',
-  '🛡️ 存檔併發保護、XSS 資安防護與時鐘偏移防線：新增同槽位非同步序列化佇列避免雲端舊覆寫新、跳脫所有使用者與城鎮名稱 HTML 輸出並過濾危險頭像連結；強化異常／舊版存檔清洗與跨裝置時鐘偏移排序。',
-  '⚔️ 敵襲勝敗戰果、贓物回收與避水生怪修正：山賊攜贓逃離邊境將正確計入失守（raidsLost），攔截擊殺則經金庫上限回收 60% 金幣與物資；修正邊境水域雙向避水搜尋、巡邏半徑決定性與日用器物民心百分比分母對齊。',
-  '🧩 模擬層 O(1) 索引與核心模組重構：新增 SimIndex 消除每 tick 重複線性掃描，並在不影響舊存檔與效能下將 SpriteBank、TownieAI 與 HudController 門面化拆解為清晰領域子模組，同時開啟嚴格未使用變數檢查與測試型別驗證。',
+  '🧹 全專案零 any 型別斷言與嚴格型別防護：徹底清除 src/ 與 tests/ 剩餘 9 處 any 轉型（涵蓋 SoundSynth、FirebaseConfig、LocalStore、CloudSync、SaveModal、HudController、BuildingSystem 與礦脈查詢），並對登入失敗訊息補齊 escapeHtml 防護。',
+  '🏗️ Phase 3B 核心模擬層全面模組化重構：將 BuildingSystem（1,903 行）、TradeSystem（1,434 行）、EconomySystem（1,301 行）拆解為 building/、trade/、economy/ 領域子模組，原檔保留 Re-export Barrel，維持 100% 舊存檔與外部 API 相容。',
+  '⚡ SimIndex O(1) 查詢完整貫通：補齊 TownieTasks 各分支與工地支援對 freeCarriers 及 tryDispatchHaulWithFallback 的索引下傳，進一步降低多人口城鎮每 tick 計算開銷。',
+  '📦 Phase 4 PWA 分包與按需載入：將 Firebase Firestore/Core 與精靈貼圖拆分為獨立快取 chunk，並將遊戲百科手冊（ManualModal）改為開啟時動態載入，主應用體積大幅縮小超過 60%，同時完整保留 dist-single 單檔離線版！',
 ];

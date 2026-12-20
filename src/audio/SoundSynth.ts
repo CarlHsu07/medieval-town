@@ -64,7 +64,8 @@ export class SoundSynth {
   private ensureContext(): AudioContext | null {
     if (!this.enabled || this.volume <= 0.001) return null;
     if (!this.ctx && typeof window !== 'undefined') {
-      const Ctor = window.AudioContext || (window as any).webkitAudioContext;
+      const win = window as Window & { webkitAudioContext?: typeof AudioContext };
+      const Ctor = window.AudioContext || win.webkitAudioContext;
       if (Ctor) this.ctx = new Ctor();
     }
     if (this.ctx && this.ctx.state === 'suspended') {

@@ -293,8 +293,9 @@ export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps)
         await preserveModalScrollAsync(content, () => renderSaveModal(content, deps));
         deps.onRefreshHomeContinue();
       }
-    } catch (err: any) {
-      deps.onLog('alert', `Google 登入失敗：${err?.message ?? '請稍後再試'}`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : '請稍後再試';
+      deps.onLog('alert', `Google 登入失敗：${msg}`);
     }
   });
 

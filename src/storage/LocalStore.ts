@@ -171,7 +171,16 @@ export async function migrateLegacyLocalStorage(): Promise<void> {
         continue;
       }
 
-      const parsed = JSON.parse(raw) as { meta?: SaveSlotMeta; state?: any };
+      interface LegacySaveState {
+        townName?: string;
+        mapSize?: number;
+        difficulty?: SaveSlotMeta['difficulty'];
+        day?: number;
+        townies?: unknown[];
+        resources?: { gold?: number };
+        economy?: { happiness?: number };
+      }
+      const parsed = JSON.parse(raw) as { meta?: Partial<SaveSlotMeta>; state?: LegacySaveState };
       if (!parsed?.state) continue;
 
       const stateJson = JSON.stringify(parsed.state);

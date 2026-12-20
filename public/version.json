@@ -1,5 +1,5 @@
 {
-  "version": "3.2.0",
+  "version": "3.3.0",
   "releasedAt": "2026-12-20",
-  "notes": "修復存讀檔地下礦脈遺失 Bug、強化同槽位雲端存檔序列化與異常清洗、補齊 XSS escapeHtml 防護、修復敵襲勝敗判定/戰利品回收/避水生怪與日用器物百分比、新增 SimIndex O(1) 索引並完成 SpriteBank / TownieAI / HudController 模組化拆解"
+  "notes": "完成全專案零 any 型別強化與登入錯誤 XSS 跳脫、BuildingSystem / TradeSystem / EconomySystem 模組化拆解（Phase 3B）、SimIndex 索引完整貫通、PWA Firebase/Sprites 分包與 ManualModal 動態按需載入（Phase 4）"
 }

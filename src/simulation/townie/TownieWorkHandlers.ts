@@ -387,7 +387,7 @@ export function handleTownieWorkState(
                 wb.y,
                 wb.width,
                 wb.height,
-                mineDeps as any,
+                mineDeps,
                 out.amount,
                 3
               );

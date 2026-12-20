@@ -69,10 +69,14 @@ export async function signInWithGoogle(): Promise<CloudUserSummary | null> {
   try {
     const res = await signInWithPopup(clients.auth, clients.googleProvider);
     return toUserSummary(res.user);
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code)
+        : '';
     if (
-      err?.code === 'auth/popup-blocked' ||
-      err?.code === 'auth/operation-not-supported-in-this-environment'
+      code === 'auth/popup-blocked' ||
+      code === 'auth/operation-not-supported-in-this-environment'
     ) {
       await signInWithRedirect(clients.auth, clients.googleProvider);
       return null;

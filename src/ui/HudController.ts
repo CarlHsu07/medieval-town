@@ -67,7 +67,7 @@ import { renderSaveModal } from './modals/SaveModal';
 import { renderSettingsModal } from './modals/SettingsModal';
 import { renderLogModal, renderTaxModal } from './modals/TaxModal';
 import { renderBuildCatalogModal } from './modals/BuildCatalogModal';
-import { ManualChapter, renderManualModal } from './modals/ManualModal';
+import type { ManualChapter } from './modals/ManualModal';
 import { renderDefenseModal } from './modals/DefenseModal';
 
 export interface HudCallbacks {
@@ -329,10 +329,11 @@ export class HudController {
         this.sound.playClick();
         try {
           await signInWithGoogle();
-        } catch (err: any) {
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : '無法完成登入，請稍後再試。';
           this.openConfirmDialog({
             title: '⚠️ Google 登入失敗',
-            body: err?.message ?? '無法完成登入，請稍後再試。',
+            body: escapeHtml(msg),
             confirmLabel: '確定',
             onConfirm: () => {},
           });
@@ -1041,18 +1042,30 @@ export class HudController {
         onPlayClick: () => this.sound.playClick(),
       });
     } else if (this.activeModal === 'manual') {
-      renderManualModal(content, {
-        getChapter: () => this.manualChapter,
-        setChapter: (ch) => {
-          this.manualChapter = ch;
-        },
-        getSearch: () => this.manualSearch,
-        setSearch: (q) => {
-          this.manualSearch = q;
-        },
-        onClose: () => this.closeModal(),
-        onPlayClick: () => this.sound.playClick(),
-      });
+      content.classList.add('modal-wide', 'modal-fixed-height');
+      content.innerHTML = `<div class="modal-header"><h3>📘 遊戲百科手冊</h3><button class="insp-close" id="modal-close-btn">✕</button></div><div class="modal-scroll-body"><div class="setting-sub" style="padding:12px">載入百科手冊中...</div></div>`;
+      content.querySelector('#modal-close-btn')?.addEventListener('click', () => this.closeModal());
+      import('./modals/ManualModal')
+        .then(({ renderManualModal }) => {
+          if (this.activeModal !== 'manual') return;
+          renderManualModal(content, {
+            getChapter: () => this.manualChapter,
+            setChapter: (ch) => {
+              this.manualChapter = ch;
+            },
+            getSearch: () => this.manualSearch,
+            setSearch: (q) => {
+              this.manualSearch = q;
+            },
+            onClose: () => this.closeModal(),
+            onPlayClick: () => this.sound.playClick(),
+          });
+        })
+        .catch(() => {
+          if (this.activeModal !== 'manual') return;
+          const body = content.querySelector('.modal-scroll-body');
+          if (body) body.textContent = '無法載入手冊模組，請重新整理後再試。';
+        });
     } else if (this.activeModal === 'tax') {
       renderTaxModal(
         content,

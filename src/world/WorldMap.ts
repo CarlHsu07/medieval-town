@@ -475,7 +475,7 @@ export function getNearbyDepositSummary(
   gy: number,
   w: number,
   h: number,
-  deposits: DepositType | DepositType[],
+  deposits: DepositType | readonly DepositType[],
   radius = 3
 ): { total: number; max: number; tiles: number } {
   const allowed = Array.isArray(deposits) ? deposits : [deposits];
@@ -508,7 +508,7 @@ export function consumeNearbyDeposit(
   gy: number,
   w: number,
   h: number,
-  deposits: DepositType | DepositType[],
+  deposits: DepositType | readonly DepositType[],
   amount: number,
   radius = 3
 ): { ok: boolean; depleted: boolean } {
