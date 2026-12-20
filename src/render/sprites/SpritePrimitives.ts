@@ -202,7 +202,6 @@ export function drawPixelIsoBox(
   wallTex: TextureKind,
   topColor = '#c4b496'
 ): void {
-  const t0 = isoPt(ax, ay, gx, gy, baseElev);
   const r0 = isoPt(ax, ay, gx + w, gy, baseElev);
   const b0 = isoPt(ax, ay, gx + w, gy + h, baseElev);
   const l0 = isoPt(ax, ay, gx, gy + h, baseElev);
@@ -278,4 +277,31 @@ export function drawPixelDoor(ctx: CanvasRenderingContext2D, x: number, y: numbe
   ctx.fillRect(x + Math.floor(w / 2), y, 1, h);
   ctx.fillStyle = '#eab308';
   ctx.fillRect(x + w - 2, y + Math.floor(h / 2), 1, 1);
+}
+
+export function drawPixelWindow(ctx: CanvasRenderingContext2D, x: number, y: number, lit = true): void {
+  ctx.fillStyle = '#3b2412';
+  ctx.fillRect(x - 1, y - 1, 6, 7);
+  ctx.fillStyle = lit ? '#facc15' : '#4a6073';
+  ctx.fillRect(x, y, 4, 5);
+  ctx.fillStyle = '#3b2412';
+  ctx.fillRect(x + 2, y, 1, 5);
+  ctx.fillRect(x, y + 2, 4, 1);
+  if (lit) {
+    ctx.fillStyle = '#fef9c3';
+    ctx.fillRect(x, y, 1, 1);
+  }
+}
+
+export function drawPixelChimney(ctx: CanvasRenderingContext2D, x: number, y: number, h = 14): void {
+  ctx.fillStyle = '#2a1b10';
+  ctx.fillRect(x - 4, y - h - 1, 8, h + 2);
+  for (let py = 0; py < h; py++) {
+    for (let px = -3; px < 3; px++) {
+      ctx.fillStyle = (px + py) % 3 === 0 ? '#5c4b42' : px < 0 ? '#8c7669' : '#705d52';
+      ctx.fillRect(x + px, y - h + py, 1, 1);
+    }
+  }
+  ctx.fillStyle = '#241710';
+  ctx.fillRect(x - 3, y - h, 6, 1);
 }

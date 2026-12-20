@@ -5,6 +5,7 @@ import {
   signOutGoogle,
 } from '../../storage/CloudSync';
 import { preserveModalScrollAsync } from './modalUtils';
+import { escapeHtml, sanitizeImageUrl } from '../escapeHtml';
 import {
   isCloudSyncConfigured,
   isSingleFileOfflineProtocol,
@@ -96,13 +97,14 @@ function renderCloudBannerHtml(): string {
       </div>
     `;
   }
+  const safeAvatarUrl = sanitizeImageUrl(user.photoURL);
   return `
     <div class="cloud-sync-box connected">
       <div class="cloud-user-row">
-        ${user.photoURL ? `<img class="cloud-avatar" src="${user.photoURL}" alt="" referrerpolicy="no-referrer" />` : '<span style="font-size:20px">👤</span>'}
+        ${safeAvatarUrl ? `<img class="cloud-avatar" src="${safeAvatarUrl}" alt="" referrerpolicy="no-referrer" />` : '<span style="font-size:20px">👤</span>'}
         <div>
-          <div><strong>${user.displayName}</strong> <span class="sync-badge synced">已連線</span></div>
-          <div class="cloud-sync-sub">${user.email}</div>
+          <div><strong>${escapeHtml(user.displayName)}</strong> <span class="sync-badge synced">已連線</span></div>
+          <div class="cloud-sync-sub">${escapeHtml(user.email)}</div>
         </div>
       </div>
       <div class="cloud-user-actions">
@@ -148,7 +150,7 @@ export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps)
   const setBtnSpinner = (btn: HTMLButtonElement, label: string) => {
     btn.disabled = true;
     btn.classList.remove('is-success');
-    btn.innerHTML = `<span class="btn-spinner"></span>${label}`;
+    btn.innerHTML = `<span class="btn-spinner"></span>${escapeHtml(label)}`;
   };
 
   const setBtnDone = (
@@ -160,9 +162,9 @@ export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps)
   ) => {
     if (ok) {
       btn.classList.add('is-success');
-      btn.innerHTML = `✓ ${okText}`;
+      btn.innerHTML = `✓ ${escapeHtml(okText)}`;
     } else {
-      btn.innerHTML = failText;
+      btn.innerHTML = escapeHtml(failText);
     }
     window.setTimeout(() => {
       if (!btn.isConnected) return;
@@ -174,20 +176,23 @@ export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps)
 
   const renderRow = (slotId: string, defaultLabel: string, allowOverwrite: boolean) => {
     const m = metas[slotId];
-    const info = buildSlotMetaText(m);
-    const slotTitle = m ? `🏰 ${m.townName || '橡木谷鎮'} · ${defaultLabel}` : defaultLabel;
+    const info = escapeHtml(buildSlotMetaText(m));
+    const safeLabel = escapeHtml(defaultLabel);
+    const slotTitle = m
+      ? `🏰 ${escapeHtml(m.townName || '橡木谷鎮')} · ${safeLabel}`
+      : safeLabel;
     const badge = m ? formatSyncBadge(m) : '';
     const canUploadLocal = Boolean(
       cloudUser && m && (m.syncStatus === 'local' || m.syncStatus === 'pending')
     );
     return `
-      <div class="save-slot" data-slot-row="${slotId}" data-default-label="${defaultLabel}">
+      <div class="save-slot" data-slot-row="${slotId}" data-default-label="${safeLabel}">
         <div class="save-slot-info">
           <div class="save-slot-title">${slotTitle} ${badge}</div>
           <div class="save-slot-sub">${info}</div>
         </div>
         <div class="save-slot-btns">
-          ${allowOverwrite && canSaveCurrent ? `<button class="btn-small" data-save-slot="${slotId}" data-label="${defaultLabel}">存檔</button>` : ''}
+          ${allowOverwrite && canSaveCurrent ? `<button class="btn-small" data-save-slot="${slotId}" data-label="${safeLabel}">存檔</button>` : ''}
           ${canUploadLocal ? `<button class="btn-small" data-upload-slot="${slotId}" title="上傳至 Google 雲端">☁️ 上傳</button>` : ''}
           ${m ? `<button class="btn-small btn-primary" data-load-slot="${slotId}">讀檔</button>` : ''}
           ${m && allowDelete ? `<button class="btn-small btn-danger" data-del-slot="${slotId}">刪除</button>` : ''}
@@ -223,7 +228,10 @@ export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps)
     const titleEl = row.querySelector<HTMLElement>('.save-slot-title');
     const subEl = row.querySelector<HTMLElement>('.save-slot-sub');
     if (titleEl) {
-      const slotTitle = m ? `🏰 ${m.townName || '橡木谷鎮'} · ${defaultLabel}` : defaultLabel;
+      const safeLabel = escapeHtml(defaultLabel);
+      const slotTitle = m
+        ? `🏰 ${escapeHtml(m.townName || '橡木谷鎮')} · ${safeLabel}`
+        : safeLabel;
       const badge = m ? formatSyncBadge(m) : '';
       titleEl.innerHTML = `${slotTitle} ${badge}`;
     }

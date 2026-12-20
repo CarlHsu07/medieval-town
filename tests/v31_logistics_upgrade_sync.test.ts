@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { EventBus } from '../src/core/EventBus';
-import { GameState } from '../src/core/types';
+import { GameState, MapSizePreset } from '../src/core/types';
 import {
   completeBuildingConstruction,
   placeBuilding,
@@ -29,9 +29,9 @@ import { StoredSaveRecord } from '../src/storage/LocalStore';
 import { IsoSortable, isStrictlyBehind, sortIsometricItems } from '../src/world/IsoSort';
 import { getTile } from '../src/world/WorldMap';
 
-function makeFlatTestState(size = 64): GameState {
+function makeFlatTestState(size: MapSizePreset = 64): GameState {
   const state = createInitialGameState({
-    mapSize: size as any,
+    mapSize: size,
     terrain: 'plains',
     difficulty: 'easy',
     peaceMode: true,

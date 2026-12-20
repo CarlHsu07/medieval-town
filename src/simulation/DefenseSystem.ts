@@ -22,6 +22,17 @@ import {
   isTileWalkableForRaider,
 } from '../world/WorldMap';
 import { allocateId, createDefaultDefenseState } from './GameState';
+import { addGoldCapped } from './BuildingSystem';
+import { SimIndex, buildSimIndex, lookupBuilding } from './SimIndex';
+
+function hashStringId(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
 
 const SOLDIER_CLASSES: SoldierClass[] = ['archer', 'swordsman', 'heavy_guard'];
 
@@ -473,13 +484,14 @@ function stepEntityAlongPath(
 
 function getPreferredArmorSupplyBuilding(
   state: GameState,
-  s: SoldierUnit
+  s: SoldierUnit,
+  index?: SimIndex
 ): BuildingInstance | undefined {
   if (s.stationBuildingId) {
-    const tower = state.buildings.find((b) => b.id === s.stationBuildingId);
+    const tower = lookupBuilding(state, s.stationBuildingId, index);
     if (tower) return tower;
   }
-  return state.buildings.find((b) => b.id === s.barracksId) ?? state.buildings[0];
+  return lookupBuilding(state, s.barracksId, index) ?? state.buildings[0];
 }
 
 function fireShot(
@@ -488,7 +500,8 @@ function fireShot(
   s: SoldierUnit,
   target: RaiderUnit,
   damage: number,
-  color: string
+  color: string,
+  index?: SimIndex
 ): void {
   const fromGx = s.x + 0.5;
   const fromGy = s.y + 0.5;
@@ -498,10 +511,14 @@ function fireShot(
   // Archer arrow consumption check
   let finalDmg = damage;
   if (s.soldierClass === 'archer') {
-    const supplyB = getPreferredArmorSupplyBuilding(state, s);
-    const hasArrow = supplyB
-      ? consumeSupplyItem(state, supplyB, 'arrows', 1)
-      : (state.resources.arrows ?? 0) > 0 && ((state.resources.arrows -= 1), true);
+    const supplyB = getPreferredArmorSupplyBuilding(state, s, index);
+    let hasArrow = false;
+    if (supplyB) {
+      hasArrow = consumeSupplyItem(state, supplyB, 'arrows', 1);
+    } else if ((state.resources.arrows ?? 0) > 0) {
+      state.resources.arrows -= 1;
+      hasArrow = true;
+    }
     if (!hasArrow) {
       finalDmg = Math.max(6, Math.round(damage * 0.55));
     }
@@ -509,7 +526,7 @@ function fireShot(
     // Melee gear wear
     s.gearDurability = Math.max(0, (s.gearDurability ?? 100) - 4);
     if (s.gearDurability <= 20) {
-      const supplyB = getPreferredArmorSupplyBuilding(state, s);
+      const supplyB = getPreferredArmorSupplyBuilding(state, s, index);
       if (supplyB && consumeSupplyItem(state, supplyB, 'sword', 1)) {
         s.gearDurability = 100;
       }
@@ -520,7 +537,7 @@ function fireShot(
   bus.emit('projectile:spawn', { fromGx, fromGy, toGx, toGy, color });
 }
 
-function tickSoldiers(state: GameState, bus: EventBus, dt: number): void {
+function tickSoldiers(state: GameState, bus: EventBus, dt: number, index: SimIndex): void {
   const def = ensureDefenseState(state, false);
   const infirmary = state.buildings.find(
     (b) => b.type === 'infirmary' && b.isConstructed && !b.isDamaged && !b.isOnFire
@@ -533,7 +550,7 @@ function tickSoldiers(state: GameState, bus: EventBus, dt: number): void {
     const spec = SOLDIER_SPECS[s.soldierClass];
 
     if (s.state === 'WOUNDED' || s.state === 'HEALING') {
-      const destBuilding = infirmary ?? state.buildings.find((b) => b.id === s.barracksId) ?? state.buildings[0];
+      const destBuilding = infirmary ?? lookupBuilding(state, s.barracksId, index) ?? state.buildings[0];
       if (!destBuilding) {
         s.hp = Math.min(s.maxHp, s.hp + 5 * dt);
         if (s.hp >= s.maxHp * 0.9) s.state = s.stationBuildingId ? 'GARRISON' : 'PATROL';
@@ -566,7 +583,7 @@ function tickSoldiers(state: GameState, bus: EventBus, dt: number): void {
 
     // Stationed on watchtower
     if (s.state === 'GARRISON' && s.stationBuildingId) {
-      const tower = state.buildings.find((b) => b.id === s.stationBuildingId);
+      const tower = lookupBuilding(state, s.stationBuildingId, index);
       if (!tower || !tower.isConstructed || tower.isDamaged) {
         s.stationBuildingId = null;
         s.state = 'PATROL';
@@ -599,7 +616,7 @@ function tickSoldiers(state: GameState, bus: EventBus, dt: number): void {
           }
         }
         if (best) {
-          fireShot(state, bus, s, best, Math.round(spec.attackDamage * 1.2), '#fde047');
+          fireShot(state, bus, s, best, Math.round(spec.attackDamage * 1.2), '#fde047', index);
           s.attackCooldown = spec.attackCooldownSec * 0.9;
         }
       }
@@ -629,7 +646,8 @@ function tickSoldiers(state: GameState, bus: EventBus, dt: number): void {
             s,
             targetRaider,
             spec.attackDamage,
-            s.soldierClass === 'archer' ? '#fbbf24' : '#f8fafc'
+            s.soldierClass === 'archer' ? '#fbbf24' : '#f8fafc',
+            index
           );
           s.attackCooldown = spec.attackCooldownSec;
         }
@@ -651,10 +669,10 @@ function tickSoldiers(state: GameState, bus: EventBus, dt: number): void {
     // Ambient patrol around barracks / gates
     s.state = 'PATROL';
     if (s.path.length === 0 && state.tick % 45 === 0) {
-      const barracks = state.buildings.find((b) => b.id === s.barracksId) ?? state.buildings[0];
+      const barracks = lookupBuilding(state, s.barracksId, index) ?? state.buildings[0];
       if (barracks) {
         s.patrolAngle = ((s.patrolAngle ?? 0) + 1.1) % (Math.PI * 2);
-        const radius = 3.5 + (state.nextEntityId % 3);
+        const radius = 3.5 + (hashStringId(s.id) % 3);
         const tx = Math.max(1, Math.min(state.mapSize - 2, Math.round(barracks.x + barracks.width * 0.5 + Math.cos(s.patrolAngle) * radius)));
         const ty = Math.max(1, Math.min(state.mapSize - 2, Math.round(barracks.y + barracks.height * 0.5 + Math.sin(s.patrolAngle) * radius)));
         if (isTileWalkable(state, tx, ty)) {
@@ -721,19 +739,23 @@ function plunderBuilding(state: GameState, bus: EventBus, b: BuildingInstance, r
     state.resources.gold -= goldSteal;
     r.lootCarriedGold += goldSteal;
   }
-  // Steal up to 4 units of food or goods
+  // Steal up to 4 units of food or goods and track exact resources stolen for recovery on defeat
   const targets: ResourceType[] = ['bread', 'ale', 'cheese', 'sausage', 'iron_goods', 'pottery', 'tools'];
   let goodsStolen = 0;
+  r.lootGoodsMap ??= {};
   for (const res of targets) {
     const avail = state.resources[res] ?? 0;
     if (avail > 0) {
       const take = Math.min(avail, 4 - goodsStolen);
       state.resources[res] = avail - take;
+      r.lootGoodsMap[res] = (r.lootGoodsMap[res] ?? 0) + take;
       goodsStolen += take;
       if (goodsStolen >= 4) break;
     }
   }
   r.lootCarriedGoods += goodsStolen;
+  const defState = ensureDefenseState(state, false);
+  defState.raidPlunderCount = (defState.raidPlunderCount ?? 0) + 1;
   b.condition = Math.max(15, (b.condition ?? 100) - 24);
   if (b.condition <= 40) b.isDamaged = true;
 
@@ -753,7 +775,7 @@ function plunderBuilding(state: GameState, bus: EventBus, b: BuildingInstance, r
   });
 }
 
-function tickRaiders(state: GameState, bus: EventBus, dt: number): void {
+function tickRaiders(state: GameState, bus: EventBus, dt: number, index: SimIndex): void {
   const def = ensureDefenseState(state, false);
   if (def.raiders.length === 0) {
     if (def.raidActive) {
@@ -765,9 +787,17 @@ function tickRaiders(state: GameState, bus: EventBus, dt: number): void {
   for (let i = def.raiders.length - 1; i >= 0; i--) {
     const r = def.raiders[i];
     if (r.hp <= 0) {
-      // Drop half of any stolen loot back into town treasury on defeat
+      // Recover 60% of any stolen gold and goods back into town treasury/storage on defeat
       if (r.lootCarriedGold > 0) {
-        state.resources.gold = (state.resources.gold ?? 0) + Math.ceil(r.lootCarriedGold * 0.6);
+        addGoldCapped(state, bus, Math.ceil(r.lootCarriedGold * 0.6));
+      }
+      if (r.lootGoodsMap) {
+        for (const [resKey, amt] of Object.entries(r.lootGoodsMap)) {
+          if (amt && amt > 0) {
+            const res = resKey as ResourceType;
+            state.resources[res] = (state.resources[res] ?? 0) + Math.ceil(amt * 0.6);
+          }
+        }
       }
       bus.emit('floating:spawn', {
         gx: r.x + 0.5,
@@ -786,6 +816,9 @@ function tickRaiders(state: GameState, bus: EventBus, dt: number): void {
     if (r.retreating) {
       const exitPt = getEdgeExitPoint(state, r.x, r.y);
       if (Math.hypot(r.x - exitPt.x, r.y - exitPt.y) <= 1.2) {
+        if (r.lootCarriedGold > 0 || r.lootCarriedGoods > 0) {
+          def.raidEscapedWithLootCount = (def.raidEscapedWithLootCount ?? 0) + 1;
+        }
         def.raiders.splice(i, 1);
         continue;
       }
@@ -835,7 +868,7 @@ function tickRaiders(state: GameState, bus: EventBus, dt: number): void {
 
     // Move toward target building or siege blocking wall
     let targetB = r.targetBuildingId
-      ? state.buildings.find((b) => b.id === r.targetBuildingId) ?? null
+      ? lookupBuilding(state, r.targetBuildingId, index) ?? null
       : null;
     if (!targetB) {
       targetB = findNearestPlunderTarget(state, r.x, r.y);
@@ -917,16 +950,28 @@ function destroyBreachedWall(state: GameState, bus: EventBus, wall: BuildingInst
 
 function finishRaid(state: GameState, bus: EventBus): void {
   const def = ensureDefenseState(state, false);
+  const escapedWithLoot = def.raidEscapedWithLootCount ?? 0;
+  const plunderCount = def.raidPlunderCount ?? 0;
   def.raidActive = false;
   def.alarmActive = false;
   def.threatLevel = 12;
-  def.raidsDefended += 1;
-  if (state.almanac) {
-    state.almanac.raidsDefended = (state.almanac.raidsDefended ?? 0) + 1;
+  def.raidEscapedWithLootCount = 0;
+  def.raidPlunderCount = 0;
+
+  if (escapedWithLoot > 0) {
+    def.raidsLost += 1;
+    const msg = `🏴 襲擾失守：${escapedWithLoot} 名山賊攜贓逃離邊境（共遭掠 ${plunderCount} 處，累計失守 ${def.raidsLost} 次）。`;
+    addReport(def, `第 ${state.day} 天：${msg}`);
+    bus.emit('log:message', { message: msg, category: 'alert' });
+  } else {
+    def.raidsDefended += 1;
+    if (state.almanac) {
+      state.almanac.raidsDefended = (state.almanac.raidsDefended ?? 0) + 1;
+    }
+    const msg = `🛡️ 山賊襲擾已被成功擊退！共守禦成功 ${def.raidsDefended} 次。`;
+    addReport(def, `第 ${state.day} 天：${msg}`);
+    bus.emit('log:message', { message: msg, category: 'production' });
   }
-  const msg = `🛡️ 山賊襲擾已被成功擊退！共守禦成功 ${def.raidsDefended} 次。`;
-  addReport(def, `第 ${state.day} 天：${msg}`);
-  bus.emit('log:message', { message: msg, category: 'production' });
   bus.emit('hud:update');
 }
 
@@ -941,6 +986,8 @@ export function spawnRaidWave(
   def.raidWaveCount += 1;
   def.raidActive = true;
   def.raidDayStarted = state.day;
+  def.raidPlunderCount = 0;
+  def.raidEscapedWithLootCount = 0;
 
   const pop = state.townies.length;
   const diffMult = state.difficulty === 'easy' ? 0.75 : state.difficulty === 'hard' ? 1.35 : 1.0;
@@ -970,15 +1017,29 @@ export function spawnRaidWave(
       sy = Math.max(1, Math.min(max, mid + offset));
     }
 
-    // Nudge off water if needed
+    // Bidirectional + inward nudge off water tiles so spawns don't clamp repeatedly at the map border
     if (!isTileWalkableForRaider(state, sx, sy)) {
-      for (let rad = 1; rad <= 12; rad++) {
-        const cx = Math.max(1, Math.min(max, sx + (dir === 'east' || dir === 'west' ? 0 : rad)));
-        const cy = Math.max(1, Math.min(max, sy + (dir === 'north' || dir === 'south' ? 0 : rad)));
-        if (isTileWalkableForRaider(state, cx, cy)) {
-          sx = cx;
-          sy = cy;
-          break;
+      const horizEdge = dir === 'north' || dir === 'south';
+      const inwardStep = dir === 'north' || dir === 'west' ? 1 : -1;
+      let found = false;
+      for (let depth = 0; depth <= 6 && !found; depth++) {
+        for (let rad = 1; rad <= 12 && !found; rad++) {
+          for (const sign of [1, -1]) {
+            const cx = Math.max(
+              1,
+              Math.min(max, sx + (horizEdge ? sign * rad : inwardStep * depth))
+            );
+            const cy = Math.max(
+              1,
+              Math.min(max, sy + (horizEdge ? inwardStep * depth : sign * rad))
+            );
+            if (isTileWalkableForRaider(state, cx, cy)) {
+              sx = cx;
+              sy = cy;
+              found = true;
+              break;
+            }
+          }
         }
       }
     }
@@ -1011,6 +1072,7 @@ export function spawnRaidWave(
       attackCooldown: 0,
       lootCarriedGold: 0,
       lootCarriedGoods: 0,
+      lootGoodsMap: {},
       retreating: false,
     });
   }
@@ -1036,7 +1098,13 @@ export function tickDefenseDaily(state: GameState, bus: EventBus): void {
     const supplyB = getPreferredArmorSupplyBuilding(state, s);
     let fed = false;
     for (const r of MILITARY_RATION_PRIORITY) {
-      if (supplyB ? consumeSupplyItem(state, supplyB, r, spec.dailyFood) : (state.resources[r] ?? 0) >= spec.dailyFood && ((state.resources[r] -= spec.dailyFood), true)) {
+      if (supplyB) {
+        if (consumeSupplyItem(state, supplyB, r, spec.dailyFood)) {
+          fed = true;
+          break;
+        }
+      } else if ((state.resources[r] ?? 0) >= spec.dailyFood) {
+        state.resources[r] -= spec.dailyFood;
         fed = true;
         break;
       }
@@ -1078,9 +1146,8 @@ export function tickDefenseDaily(state: GameState, bus: EventBus): void {
   const summary = getDefenseSummary(state);
   const wealthFactor = Math.min(18, (state.resources.gold ?? 0) * 0.008 + state.townies.length * 0.45);
   const diffBonus = state.difficulty === 'easy' ? -3 : state.difficulty === 'hard' ? 6 : 1;
-  const terrainBonus = 0; // borderlands handled via base pace
   const deterrence = summary.totalDeterrence * 0.35 + summary.watchtowerCount * 2;
-  const gain = Math.max(6, Math.round(7 + wealthFactor + diffBonus + terrainBonus - deterrence * 0.35));
+  const gain = Math.max(6, Math.round(7 + wealthFactor + diffBonus - deterrence * 0.35));
 
   def.threatLevel = Math.min(100, def.threatLevel + gain);
   if (def.threatLevel >= 85 && def.raidWarningDays === 0) {
@@ -1100,12 +1167,13 @@ export function tickDefenseDaily(state: GameState, bus: EventBus): void {
 
 export function tickDefense(state: GameState, bus: EventBus, dt: number): void {
   const def = ensureDefenseState(state, false);
+  const index = buildSimIndex(state);
   tickBarracksTraining(state, bus, dt);
   if (state.tick % 10 === 0) {
     rebalanceSoldierGarrisons(state);
   }
-  tickSoldiers(state, bus, dt);
+  tickSoldiers(state, bus, dt, index);
   if (def.raiders.length > 0 || def.raidActive) {
-    tickRaiders(state, bus, dt);
+    tickRaiders(state, bus, dt, index);
   }
 }

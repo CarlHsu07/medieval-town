@@ -116,6 +116,8 @@ export function createDefaultDefenseState(peaceMode = false, graceDays = 6): Def
     raidActive: false,
     raidDayStarted: undefined,
     raidWaveCount: 0,
+    raidPlunderCount: 0,
+    raidEscapedWithLootCount: 0,
     raidsDefended: 0,
     raidsLost: 0,
     soldiers: [],

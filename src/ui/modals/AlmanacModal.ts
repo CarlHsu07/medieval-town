@@ -4,6 +4,7 @@ import {
   TOWN_MILESTONES,
   getCurrentTownTitle,
 } from '../../simulation/AlmanacSystem';
+import { escapeHtml } from '../escapeHtml';
 
 export function renderAlmanacModal(
   content: HTMLElement,
@@ -17,7 +18,7 @@ export function renderAlmanacModal(
 
   const eventBanner = alm?.activeEvent
     ? `<div class="update-banner" style="background:rgba(66,44,24,0.85);border-color:var(--gold);margin-bottom:8px">
-         <div><strong>${alm.activeEvent.title}</strong>（剩 ${alm.activeEvent.daysLeft} 天）<br/><small>${alm.activeEvent.desc}</small></div>
+         <div><strong>${escapeHtml(alm.activeEvent.title)}</strong>（剩 ${alm.activeEvent.daysLeft} 天）<br/><small>${escapeHtml(alm.activeEvent.desc)}</small></div>
        </div>`
     : '';
 
@@ -53,7 +54,7 @@ export function renderAlmanacModal(
         (e) => `
           <div class="log-item">
             <span class="log-day">第${e.year}年 第${e.day}天</span>
-            <span>${e.text}</span>
+            <span>${escapeHtml(e.text)}</span>
           </div>
         `
       )
@@ -62,7 +63,7 @@ export function renderAlmanacModal(
   content.classList.add('modal-wide', 'modal-fixed-height');
   content.innerHTML = `
     <div class="modal-header">
-      <h3>🏆 ${state.townName || '橡木谷鎮'} · ${title.title}</h3>
+      <h3>🏆 ${escapeHtml(state.townName || '橡木谷鎮')} · ${title.title}</h3>
       <button class="insp-close" id="modal-close-btn">✕</button>
     </div>
     <div class="modal-sticky-top">

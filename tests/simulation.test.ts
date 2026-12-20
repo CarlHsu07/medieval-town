@@ -459,7 +459,7 @@ describe('v1.5 Worker Pause & v1.9 Timed Building Upgrade', () => {
     for (let i = 0; i < 450; i++) {
       tickEnvironmentRegrowth(state, 0.1, bus);
       tickTownies(state, bus, 0.1);
-      if (bakery.level === 2) break;
+      if ((bakery.level as number) === 2) break;
     }
     assert.equal(bakery.level, 2);
     assert.equal(bakery.isUpgrading, false);
@@ -674,7 +674,7 @@ describe('v1.8.0 optimizations, seasons, fire watchtower & custom caps', () => {
     state.prevDaySnapshot = { plank: 10 };
     state.dayProgress = 0.99;
     tickEconomy(state, bus, 1.0);
-    assert.equal(state.dailyNetDelta.plank, 5);
+    assert.equal(state.dailyNetDelta?.plank, 5);
   });
 });
 
@@ -712,7 +712,7 @@ describe('v1.9.0 blueprints, staggered rest, building aging & repair_workshop', 
     const bus = new EventBus();
     const state = makeTestState();
     // Staggered initial energy across starter townies
-    const energies = new Set(state.townies.map((t) => Math.round(t.energy)));
+    const energies = new Set(state.townies.map((t) => Math.round(t.energy ?? 0)));
     assert.ok(energies.size >= 3, 'Townies should start with staggered energy levels');
 
     const tired = state.townies[0];
@@ -1034,7 +1034,7 @@ describe('v2.1.0 3x3 Festive Landmarks, Seasonal Auto-Rotation, Tavern Side-Dish
     tickEconomy(state, bus, 1.0);
     assert.equal(state.season, 'summer');
     const arena = state.buildings.find((b) => b.type === 'arena')!;
-    assert.equal(getActiveRecipe(arena)?.id, 'arena_joust');
+    assert.equal((getActiveRecipe(arena) as { id?: string } | undefined)?.id, 'arena_joust');
 
     // Run ticks: tavern consumes ale + sausage, arena consumes sword/armor, festival_pillar runs passively, cathedral blesses townies
     const swordBefore = state.resources.sword;
@@ -1272,8 +1272,8 @@ describe('v2.4.0 Trade Overhaul (Direct Sell + Auto-Haul, Lv1-3 Upgrades, Multi-
     // Per-item auto-trade toggle preserves thresholds while pausing execution
     setAutoTradeRule(state, bus, 'plank', { sellAbove: 20 });
     assert.equal(toggleAutoTradeRuleEnabled(state, bus, 'plank'), false);
-    assert.equal(state.trade.rules.plank?.sellAbove, 20);
-    assert.equal(state.trade.rules.plank?.enabled, false);
+    assert.equal(state.trade!.rules.plank?.sellAbove, 20);
+    assert.equal(state.trade!.rules.plank?.enabled, false);
   });
 
   it('sells warehouse stock directly, allows multiple trades, hauls & pays on arrival, and departs on buyout or grace timeout', () => {
@@ -1299,24 +1299,24 @@ describe('v2.4.0 Trade Overhaul (Direct Sell + Auto-Haul, Lv1-3 Upgrades, Multi-
     assert.equal(executeTradeCart(state, bus, { sell: { plank: 4 }, buy: { iron_ore: 2 } }, merchant.id), true);
     assert.equal(getPendingDeliveryQty(state, 'plank'), 4);
     // Merchant does NOT leave immediately because stock > 0!
-    assert.equal(state.trade.activeMerchants?.length, 1);
+    assert.equal(state.trade!.activeMerchants?.length, 1);
     assert.equal(merchant.selling[0].stock, 3);
 
     // 2. Second trade with same merchant works; buying out remaining stock marks awaitingDeparture
     assert.equal(executeTradeCart(state, bus, { sell: { plank: 2 }, buy: { iron_ore: 3 } }, merchant.id), true);
     assert.equal(getPendingDeliveryQty(state, 'plank'), 6);
     assert.equal(merchant.awaitingDeparture, true);
-    assert.equal(state.trade.activeMerchants?.length, 1, 'Waits for pending plank delivery before leaving');
+    assert.equal(state.trade!.activeMerchants?.length, 1, 'Waits for pending plank delivery before leaving');
 
     // 3. Townies haul pending planks -> paid on arrival -> merchant departs when last batch arrives
     const goldBeforeHaul = state.resources.gold;
     for (let i = 0; i < 450; i++) {
       tickTownies(state, bus, 0.15);
-      if ((state.trade.activeMerchants?.length ?? 0) === 0) break;
+      if (((state.trade!.activeMerchants?.length ?? 0) as number) === 0) break;
     }
     assert.equal(getPendingDeliveryQty(state, 'plank'), 0);
     assert.equal(state.resources.gold, goldBeforeHaul + 72);
-    assert.equal(state.trade.activeMerchants?.length, 0, 'Merchant departs cleanly once all pending deliveries arrive');
+    assert.equal(state.trade!.activeMerchants?.length, 0, 'Merchant departs cleanly once all pending deliveries arrive');
 
     // 4. Anti-stuck grace deadline cancels stalled deliveries
     const stalledMerchant = spawnVisitingMerchant(state, 'miner');
@@ -1328,7 +1328,7 @@ describe('v2.4.0 Trade Overhaul (Direct Sell + Auto-Haul, Lv1-3 Upgrades, Multi-
     assert.equal(stalledMerchant.awaitingDeparture, true, 'Enters 1-day grace period on departureDay');
     state.day = stalledMerchant.departureDay + 1;
     tickTradeDaily(state, bus);
-    assert.equal(state.trade.activeMerchants?.length, 0, 'Force departs after 1-day grace deadline');
+    assert.equal(state.trade!.activeMerchants?.length, 0, 'Force departs after 1-day grace deadline');
     assert.equal(getPendingDeliveryQty(state), 0);
   });
 });
@@ -1516,7 +1516,7 @@ describe('v2.5.0 Auto-Bridges, Town Naming & Food Pre-Deduction', () => {
 
     tickTownies(state, bus, 0.1);
     assert.equal(eater.state, 'WALK_TO_EAT');
-    assert.equal(eater.job?.preDeducted, true);
+    assert.equal((eater.job as { preDeducted?: boolean } | null)?.preDeducted, true);
     assert.equal(state.resources.bread, 4, 'Food should be deducted immediately when heading to eat');
     assert.equal(getTotalFoodCount(state), 4);
 
@@ -2160,12 +2160,12 @@ describe('v2.8.0 Pathfinding Recovery, Multi-Housing, Doubling Vaults, Salaries,
     const stoneBefore = state.resources.stone;
     assert.equal(dispatchExpedition(state, bus, { sell: { bread: 10 }, buy: { iron_ore: 12, stone: 10 } }), true);
     assert.equal(state.resources.bread, 40);
-    assert.equal(state.trade.activeExpeditions?.length, 1);
+    assert.equal(state.trade!.activeExpeditions?.length, 1);
 
     // Advance 2 days -> expedition arrives home with income + ore
     state.day += 2;
     tickTradeDaily(state, bus);
-    assert.equal(state.trade.activeExpeditions?.length, 0);
+    assert.equal(state.trade!.activeExpeditions?.length, 0);
     assert.equal(state.resources.iron_ore, ironBefore + 12);
     assert.equal(state.resources.stone, stoneBefore + 10);
   });
@@ -2256,12 +2256,12 @@ describe('v2.9.0 Handcart System (Wheelwright/Carts) & Auto-Expedition Dispatch'
 
     // Available gold above reserve = 20 (< base escort fee 25) -> blocked to protect reserve
     assert.equal(tryDispatchAutoExpeditions(state, bus), false);
-    assert.equal(state.trade.activeExpeditions?.length ?? 0, 0);
+    assert.equal(state.trade!.activeExpeditions?.length ?? 0, 0);
 
     // Give enough treasury above reserve -> dispatches sell surplus + buy ore while keeping >= minReserveGold
     state.resources.gold = 800;
     assert.equal(tryDispatchAutoExpeditions(state, bus), true);
-    assert.equal(state.trade.activeExpeditions?.length, 1);
+    assert.equal(state.trade!.activeExpeditions?.length, 1);
     assert.ok(state.resources.gold >= 200, 'Gold after auto-expedition must remain >= minReserveGold');
     assert.ok(state.resources.bread < 90, 'Surplus bread was packed for sale');
 
@@ -2274,6 +2274,7 @@ describe('v2.9.0 Handcart System (Wheelwright/Carts) & Auto-Expedition Dispatch'
 
 import './v3_defense_and_shifts.test';
 import './v31_logistics_upgrade_sync.test';
+import './v32_fixes_and_refactor.test';
 
 
 

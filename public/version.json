@@ -1,5 +1,5 @@
 {
-  "version": "3.1.0",
-  "releasedAt": "2026-12-07",
-  "notes": "徹底修正背景升級卡住與保留量外洩、軍事與工坊自取物資優先權重構、等角排序 O(N log N) 與縮放 3 段 LOD 效能優化、頂部控制列精簡並收納至設定選單、存檔／返回首頁／首頁繼續智慧即時雲端同步"
+  "version": "3.2.0",
+  "releasedAt": "2026-12-20",
+  "notes": "修復存讀檔地下礦脈遺失 Bug、強化同槽位雲端存檔序列化與異常清洗、補齊 XSS escapeHtml 防護、修復敵襲勝敗判定/戰利品回收/避水生怪與日用器物百分比、新增 SimIndex O(1) 索引並完成 SpriteBank / TownieAI / HudController 模組化拆解"
 }

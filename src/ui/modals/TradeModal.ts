@@ -346,13 +346,16 @@ function buildExpeditionFooterShell(state: GameState, cart: TradeCart): string {
   `;
 }
 
+const tradeModalDepsMap = new WeakMap<HTMLElement, TradeModalDeps>();
+const tradeModalDelegatedBound = new WeakSet<HTMLElement>();
+
 export function renderTradeModal(content: HTMLElement, deps: TradeModalDeps): void {
-  (content as any).__tradeDeps = deps;
-  if (!(content as any).__tradeDelegatedBound) {
-    (content as any).__tradeDelegatedBound = true;
+  tradeModalDepsMap.set(content, deps);
+  if (!tradeModalDelegatedBound.has(content)) {
+    tradeModalDelegatedBound.add(content);
     content.addEventListener('click', (ev) => {
       const target = ev.target as HTMLElement | null;
-      const curDeps = (content as any).__tradeDeps as TradeModalDeps | undefined;
+      const curDeps = tradeModalDepsMap.get(content);
       if (!curDeps) return;
 
       const helpBtn = target?.closest<HTMLButtonElement>('#btn-trade-help');

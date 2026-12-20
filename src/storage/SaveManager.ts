@@ -70,11 +70,28 @@ export async function initSaveStorage(): Promise<void> {
   await migrateLegacyLocalStorage();
 }
 
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+const slotLocks = new Map<string, Promise<unknown>>();
+
+function runWithSlotLock<T>(slotId: string, fn: () => Promise<T>): Promise<T> {
+  const prev = slotLocks.get(slotId) ?? Promise.resolve();
+  const next = prev.catch(() => undefined).then(fn);
+  slotLocks.set(slotId, next);
+  return next.finally(() => {
+    if (slotLocks.get(slotId) === next) {
+      slotLocks.delete(slotId);
+    }
+  });
+}
+
 function encodeTileChar(t: TileData): string {
   if (t.terrain === 'water') return 'w';
   if (t.terrain === 'forest') return 'f';
   if (t.terrain === 'clay' || t.depositType === 'clay') return 'c';
-  if (t.terrain === 'stone') {
+  if (t.terrain === 'stone' || t.depositType === 'stone' || t.depositType === 'iron' || t.depositType === 'gold') {
     if (t.depositType === 'iron') return 'i';
     if (t.depositType === 'gold') return 'o';
     return 's';
@@ -119,13 +136,12 @@ function packStateForSave(state: GameState): Record<string, unknown> {
     }
     if (tile.depositType) {
       const defAmt = defaultDepositReserve(tile.depositType, tile.variant);
-      const amt = Math.max(0, Math.round(tile.depositAmount ?? defAmt));
-      const maxAmt = Math.max(amt, Math.round(tile.depositMax ?? defAmt));
-      if (tile.terrain === 'forest') {
-        dSparse.push([i, amt, maxAmt, tile.depositType]);
-      } else {
-        dSparse.push([i, amt, maxAmt]);
-      }
+      const rawAmt = Number.isFinite(tile.depositAmount) ? (tile.depositAmount as number) : defAmt;
+      const amt = Math.max(0, Math.round(rawAmt));
+      const rawMax = Number.isFinite(tile.depositMax) ? (tile.depositMax as number) : defAmt;
+      const maxAmt = Math.max(amt, Math.round(rawMax));
+      // Always persist depositType in the 4th tuple slot for every terrain (grass, forest, etc.)
+      dSparse.push([i, amt, maxAmt, tile.depositType]);
     }
   }
 
@@ -146,20 +162,28 @@ function packStateForSave(state: GameState): Record<string, unknown> {
   };
 }
 
-function unpackTiles(rawState: any): TileData[] | null {
+function isValidDepositType(v: unknown): v is DepositType {
+  return v === 'stone' || v === 'clay' || v === 'iron' || v === 'gold';
+}
+
+function unpackTiles(rawState: Record<string, unknown>): TileData[] | null {
   if (Array.isArray(rawState.tiles)) {
     return rawState.tiles as TileData[];
   }
   const packed = rawState.packedTiles as PackedTilesV3 | undefined;
   const size = Number(rawState.mapSize);
-  if (!packed || typeof packed.t !== 'string' || !size) return null;
+  if (!packed || typeof packed.t !== 'string' || !Number.isFinite(size) || size <= 0) return null;
   if (packed.t.length !== size * size) return null;
 
   const healthMap = new Map<number, number>();
   if (Array.isArray(packed.h)) {
     for (const pair of packed.h) {
       if (Array.isArray(pair) && pair.length === 2) {
-        healthMap.set(Number(pair[0]), Number(pair[1]));
+        const idx = Number(pair[0]);
+        const hp = Number(pair[1]);
+        if (Number.isInteger(idx) && Number.isFinite(hp)) {
+          healthMap.set(idx, Math.max(0, hp));
+        }
       }
     }
   }
@@ -169,10 +193,14 @@ function unpackTiles(rawState: any): TileData[] | null {
     for (const entry of packed.d) {
       if (Array.isArray(entry) && entry.length >= 2) {
         const idx = Number(entry[0]);
-        const amt = Math.max(0, Number(entry[1]));
-        const maxAmt = Math.max(amt, Number(entry[2] ?? amt));
-        const depOverride = typeof entry[3] === 'string' ? (entry[3] as DepositType) : undefined;
-        depositMap.set(idx, [amt, maxAmt, depOverride]);
+        const rawAmt = Number(entry[1]);
+        const rawMax = Number(entry[2] ?? rawAmt);
+        const amt = Number.isFinite(rawAmt) ? Math.max(0, rawAmt) : 0;
+        const maxAmt = Number.isFinite(rawMax) ? Math.max(amt, rawMax) : amt;
+        const depOverride = isValidDepositType(entry[3]) ? entry[3] : undefined;
+        if (Number.isInteger(idx)) {
+          depositMap.set(idx, [amt, maxAmt, depOverride]);
+        }
       }
     }
   }
@@ -184,8 +212,10 @@ function unpackTiles(rawState: any): TileData[] | null {
     const decoded = decodeTileChar(packed.t[i]);
     const terrain: TerrainType =
       decoded.terrain === 'stone' || decoded.terrain === 'clay' ? 'grass' : decoded.terrain;
-    const roadTier = (Number(packed.r?.[i] ?? 0) as 0 | 1 | 2) || 0;
-    const variant = Number(packed.v?.[i] ?? 0);
+    const parsedRoad = Number(packed.r?.[i] ?? 0);
+    const roadTier = (parsedRoad === 1 || parsedRoad === 2 ? parsedRoad : 0) as 0 | 1 | 2;
+    const parsedVar = Number(packed.v?.[i] ?? 0);
+    const variant = Number.isFinite(parsedVar) ? parsedVar & 3 : 0;
     const depEntry = depositMap.get(i);
     const depositType = depEntry?.[2] ?? decoded.depositType;
     const defaultDep = depositType ? defaultDepositReserve(depositType, variant) : undefined;
@@ -204,15 +234,24 @@ function unpackTiles(rawState: any): TileData[] | null {
     };
   }
 
-  // Re-link building footprints deterministically
+  // Re-link building footprints deterministically (skipping invalid building entries)
   if (Array.isArray(rawState.buildings)) {
-    for (const b of rawState.buildings) {
-      for (let dy = 0; dy < (b.height ?? 1); dy++) {
-        for (let dx = 0; dx < (b.width ?? 1); dx++) {
-          const tx = (b.x ?? 0) + dx;
-          const ty = (b.y ?? 0) + dy;
+    for (const rawB of rawState.buildings) {
+      if (!isPlainObject(rawB)) continue;
+      const bType = rawB.type;
+      if (typeof bType !== 'string' || !(bType in BUILDINGS)) continue;
+      const bId = typeof rawB.id === 'string' ? rawB.id : '';
+      if (!bId) continue;
+      const bw = Math.max(1, Number(rawB.width ?? 1) || 1);
+      const bh = Math.max(1, Number(rawB.height ?? 1) || 1);
+      const bx = Number(rawB.x ?? 0) || 0;
+      const by = Number(rawB.y ?? 0) || 0;
+      for (let dy = 0; dy < bh; dy++) {
+        for (let dx = 0; dx < bw; dx++) {
+          const tx = bx + dx;
+          const ty = by + dy;
           if (tx >= 0 && ty >= 0 && tx < size && ty < size) {
-            tiles[ty * size + tx].buildingId = b.id;
+            tiles[ty * size + tx].buildingId = bId;
           }
         }
       }
@@ -224,13 +263,13 @@ function unpackTiles(rawState: any): TileData[] | null {
 
 async function decodeStoredRecord(record: StoredSaveRecord): Promise<GameState | null> {
   const jsonStr = await decompressBase64ToString(record.payloadGz);
-  const parsed = JSON.parse(jsonStr) as any;
-  if (!parsed || !Array.isArray(parsed.buildings)) return null;
+  const parsed: unknown = JSON.parse(jsonStr);
+  if (!isPlainObject(parsed) || !Array.isArray(parsed.buildings)) return null;
   const tiles = unpackTiles(parsed);
   if (!tiles) return null;
   parsed.tiles = tiles;
   delete parsed.packedTiles;
-  return sanitizeLoadedState(parsed as GameState);
+  return sanitizeLoadedState(parsed as unknown as GameState);
 }
 
 export async function saveToSlot(
@@ -238,12 +277,13 @@ export async function saveToSlot(
   label: string,
   state: GameState
 ): Promise<boolean> {
+  // Capture snapshot synchronously before queueing async compression & cloud I/O
+  let payloadJson: string;
+  let metaBase: Omit<SaveSlotMeta, 'syncStatus' | 'byteSize'>;
   try {
-    await migrateLegacyLocalStorage();
     const packed = packStateForSave(state);
-    const payloadGz = await compressStringToBase64(JSON.stringify(packed));
-    const signedIn = isCloudSignedIn();
-    const meta: SaveSlotMeta = {
+    payloadJson = JSON.stringify(packed);
+    metaBase = {
       slotId,
       label,
       townName: state.townName?.trim() || pickFallbackTownName(slotId),
@@ -253,30 +293,44 @@ export async function saveToSlot(
       updatedAt: Date.now(),
       day: state.day,
       population: state.townies.length,
-      gold: Math.floor(state.resources.gold),
-      happiness: Math.round(state.economy.happiness),
-      syncStatus: signedIn ? 'pending' : 'local',
-      byteSize: payloadGz.length,
+      gold: Math.floor(Number.isFinite(state.resources.gold) ? state.resources.gold : 0),
+      happiness: Math.round(Number.isFinite(state.economy.happiness) ? state.economy.happiness : 0),
     };
-    const record: StoredSaveRecord = { slotId, meta, payloadGz };
-    await putSaveRecord(record);
-
-    if (signedIn && cloudAdapter) {
-      try {
-        const pushed = await cloudAdapter.pushSave(record);
-        if (pushed) {
-          record.meta.syncStatus = 'synced';
-          await putSaveRecord(record);
-        }
-      } catch (cloudErr) {
-        console.warn('Cloud push deferred (offline or error):', cloudErr);
-      }
-    }
-    return true;
   } catch (err) {
-    console.error('Failed to save slot:', err);
+    console.error('Failed to pack slot state:', err);
     return false;
   }
+
+  return runWithSlotLock(slotId, async () => {
+    try {
+      await migrateLegacyLocalStorage();
+      const payloadGz = await compressStringToBase64(payloadJson);
+      const signedIn = isCloudSignedIn();
+      const meta: SaveSlotMeta = {
+        ...metaBase,
+        syncStatus: signedIn ? 'pending' : 'local',
+        byteSize: payloadGz.length,
+      };
+      const record: StoredSaveRecord = { slotId, meta, payloadGz };
+      await putSaveRecord(record);
+
+      if (signedIn && cloudAdapter) {
+        try {
+          const pushed = await cloudAdapter.pushSave(record);
+          if (pushed) {
+            record.meta.syncStatus = 'synced';
+            await putSaveRecord(record);
+          }
+        } catch (cloudErr) {
+          console.warn('Cloud push deferred (offline or error):', cloudErr);
+        }
+      }
+      return true;
+    } catch (err) {
+      console.error('Failed to save slot:', err);
+      return false;
+    }
+  });
 }
 
 export async function loadFromSlot(slotId: string): Promise<GameState | null> {
@@ -311,15 +365,17 @@ export async function loadFromCloudSlot(slotId: string): Promise<GameState | nul
 }
 
 export async function pushLocalSlotToCloud(slotId: string): Promise<boolean> {
-  if (!isCloudSignedIn() || !cloudAdapter) return false;
-  const record = await getSaveRecord(slotId);
-  if (!record) return false;
-  const pushed = await cloudAdapter.pushSave(record);
-  if (pushed) {
-    record.meta.syncStatus = 'synced';
-    await putSaveRecord(record);
-  }
-  return pushed;
+  return runWithSlotLock(slotId, async () => {
+    if (!isCloudSignedIn() || !cloudAdapter) return false;
+    const record = await getSaveRecord(slotId);
+    if (!record) return false;
+    const pushed = await cloudAdapter.pushSave(record);
+    if (pushed) {
+      record.meta.syncStatus = 'synced';
+      await putSaveRecord(record);
+    }
+    return pushed;
+  });
 }
 
 export async function syncAllPendingSlots(): Promise<{ uploaded: number; failed: number }> {
@@ -330,13 +386,19 @@ export async function syncAllPendingSlots(): Promise<{ uploaded: number; failed:
   let failed = 0;
   for (const rec of records) {
     if (rec.meta.syncStatus === 'synced') continue;
+    const slotId = rec.slotId;
     try {
-      const ok = await cloudAdapter.pushSave(rec);
-      if (ok) {
-        rec.meta.syncStatus = 'synced';
-        await putSaveRecord(rec);
-        uploaded++;
-      }
+      const ok = await runWithSlotLock(slotId, async () => {
+        const fresh = await getSaveRecord(slotId);
+        if (!fresh || fresh.meta.syncStatus === 'synced' || !cloudAdapter) return false;
+        const pushed = await cloudAdapter.pushSave(fresh);
+        if (pushed) {
+          fresh.meta.syncStatus = 'synced';
+          await putSaveRecord(fresh);
+        }
+        return pushed;
+      });
+      if (ok) uploaded++;
     } catch {
       failed++;
     }
@@ -367,14 +429,16 @@ export async function saveAndSyncNow(
 }
 
 export async function deleteSlot(slotId: string): Promise<void> {
-  await deleteSaveRecord(slotId);
-  if (isCloudSignedIn() && cloudAdapter) {
-    try {
-      await cloudAdapter.deleteSave(slotId);
-    } catch (err) {
-      console.warn('Cloud delete failed:', err);
+  return runWithSlotLock(slotId, async () => {
+    await deleteSaveRecord(slotId);
+    if (isCloudSignedIn() && cloudAdapter) {
+      try {
+        await cloudAdapter.deleteSave(slotId);
+      } catch (err) {
+        console.warn('Cloud delete failed:', err);
+      }
     }
-  }
+  });
 }
 
 export async function clearAllSaves(): Promise<void> {
@@ -450,18 +514,33 @@ export async function listAllSlotMeta(): Promise<Record<string, MergedSlotMeta |
   return result;
 }
 
+const CLOCK_SKEW_TOLERANCE_MS = 1500;
+
 export function pickPreferredContinueMeta(
   metas: Record<string, MergedSlotMeta | null>
 ): MergedSlotMeta | null {
   let best: MergedSlotMeta | null = null;
   let bestTs = -1;
+  let bestDay = -1;
+  let bestPop = -1;
   for (const id of [AUTOSAVE_SLOT, ...MANUAL_SLOTS]) {
     const m = metas[id];
     if (!m) continue;
     const effectiveTs = Math.max(m.updatedAt ?? 0, m.cloudUpdatedAt ?? 0);
-    if (best === null || effectiveTs > bestTs) {
+    const effectiveDay = m.cloudIsNewer ? (m.cloudDay ?? m.day ?? 0) : (m.day ?? 0);
+    const effectivePop = m.cloudIsNewer ? (m.cloudPopulation ?? m.population ?? 0) : (m.population ?? 0);
+    const isClearlyNewer = best === null || effectiveTs > bestTs + CLOCK_SKEW_TOLERANCE_MS;
+    const isWithinSkewAndAhead =
+      best !== null &&
+      Math.abs(effectiveTs - bestTs) <= CLOCK_SKEW_TOLERANCE_MS &&
+      (effectiveDay > bestDay ||
+        (effectiveDay === bestDay && effectivePop > bestPop) ||
+        (effectiveDay === bestDay && effectivePop === bestPop && effectiveTs > bestTs));
+    if (isClearlyNewer || isWithinSkewAndAhead) {
       best = m;
       bestTs = effectiveTs;
+      bestDay = effectiveDay;
+      bestPop = effectivePop;
     }
   }
   return best;
@@ -473,17 +552,27 @@ export function exportStateJson(state: GameState): string {
 
 export function importStateJson(jsonStr: string): GameState | null {
   try {
-    const parsed = JSON.parse(jsonStr) as any;
-    if (!parsed || !Array.isArray(parsed.buildings)) {
+    const parsed: unknown = JSON.parse(jsonStr);
+    if (!isPlainObject(parsed) || !Array.isArray(parsed.buildings)) {
       return null;
     }
     const tiles = unpackTiles(parsed);
     if (!tiles) return null;
     parsed.tiles = tiles;
     delete parsed.packedTiles;
-    return sanitizeLoadedState(parsed as GameState);
+    return sanitizeLoadedState(parsed as unknown as GameState);
   } catch {
     return null;
+  }
+}
+
+function scrubNumericMap(map: Partial<Record<string, number>> | undefined): void {
+  if (!map) return;
+  for (const key of Object.keys(map)) {
+    const val = map[key];
+    if (typeof val !== 'number' || !Number.isFinite(val) || val < 0) {
+      delete map[key];
+    }
   }
 }
 
@@ -505,13 +594,22 @@ function sanitizeLoadedState(state: GameState): GameState {
   state.dailyNetDelta ??= {};
   state.prevDaySnapshot ??= {};
 
-  const r = state.resources as any;
-  r.water = 0; // Water now lives at Wells/Fire Towers/workshops, not Warehouse
-  r.clothes ??= r.cloth ?? 0;
+  const legacyResources = state.resources as Partial<Record<string, number>> & { cloth?: number };
+  state.resources.water = 0; // Water now lives at Wells/Fire Towers/workshops, not Warehouse
+  if (legacyResources.clothes === undefined && typeof legacyResources.cloth === 'number') {
+    state.resources.clothes = Number.isFinite(legacyResources.cloth)
+      ? Math.max(0, legacyResources.cloth)
+      : 0;
+  }
   for (const resKey of RESOURCE_LIST) {
     if (resKey === 'water') continue;
-    r[resKey] ??= 0;
+    const rawVal = state.resources[resKey];
+    state.resources[resKey] =
+      typeof rawVal === 'number' && Number.isFinite(rawVal) ? Math.max(0, rawVal) : 0;
   }
+  const rawGold = state.resources.gold;
+  state.resources.gold =
+    typeof rawGold === 'number' && Number.isFinite(rawGold) ? Math.max(0, rawGold) : 0;
 
   const isPre280Save = state.economy.lastDaySalaries === undefined;
   state.economy.civicBonus ??= 0;
@@ -556,15 +654,20 @@ function sanitizeLoadedState(state: GameState): GameState {
   state.trade.requestedResources ??= [];
   state.trade.offers ??= [];
   state.trade.dailyUnitsUsed ??= 0;
-  for (const res of RESOURCE_LIST) {
-    state.resources[res] ??= 0;
-  }
   state.almanac ??= createDefaultAlmanacState(state.townies?.length ?? 6, state.townName);
   state.almanac.unlockedMilestones ??= ['hamlet'];
   state.almanac.unlockedAchievements ??= [];
   state.almanac.eventsLog ??= [];
 
+  // Filter out any unknown building types from corrupted or retired-schema saves
+  const validBuildings = state.buildings.filter((b) => b && typeof b.type === 'string' && b.type in BUILDINGS);
+  const validBuildingIds = new Set(validBuildings.map((b) => b.id));
+  state.buildings = validBuildings;
+
   for (const tile of state.tiles) {
+    if (tile.buildingId && !validBuildingIds.has(tile.buildingId)) {
+      tile.buildingId = null;
+    }
     if (tile.roadTier === undefined) {
       tile.roadTier = tile.hasRoad ? 1 : 0;
     }
@@ -579,21 +682,34 @@ function sanitizeLoadedState(state: GameState): GameState {
     }
     if (tile.depositType) {
       const defAmt = defaultDepositReserve(tile.depositType, tile.variant);
-      tile.depositAmount ??= defAmt;
-      tile.depositMax ??= Math.max(tile.depositAmount, defAmt);
+      const amt = Number.isFinite(tile.depositAmount) ? Math.max(0, tile.depositAmount as number) : defAmt;
+      tile.depositAmount = amt;
+      const maxAmt = Number.isFinite(tile.depositMax) ? (tile.depositMax as number) : defAmt;
+      tile.depositMax = Math.max(amt, maxAmt);
     }
   }
   for (const b of state.buildings) {
+    const def = BUILDINGS[b.type];
     b.level ??= 1;
-    b.targetWorkers ??= BUILDINGS[b.type]?.workersNeeded ?? 0;
+    b.targetWorkers ??= def.workersNeeded ?? 0;
     if (isPre280Save && b.type === 'town_hall' && b.targetWorkers === 0) {
       b.targetWorkers = BUILDINGS.town_hall.workersNeeded;
     }
-    const def = BUILDINGS[b.type];
-    if (def?.recipes && !b.selectedRecipeId) {
+    b.inputBuffer ??= {};
+    b.outputBuffer ??= {};
+    b.reservedIn ??= {};
+    b.reservedOut ??= {};
+    scrubNumericMap(b.inputBuffer);
+    scrubNumericMap(b.outputBuffer);
+    scrubNumericMap(b.reservedIn);
+    scrubNumericMap(b.reservedOut);
+    if (b.constructionDelivered) {
+      scrubNumericMap(b.constructionDelivered);
+    }
+    if (def.recipes && !b.selectedRecipeId) {
       b.selectedRecipeId = def.recipes[0]?.id;
     }
-    if (def?.recipes && def.recipes.length > 1) {
+    if (def.recipes && def.recipes.length > 1) {
       const fallbackId = b.selectedRecipeId ?? def.recipes[0].id;
       const validIds = new Set(def.recipes.map((r) => r.id));
       const target = Math.max(1, b.targetWorkers || def.workersNeeded || 1);
@@ -610,7 +726,11 @@ function sanitizeLoadedState(state: GameState): GameState {
       b.isConstructed = true;
       b.constructionProgress = 1;
     }
-    b.condition ??= 100;
+    const rawCond = b.condition;
+    b.condition =
+      typeof rawCond === 'number' && Number.isFinite(rawCond)
+        ? Math.max(0, Math.min(100, rawCond))
+        : 100;
     if (b.type === 'farm' || b.type === 'vineyard' || b.type === 'herb_garden') {
       b.soilFertility ??= 80;
       b.pestDaysLeft ??= 0;
@@ -625,7 +745,7 @@ function sanitizeLoadedState(state: GameState): GameState {
     b.fireProgress ??= 0;
     b.isDamaged ??= false;
     b.repairProgress ??= 0;
-    if (def?.wallHp) {
+    if (def.wallHp) {
       b.wallMaxHp ??= def.wallHp;
       b.wallHp ??= def.wallHp;
     }
@@ -663,6 +783,8 @@ function sanitizeLoadedState(state: GameState): GameState {
     // Legacy pre-v3.0.0 saves default to Peace Mode (no enemies)
     state.defense = createDefaultDefenseState(true, 0);
   }
+  state.defense.raidPlunderCount ??= 0;
+  state.defense.raidEscapedWithLootCount ??= 0;
   state.defense.soldiers ??= [];
   state.defense.raiders ??= [];
   state.defense.recentReports ??= [];

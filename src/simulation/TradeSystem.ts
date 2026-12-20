@@ -8,7 +8,6 @@ import {
   MerchantBuyDemand,
   MerchantSellOffer,
   OutgoingExpedition,
-  PendingTradeDelivery,
   ResourceType,
   SeasonType,
   TradeCart,

@@ -8,6 +8,7 @@ import {
 } from '../../simulation/DefenseSystem';
 import { BUILDINGS } from '../../simulation/ResourceDef';
 import { preserveModalScroll } from './modalUtils';
+import { escapeHtml } from '../escapeHtml';
 
 export interface DefenseModalDeps {
   getState: () => GameState;
@@ -135,7 +136,7 @@ export function renderDefenseModal(
     (state.defense?.recentReports ?? []).length === 0
       ? '<div class="setting-sub">尚無邊境戰報紀錄。</div>'
       : (state.defense?.recentReports ?? [])
-          .map((r) => `<div class="setting-sub" style="padding:3px 0;border-bottom:1px dashed rgba(214,178,122,0.16)">• ${r}</div>`)
+          .map((r) => `<div class="setting-sub" style="padding:3px 0;border-bottom:1px dashed rgba(214,178,122,0.16)">• ${escapeHtml(r)}</div>`)
           .join('');
 
   content.classList.add('modal-wide', 'modal-fixed-height');

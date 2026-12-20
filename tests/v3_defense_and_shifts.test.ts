@@ -25,7 +25,6 @@ import {
   getDefenseSummary,
   setBarracksSoldierTarget,
   setPeaceMode,
-  spawnRaidWave,
   tickDefense,
   tickDefenseDaily,
   toggleDefenseAlarm,
@@ -133,7 +132,7 @@ describe('v3.0.0 Staffing Audit, Shift Rotation, Relief Cover & Background Upgra
     // Occupy all remaining free workers so 0 free carriers remain
     clearGrass(state, 20, 25, 4, 4);
     clearGrass(state, 24, 25, 4, 4);
-    assert.equal(placeBuilding(state, bus, 'smith' === 'blacksmith' ? 'blacksmith' : 'blacksmith', 20, 25), true);
+    assert.equal(placeBuilding(state, bus, 'blacksmith', 20, 25), true);
     assert.equal(placeBuilding(state, bus, 'weaver', 24, 25), true);
     for (const b of state.buildings) completeBuildingConstruction(state, bus, b);
     rebalanceWorkers(state);
@@ -227,7 +226,7 @@ describe('v3.0.0 Expanded Maps (64..160), Borderlands, Walls/Gates, Legacy Peace
     restored!.townies[0].idleCooldown = 0;
     tickTownies(restored!, bus, 0.1);
     assert.ok(
-      restored!.townies[0].state === 'WALK_TO_SHELTER' || restored!.townies[0].state === 'SHELTERING'
+      (['WALK_TO_SHELTER', 'SHELTERING'] as string[]).includes(restored!.townies[0].state)
     );
   });
 
@@ -304,7 +303,7 @@ describe('v3.0.0 Expanded Maps (64..160), Borderlands, Walls/Gates, Legacy Peace
     for (let i = 0; i < 180; i++) {
       state.tick += 1;
       tickDefense(state, bus, 0.2);
-      if (wounded.hp >= wounded.maxHp * 0.9 && wounded.state === 'PATROL') break;
+      if (wounded.hp >= wounded.maxHp * 0.9 && (wounded.state as string) === 'PATROL') break;
     }
     assert.ok(wounded.hp > 50, 'Wounded soldier should recover via infirmary');
 

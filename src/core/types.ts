@@ -689,6 +689,7 @@ export interface RaiderUnit {
   attackCooldown: number;
   lootCarriedGold: number;
   lootCarriedGoods: number;
+  lootGoodsMap?: Partial<Record<ResourceType, number>>;
   retreating: boolean;
 }
 
@@ -712,6 +713,8 @@ export interface DefenseState {
   raidActive: boolean;
   raidDayStarted?: number;
   raidWaveCount: number;
+  raidPlunderCount?: number;
+  raidEscapedWithLootCount?: number;
   raidsDefended: number;
   raidsLost: number;
   soldiers: SoldierUnit[];

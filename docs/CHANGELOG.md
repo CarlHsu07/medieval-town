@@ -1,5 +1,25 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v3.2.0 (存檔礦脈無損修復、併發鎖與資安防線、敵襲戰果修正、SimIndex O(1) 索引與三大核心模組拆解)
+- **Critical Save/Load Mineral Vein Fix, Slot Lock & Sanitization (`SaveManager.ts`)**:
+  - 修復 `grass` 與 `forest` 地塊地下礦脈（`stone`/`iron`/`gold`/`clay`）經 `exportStateJson` / `saveToSlot` 壓縮往返後遺失的嚴重 Bug：`packStateForSave()` 一律輸出完整 4 元組 `[idx, amt, maxAmt, depositType]`，`encodeTileChar()` 對非森林礦脈維持舊碼相容。
+  - 新增 `runWithSlotLock()` 同槽位非同步序列化佇列（涵蓋 `saveToSlot`、`pushLocalSlotToCloud`、`syncAllPendingSlots`、`deleteSlot`），防止多事件併發時舊快照覆寫雲端新進度；`pickPreferredContinueMeta()` 於 `1500ms` 時鐘偏移窗內加入 `day → population → updatedAt` tie-breaker。
+  - 強化 `sanitizeLoadedState()`：移除重複資源補零迴圈、鉗制 `resources.gold` 與所有資源/緩衝/預約量非負有限數值、過濾未知 `b.type` 並清除懸空 `buildingId`，以型別守衛移除 `as any`。
+- **XSS Hardening (`src/ui/escapeHtml.ts` / `HudController.ts` / `SaveModal.ts` / `AlmanacModal.ts` / `DefenseModal.ts` / `DialogManager.ts`)**:
+  - 新增 `escapeHtml()` 與 `sanitizeImageUrl()`，跳脫 Google `displayName`、`email`、`townName`、戰報與大事記文字並阻擋非 `http(s)` 頭像連結。
+- **Defense Raid Outcomes, Loot Recovery & Economy Alignment (`DefenseSystem.ts` / `types.ts` / `EconomySystem.ts`)**:
+  - `RaiderUnit` 新增可選 `lootGoodsMap`，`DefenseState` 新增可選 `raidPlunderCount` / `raidEscapedWithLootCount`；有山賊攜贓逃離邊境計 `raidsLost += 1`，全數攔截擊退計 `raidsDefended += 1`；擊殺山賊改經 `addGoldCapped()` 回收 `60%` 失金並按 `lootGoodsMap` 回收 `60%` 被掠物資。
+  - 修正 `spawnRaidWave()` 水岸避水為雙向＋內縮搜尋；巡邏半徑改採 `hashStringId(s.id)` 決定性計算；清除逗號副作用運算式與死變數 `terrainBonus`。
+  - 對齊 `EconomySystem` 日用器物 `dailyPct` 分母與 `dailyMax`（`20`）。
+- **TypeScript Strict Hygiene (`tsconfig.json` / `tsconfig.test.json` / `TradeModal.ts` / `main.ts`)**:
+  - `tsconfig.json` 啟用 `noUnusedLocals: true` 與 `noUnusedParameters: true` 並清零全 repo 未使用符號；新增 `tsconfig.test.json` 與 `npm run typecheck:tests`；`TradeModal` 改用 `WeakMap`/`WeakSet` 取代 DOM expando 屬性；`main.ts` 補齊 `BuildingType` 型別。
+- **Phase 2 & 3A: `SimIndex` O(1) Lookups & Facade Module Decomposition**:
+  - 新增 `src/simulation/SimIndex.ts`，於 `tickTownies` 與 `tickDefense` 每 tick 建構一次並下傳至 `TownieCommon` / `TownieTasks` / `TownieLifeHandlers` / `TownieWorkHandlers` / `TownieShiftsAndDefense` / `LogisticsManager` / `BuildingSystem.getBuildingById`。
+  - `SpriteBank.ts`（`2,963 → 303` 行）：移除重複圖元並補入 `drawPixelWindow`/`drawPixelChimney` 至 `SpritePrimitives.ts`，拆分為 `HousingSprites`、`GatherSprites`、`IndustrySprites`、`CivicSprites`、`EntitySprites`。
+  - `TownieAI.ts`（`2,156 → 63` 行門面）：拆分為 `src/simulation/townie/{TownieCommon,TownieTasks,TownieLifeHandlers,TownieWorkHandlers,TownieLabels}.ts`。
+  - `HudController.ts`（`1,971 → 1,225` 行）：抽離 `src/ui/DialogManager.ts` 與 `src/ui/InspectorPanel.ts`。
+  - 新增 `tests/v32_fixes_and_refactor.test.ts`（全套共 `80` 項測試 / `31` 套件通過）。
+
 ## v3.1.0 (背景升級根治、軍事／工坊自取優先物流、縮放 LOD ＋ O(N log N) 等角排序、頂部列精簡與雲端即時同步)
 - **Background Upgrade Deadlock Fix & Reservation Reconciliation (`LogisticsManager.ts` / `TownieAI.ts` / `TownieShiftsAndDefense.ts` / `BuildingSystem.ts`)**:
   - 新增 `reconcileLogisticsReservations()` 每 25 ticks 自動對帳場上實際 `haul` 任務並清除外洩的 `reservedIn` / `reservedOut`；`upgradeBuilding()` 立即執行自產吸收並喚醒閒置駐員，且在 `tryDispatchHaulWithFallback()` 遇遠端來源不可達時自動改向倉庫領貨。

@@ -1,5 +1,12 @@
 import './style.css';
-import { GameState, GridPoint, isWallLineBuildingType, NewGameOptions, ToolMode } from './core/types';
+import {
+  BuildingType,
+  GameState,
+  GridPoint,
+  isWallLineBuildingType,
+  NewGameOptions,
+  ToolMode,
+} from './core/types';
 import { EventBus } from './core/EventBus';
 import { GameLoop } from './core/GameLoop';
 import { MessageLog } from './core/MessageLog';
@@ -135,11 +142,11 @@ function bootstrap(): void {
     };
   };
 
-  const isLineDragType = (type: ToolMode['kind'] extends 'build' ? never : any) =>
+  const isLineDragType = (type: BuildingType) =>
     isRoadBuildingType(type) || isWallLineBuildingType(type);
 
-  const computeLinePlan = (bType: any, start: GridPoint, end: GridPoint) => {
-    if (isWallLineBuildingType(bType)) {
+  const computeLinePlan = (bType: BuildingType, start: GridPoint, end: GridPoint) => {
+    if (bType === 'palisade' || bType === 'stone_wall') {
       return planWallPath(state, start, end, bType);
     }
     return planRoadPath(state, start, end, bType === 'cobble_road' ? 2 : 1);

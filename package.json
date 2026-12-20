@@ -1,6 +1,6 @@
 {
   "name": "medieval-town",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "build:single": "tsc --noEmit && SINGLEFILE=1 vite build",
     "preview": "vite preview",
+    "typecheck:tests": "tsc -p tsconfig.test.json --noEmit",
     "test": "esbuild tests/simulation.test.ts --bundle --platform=node --format=esm --outfile=/tmp/medieval-town.test.mjs && node --test /tmp/medieval-town.test.mjs && rm -f /tmp/medieval-town.test.mjs"
   },
   "devDependencies": {

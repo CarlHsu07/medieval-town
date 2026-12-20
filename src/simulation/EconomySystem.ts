@@ -521,7 +521,7 @@ export function computeDetailedMorale(state: GameState): MoraleBreakdownSnapshot
   const marketB = sumDiminishingBuildingBonus(state, 'market');
   const dailyGoodsScore = clothesScore + winterWarmth + bootsScore + potteryScore + furnitureScore + soapScore + marketB;
   const dailyMax = 20;
-  const dailyPct = Math.max(0, Math.min(100, Math.round((dailyGoodsScore / 15) * 100)));
+  const dailyPct = Math.max(0, Math.min(100, Math.round((dailyGoodsScore / dailyMax) * 100)));
 
   // 4. 💎 奢華雅賞 (Jewelry, Wine, Cheese, Honey)
   const luxuryStockCount =
@@ -540,7 +540,6 @@ export function computeDetailedMorale(state: GameState): MoraleBreakdownSnapshot
   const candleBonus = (state.resources.candles ?? 0) >= needGoods ? 4 : (state.resources.candles ?? 0) > 0 ? 2 : 0;
   const faithScore = Math.round((churchRaw + cathRaw) * svc.faith.ratio) + (churchRaw + cathRaw > 0 ? candleBonus : 0);
   const faithMax = 24;
-  const faithPct = Math.max(0, Math.min(100, Math.round((faithScore / faithMax) * 100)));
 
   // 6. 🎭 市井娛樂 (Tavern, Festival Pillar, Grand Plaza, Arena, Festival Buff)
   const tavernRaw = sumDiminishingBuildingBonus(state, 'tavern');

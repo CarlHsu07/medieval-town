@@ -322,7 +322,11 @@ export function reconcileLogisticsReservations(state: GameState): void {
   }
 }
 
-export function releaseJobReservations(state: GameState, townie: TownieInstance): void {
+export function releaseJobReservations(
+  state: GameState,
+  townie: TownieInstance,
+  index?: { buildingsById: Map<string, BuildingInstance> }
+): void {
   const job = townie.job;
   if (!job || job.kind !== 'haul' || !job.resource || !job.amount) return;
 
@@ -330,14 +334,14 @@ export function releaseJobReservations(state: GameState, townie: TownieInstance)
   const amt = job.amount;
 
   if (!townie.carrying && job.sourceBuildingId) {
-    const src = getBuildingById(state, job.sourceBuildingId);
+    const src = getBuildingById(state, job.sourceBuildingId, index);
     if (src) {
       addBufferAmount(src.reservedOut, res, -amt);
     }
   }
 
   if (job.targetBuildingId) {
-    const dst = getBuildingById(state, job.targetBuildingId);
+    const dst = getBuildingById(state, job.targetBuildingId, index);
     if (dst) {
       addBufferAmount(dst.reservedIn, res, -amt);
     }

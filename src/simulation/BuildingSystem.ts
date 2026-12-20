@@ -1105,9 +1105,11 @@ export function cancelBuildingUpgrade(
 
 export function getBuildingById(
   state: GameState,
-  id: string | undefined
+  id: string | undefined,
+  index?: { buildingsById: Map<string, BuildingInstance> }
 ): BuildingInstance | undefined {
   if (!id) return undefined;
+  if (index) return index.buildingsById.get(id);
   return state.buildings.find((b) => b.id === id);
 }
 
@@ -1498,7 +1500,7 @@ export function isProtectedByFireTower(
 }
 
 export function igniteBuilding(
-  state: GameState,
+  _state: GameState,
   bus: EventBus,
   b: BuildingInstance,
   reason = '火災突發'

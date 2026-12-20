@@ -1,6 +1,7 @@
 import { BuildingInstance, GameState, TownieInstance } from '../../core/types';
 import { getBuildingById, hasAllSiteMaterials } from '../BuildingSystem';
 import { BUILDINGS } from '../ResourceDef';
+import { SimIndex, lookupTownie } from '../SimIndex';
 import { findPathToAny } from '../../world/Pathfinder';
 import { getBuildingAccessTiles } from '../../world/WorldMap';
 
@@ -39,11 +40,12 @@ export function isWorkerActiveOnDuty(t: TownieInstance): boolean {
 export function canTakeRoutineBreak(
   state: GameState,
   townie: TownieInstance,
-  kind: 'rest' | 'leisure'
+  kind: 'rest' | 'leisure',
+  index?: SimIndex
 ): boolean {
   const workId = townie.workBuildingId ?? townie.coverBuildingId;
   if (!workId) return true;
-  const wb = getBuildingById(state, workId);
+  const wb = getBuildingById(state, workId, index);
   if (!wb || wb.assignedWorkerIds.length <= 1) return true;
 
   if (kind === 'rest' && (townie.energy ?? 100) <= 6) return true;
@@ -51,7 +53,7 @@ export function canTakeRoutineBreak(
 
   const hasPartnerOnDuty = wb.assignedWorkerIds.some((wid) => {
     if (wid === townie.id) return false;
-    const other = state.townies.find((x) => x.id === wid);
+    const other = lookupTownie(state, wid, index);
     return other ? isWorkerActiveOnDuty(other) : false;
   });
 
@@ -60,7 +62,7 @@ export function canTakeRoutineBreak(
   // Prefer shiftSlot 0 taking first turn if both need break simultaneously
   const otherSameTurn = wb.assignedWorkerIds.some((wid) => {
     if (wid === townie.id) return false;
-    const other = state.townies.find((x) => x.id === wid);
+    const other = lookupTownie(state, wid, index);
     if (!other || !isWorkerActiveOnDuty(other)) return false;
     return (
       (other.shiftSlot ?? 0) < (townie.shiftSlot ?? 0) &&
@@ -78,7 +80,8 @@ export function canTakeRoutineBreak(
  */
 export function pickReliefCoverBuilding(
   state: GameState,
-  townie: TownieInstance
+  townie: TownieInstance,
+  index?: SimIndex
 ): BuildingInstance | null {
   if ((townie.roleType ?? 'worker') !== 'worker' || townie.workBuildingId !== null) {
     return null;
@@ -88,14 +91,20 @@ export function pickReliefCoverBuilding(
     (b) => (!b.isConstructed || b.isUpgrading) && !b.isOnFire && b.unreachableCooldown <= 0 && !hasAllSiteMaterials(b)
   );
   if (hasPendingSiteWork) {
-    const freeCarriers = state.townies.filter(
-      (t) =>
+    const carrierPool = index ? index.freeCarriers : state.townies;
+    let activeFreeCount = 0;
+    for (const t of carrierPool) {
+      if (
         (t.roleType ?? 'worker') === 'worker' &&
         t.workBuildingId === null &&
         !t.coverBuildingId &&
         isWorkerActiveOnDuty(t)
-    ).length;
-    if (freeCarriers <= 1) {
+      ) {
+        activeFreeCount += 1;
+        if (activeFreeCount > 1) break;
+      }
+    }
+    if (activeFreeCount <= 1) {
       return null;
     }
   }
@@ -109,7 +118,7 @@ export function pickReliefCoverBuilding(
     if (b.assignedWorkerIds.length === 0) continue;
 
     const anyOriginalOnDuty = b.assignedWorkerIds.some((wid) => {
-      const w = state.townies.find((t) => t.id === wid);
+      const w = lookupTownie(state, wid, index);
       return w ? isWorkerActiveOnDuty(w) : false;
     });
     if (anyOriginalOnDuty) continue;
@@ -125,11 +134,15 @@ export function pickReliefCoverBuilding(
   return null;
 }
 
-export function tryAssignShelter(state: GameState, townie: TownieInstance): boolean {
+export function tryAssignShelter(
+  state: GameState,
+  townie: TownieInstance,
+  index?: SimIndex
+): boolean {
   if (!state.defense?.alarmActive) return false;
 
   const preferredOrder: BuildingInstance[] = [];
-  const home = getBuildingById(state, townie.homeBuildingId);
+  const home = getBuildingById(state, townie.homeBuildingId, index);
   if (home && home.isConstructed && !home.isOnFire) preferredOrder.push(home);
   for (const b of state.buildings) {
     if (!b.isConstructed || b.isOnFire || b.isDamaged) continue;
