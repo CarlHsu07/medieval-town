@@ -2276,6 +2276,7 @@ import './v3_defense_and_shifts.test';
 import './v31_logistics_upgrade_sync.test';
 import './v32_fixes_and_refactor.test';
 import './v34_decor_and_walls.test';
+import './v35_military_ux_and_fixes.test';
 
 
 

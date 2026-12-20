@@ -353,6 +353,7 @@ export interface BuildingInstance {
   trainingQueueClass?: SoldierClass;
   trainingProgress?: number;
   assignedSoldierIds?: string[];
+  garrisonMode?: 'archer_first' | 'balanced' | 'paused';
 }
 
 export type TownieRoleType = 'worker' | 'homemaker';
@@ -732,6 +733,7 @@ export interface DefenseState {
   graceDaysLeft: number;
   raidWarningDays: number;
   raidWarningDir?: RaidDirection;
+  rallyDir?: RaidDirection | null;
   raidActive: boolean;
   raidDayStarted?: number;
   raidWaveCount: number;

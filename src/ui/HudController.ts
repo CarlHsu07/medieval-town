@@ -112,6 +112,12 @@ export interface HudCallbacks {
   ) => void;
   onRepairBuilding: (buildingId: string) => void;
   onSetBarracksSoldierTarget: (barracksId: string, cls: SoldierClass, target: number) => void;
+  onSetDefenseRallyDir: (dir: 'north' | 'south' | 'east' | 'west' | null) => void;
+  onSetWatchtowerGarrisonMode: (
+    towerId: string,
+    mode: 'archer_first' | 'balanced' | 'paused'
+  ) => void;
+  onRepairAllWalls: () => void;
   onTogglePeaceMode: (peace: boolean) => void;
   onToggleAlarm: () => void;
   getSelection: () => {
@@ -1131,6 +1137,10 @@ export class HudController {
         getState: this.cb.getState,
         onTogglePeaceMode: this.cb.onTogglePeaceMode,
         onToggleAlarm: this.cb.onToggleAlarm,
+        onSetBarracksSoldierTarget: this.cb.onSetBarracksSoldierTarget,
+        onSetDefenseRallyDir: this.cb.onSetDefenseRallyDir,
+        onSetWatchtowerGarrisonMode: this.cb.onSetWatchtowerGarrisonMode,
+        onRepairAllWalls: this.cb.onRepairAllWalls,
         onSelectBuilding: (buildingId, gx, gy) => {
           this.cb.onPanToGrid(gx, gy);
           this.cb.onSelectBuilding(buildingId);

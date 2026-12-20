@@ -7,7 +7,7 @@ import {
 import { EventBus } from '../core/EventBus';
 import { SoundSynth } from '../audio/SoundSynth';
 import { BUILDINGS, RESOURCES } from '../simulation/ResourceDef';
-import { SOLDIER_SPECS } from '../data/buildings/military';
+import { MILITARY_RATION_PRIORITY, SOLDIER_SPECS } from '../data/buildings/military';
 import { getBarracksSoldierCapacity, getWatchtowerGarrisonCapacity, getWatchtowerRange } from '../simulation/DefenseSystem';
 import {
   canAfford,
@@ -27,6 +27,7 @@ import {
   getWarehouseCapacity,
   hasAllSiteMaterials,
   MAX_BUILDING_LEVEL,
+  needsBuildingRepair,
   treatCropPest,
   getRecipeForSlot,
 } from '../simulation/BuildingSystem';
@@ -368,10 +369,15 @@ export class InspectorPanel {
               `;
             })
             .join('');
+          const rationSum = MILITARY_RATION_PRIORITY.reduce(
+            (acc, r) => acc + getBufferAmount(b.inputBuffer, r),
+            0
+          );
+          const milCap = def.inputMax + (lvl - 1) * 8;
           detailsHtml += `
-            <div class="insp-row"><span>⚔️ 兵營駐訓人數（40格軍需倉）</span><strong>${curSoldiers.length} / ${cap} 兵</strong></div>
+            <div class="insp-row"><span>⚔️ 兵營駐訓人數（${milCap}格軍需倉）</span><strong>${curSoldiers.length} / ${cap} 兵</strong></div>
             ${rows}
-            <div class="insp-row"><span>軍糧／弓箭／刀劍／防具</span><strong>🏹${getBufferAmount(b.inputBuffer, 'arrows')} ⚔️${getBufferAmount(b.inputBuffer, 'sword')} 🛡️${getBufferAmount(b.inputBuffer, 'armor')}</strong></div>
+            <div class="insp-row"><span>軍糧／弓箭／刀劍／防具</span><strong>🍞${rationSum} 🏹${getBufferAmount(b.inputBuffer, 'arrows')} ⚔️${getBufferAmount(b.inputBuffer, 'sword')} 🛡️${getBufferAmount(b.inputBuffer, 'armor')}</strong></div>
           `;
           if ((b.trainingProgress ?? 0) > 0) {
             detailsHtml += `
@@ -384,10 +390,29 @@ export class InspectorPanel {
           const cap = getWatchtowerGarrisonCapacity(b);
           const garrison = (b.assignedSoldierIds ?? []).length;
           const range = getWatchtowerRange(b);
+          const rationSum = MILITARY_RATION_PRIORITY.reduce(
+            (acc, r) => acc + getBufferAmount(b.inputBuffer, r),
+            0
+          );
+          const milCap = def.inputMax + (lvl - 1) * 8;
+          const mode = b.garrisonMode ?? 'archer_first';
           detailsHtml += `
             <div class="insp-row"><span>🗼 哨塔駐防士兵</span><strong>${garrison} / ${cap} 名</strong></div>
-            <div class="insp-row"><span>🎯 守禦射程（24格軍需倉）</span><strong>${range} 格</strong></div>
-            <div class="insp-row"><span>塔內軍需儲備</span><strong>🏹${getBufferAmount(b.inputBuffer, 'arrows')} ⚔️${getBufferAmount(b.inputBuffer, 'sword')}</strong></div>
+            <div class="insp-row"><span>🎯 守禦射程（${milCap}格軍需倉）</span><strong>${range} 格</strong></div>
+            <div class="insp-row"><span>塔內軍需儲備</span><strong>🍞${rationSum} 🏹${getBufferAmount(b.inputBuffer, 'arrows')} ⚔️${getBufferAmount(b.inputBuffer, 'sword')} 🛡️${getBufferAmount(b.inputBuffer, 'armor')}</strong></div>
+            <div class="insp-row">
+              <span>駐防策略</span>
+              <span style="display:flex;gap:3px">
+                <button class="worker-btn ${mode === 'archer_first' ? 'btn-primary' : ''}" data-insp-tw-mode="archer_first" title="優先進駐弓箭手">🏹</button>
+                <button class="worker-btn ${mode === 'balanced' ? 'btn-primary' : ''}" data-insp-tw-mode="balanced" title="均衡駐防">⚖️</button>
+                <button class="worker-btn ${mode === 'paused' ? 'btn-danger' : ''}" data-insp-tw-mode="paused" title="暫停駐防">⏸</button>
+              </span>
+            </div>
+          `;
+        } else if (isWallBuildingType(b.type) && b.wallMaxHp) {
+          const nextHp = lvl < MAX_BUILDING_LEVEL && def.wallHp ? Math.round(def.wallHp * (1 + lvl * 0.5)) : null;
+          detailsHtml += `
+            <div class="insp-row"><span>🧱 城防耐久（每級 +50%）</span><strong>${Math.round(b.wallHp ?? b.wallMaxHp)} / ${b.wallMaxHp} HP${nextHp ? `（升級→${nextHp}）` : ''}</strong></div>
           `;
         }
         const aggInputs = getBuildingRequiredInputs(b);
@@ -458,11 +483,15 @@ export class InspectorPanel {
         }
       }
 
-      const condNow = b.condition ?? 100;
-      const canManualRepair = !def.isDecor && b.isConstructed && !b.isOnFire && (b.isDamaged || condNow < 98);
+      const canManualRepair = needsBuildingRepair(b);
       const repairCost = getManualRepairCost(b);
       const repairAffordable = canManualRepair && canAfford(state, repairCost);
-      const repairCostText = `🪵${repairCost.plank ?? 0}${repairCost.stone ? ` 🪨${repairCost.stone}` : ''} 💰${repairCost.gold ?? 0}`;
+      const repairCostParts: string[] = [];
+      if (repairCost.log) repairCostParts.push(`🪵${repairCost.log}`);
+      if (repairCost.plank) repairCostParts.push(`🟫${repairCost.plank}`);
+      if (repairCost.stone) repairCostParts.push(`🪨${repairCost.stone}`);
+      if (repairCost.gold) repairCostParts.push(`💰${repairCost.gold}`);
+      const repairCostText = repairCostParts.join(' ');
 
       const canUpgrade = !def.isDecor && b.isConstructed && !b.isDamaged && !b.isUpgrading && lvl < MAX_BUILDING_LEVEL;
       const upgCost = canUpgrade ? getUpgradeCost(b) : null;
@@ -492,7 +521,7 @@ export class InspectorPanel {
           ${
             canUpgrade
               ? `<button class="btn-small btn-primary" id="insp-upgrade-btn" ${upgGoldOk ? '' : 'disabled style="opacity:0.5"'} title="預計施工時間 ${upgDur}s">⬆️ 升級 (${upgCostText})</button>`
-              : b.isConstructed && !b.isDamaged && !b.isUpgrading
+              : !def.isDecor && b.isConstructed && !b.isDamaged && !b.isUpgrading
                 ? `<span style="font-size:11px;color:var(--gold)">✨ 已滿級</span>`
                 : ''
           }
@@ -506,11 +535,23 @@ export class InspectorPanel {
           this.deps.sound.playClick();
           this.deps.openModal('defense');
         });
+        panel.querySelectorAll<HTMLButtonElement>('[data-insp-tw-mode]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const mode = btn.dataset.inspTwMode as 'archer_first' | 'balanced' | 'paused';
+            this.deps.cb.onSetWatchtowerGarrisonMode(b.id, mode);
+            this.refresh();
+          });
+        });
         panel.querySelectorAll<HTMLButtonElement>('[data-barrack-cls]').forEach((btn) => {
           btn.addEventListener('click', () => {
             const cls = btn.dataset.barrackCls as SoldierClass;
             const delta = Number(btn.dataset.barrackDelta ?? 0);
-            const curTgt = b.soldierTargets?.[cls] ?? 0;
+            const defaults: Record<SoldierClass, number> = {
+              archer: 2,
+              swordsman: 2,
+              heavy_guard: 1,
+            };
+            const curTgt = b.soldierTargets?.[cls] ?? defaults[cls];
             this.deps.cb.onSetBarracksSoldierTarget(b.id, cls, curTgt + delta);
             this.refresh();
           });

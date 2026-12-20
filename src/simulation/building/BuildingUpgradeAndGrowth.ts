@@ -231,11 +231,21 @@ export function completeBuildingUpgrade(
   b.isWorking = false;
 
   const def = BUILDINGS[b.type];
+  if (def.wallHp) {
+    b.wallMaxHp = Math.round(def.wallHp * (1 + Math.max(0, b.level - 1) * 0.5));
+    b.wallHp = b.wallMaxHp;
+  }
   if (def.workersNeeded > 0 && b.targetWorkers > 0) {
     b.targetWorkers = Math.min(getBuildingMaxWorkers(b), b.targetWorkers + 1);
   }
   syncSlotRecipesLength(b);
-  b.statusText = b.targetWorkers === 0 && def.workersNeeded > 0 ? '已停工（未指派人力）' : '待機中';
+  b.statusText = def.isWall
+    ? def.isGate
+      ? '⛩️ 城門開啟（友軍通行／阻敵）'
+      : '🛡️ 防線穩固'
+    : b.targetWorkers === 0 && def.workersNeeded > 0
+      ? '已停工（未指派人力）'
+      : '待機中';
 
   if (def.housingCapacity > 0) {
     const newResidents = Math.max(1, Math.ceil(def.housingCapacity * 0.5));

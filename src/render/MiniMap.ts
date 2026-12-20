@@ -128,6 +128,14 @@ export class MiniMap {
     }
 
     for (const b of state.buildings) {
+      if (
+        b.type === 'flower_bed' ||
+        b.type === 'hedge' ||
+        b.type === 'street_lamp' ||
+        b.type === 'banner_arch'
+      ) {
+        continue;
+      }
       const p = this.gridToMini(b.x + b.width * 0.5, b.y + b.height * 0.5, n);
       const sz = Math.max(2.5, Math.max(b.width, b.height) * scale * 1.15);
 
@@ -140,6 +148,9 @@ export class MiniMap {
         ctx.fillRect(p.x - sz * 0.5, p.y - sz * 0.5, sz, sz);
       } else if (isWallBuildingType(b.type)) {
         ctx.fillStyle = b.type === 'gatehouse' ? '#eab308' : '#cbd5e1';
+        ctx.fillRect(p.x - sz * 0.45, p.y - sz * 0.45, sz * 0.9, sz * 0.9);
+      } else if (b.type === 'stone_fountain' || b.type === 'statue') {
+        ctx.fillStyle = '#6ee7b7';
         ctx.fillRect(p.x - sz * 0.45, p.y - sz * 0.45, sz * 0.9, sz * 0.9);
       } else if (b.type === 'barracks' || b.type === 'watchtower') {
         ctx.fillStyle = '#3b82f6';

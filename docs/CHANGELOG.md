@@ -1,5 +1,24 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v3.5.0 (軍務操作體驗升級與 16 項深度健檢缺陷全清)
+- **Military UX Upgrades (`DefenseModal.ts` / `DefenseSystem.ts` / `InspectorPanel.ts` / `types.ts`)**:
+  - `DefenseState` 新增可選 `rallyDir`（`north/south/east/west/null`），`BuildingInstance` 新增可選 `garrisonMode`（`archer_first/balanced/paused`）。
+  - `DefenseModal` 新增兵營內聯兵種 `−/＋` 目標微調與四類軍需儲備（含軍糧總數）、箭塔駐防模式切換、四向巡邏集結令（標記預警方位）與「一鍵修補受損城牆」（`getWallRepairEstimate` / `repairDamagedWallsBatch`）。
+  - `InspectorPanel` 補齊兵營與箭塔軍糧總數、箭塔駐防模式快捷鈕、城牆升級 HP 預覽、移除造景誤顯「✨ 已滿級」並統一 `data-barrack-cls` 預設值。
+- **16 Verified Codebase Bug Fixes (B1–B16)**:
+  - **B1**: `getEdgeExitPoint()` 沿邊界避水搜尋；撤退與圍城改尋可達相鄰格破牆，杜絕穿牆跨水瞬移。
+  - **B2**: `BuildingHazards` 新增 `isWallNeedingRepair()` / `needsBuildingRepair()` 修復牆體僅扣 HP 無法修繕問題，並提供輕量修牆費用與還原城牆/城門狀態文字；`BuildingHotspots` 新增 `<75%` 受損城牆熱點。
+  - **B3**: `completeBuildingUpgrade()` 正確放大城牆／城門 `wallMaxHp`（`+50%/級`）並補滿 `wallHp`。
+  - **B4 & B6**: 新增 `reassignOrphanedSoldiers()`；受損／起火／暫停駐防箭塔立即釋放含傷兵在內的駐守歸屬。
+  - **B5**: `fireShot()` 近戰耐久耗損令 `heavy_guard` 優先耗用 `armor`（次選 `sword`）。
+  - **B7**: `tickBarracksTraining()` 導入 `SimIndex` 並統一複用 `isWorkerActiveOnDuty()`；`LogisticsManager.rebalanceWorkers()` 同步複用避免提早解除替補。
+  - **B8**: 傷兵改為前往距離最近的正常 `infirmary`。
+  - **B9**: 依設計調整將 `flower_bed`/`hedge`/`street_lamp`（`2s`）與 `banner_arch`（`3s`）改為需工人運料施工，並與目錄說明一致。
+  - **B10**: `tryCreateMilitarySupplyForBuilding()` 依等級與 `soldierTargets` 動態調整軍需目標與容量上限（`+8/級`）。
+  - **B12–B14**: `IsoRenderer` 預覽補齊造景魅力圈、城門覆蓋道路／木柵合法綠格、`WALK_TO_SHELTER` 走路幀與 `Set<number>` 整數牆體查詢；`MiniMap` 跳過 1×1 小造景並以柔綠呈現大型地標。
+  - **B15–B16**: `BuildCatalogModal`、`DefenseModal`、`TradeModal` 補齊 `escapeHtml()`；移除未使用死碼 `getMilitaryCategoryDescription()`。
+- **Achievements (`AlmanacSystem.ts`)**: 新增 `garden_lord`（`⛲ 園林領主`：≥8 座竣工造景）。
+
 ## v3.4.0 (裝飾造景系統、4-bit 城牆自動連通、暖光街景與 5 項細節修正)
 - **Decor System (`decor`, 76 buildings / 9 UI categories / 47 resources)**:
   - `src/core/types.ts` 新增 `BuildingCategory` / `BuildUiCategory` 的 `'decor'`、`isDecorBuildingType()` 與 `BuildingDef` 的 `isDecor` / `appealValue` / `appealRadius` / `emitsWarmGlow`。

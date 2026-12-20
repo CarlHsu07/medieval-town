@@ -276,24 +276,23 @@ export function renderManualModal(
     bodyHtml = `
       <div class="manual-section">
         <div class="manual-card" style="border-color:rgba(134,239,172,0.5)">
-          <h4>✅ 已上線（v3.4.0）：裝飾造景、城牆連通與暖光街景</h4>
+          <h4>✅ 已上線（v3.5.0）：軍務操作升級、城牆修繕與 16 項健檢清零</h4>
           <ul class="manual-ul">
-            <li>新增 <code>🌺 花圃 / 🌿 樹籬 / 🏮 鐵藝路燈 / 🚩 慶典旗門 / ⛲ 石雕噴泉 / 🗿 英雄石像</code> 六種免工人造景建築，為鄰近民宅提供局部造景魅力（併入「安居衛生」，上限 +8；石像隨擊退山賊提升榮耀）。</li>
-            <li><code>🪵 木柵牆</code> 與 <code>🧱 石城牆</code> 支援四向 4-bit 自動連通貼圖並可銜接城門；高畫質下路燈與旗門呈現柔和暖光。</li>
+            <li><code>🛡️ 軍防總覽</code> 新增兵營內聯兵種微調、箭塔駐防模式切換（弓手優先／均衡／暫停）、四向巡邏集結令與「一鍵修補受損城牆」；修復牆體 HP 單獨受損無法修繕、升級不加血量、山賊撤退／攻城穿牆跨水與重甲耐久耗用等問題。</li>
+            <li>造景維持工匠運送施工（2–3 秒工時）並新增 <code>⛲ 園林領主</code> 成就；建造預覽補齊造景魅力圈與城門覆蓋綠色提示。</li>
           </ul>
         </div>
         <div class="manual-card" style="border-color:rgba(147,197,253,0.45)">
-          <h4>✅ 已上線（v3.0–v3.3）：城防軍事、超大地形、輪班人力與架構重構</h4>
+          <h4>✅ 已上線（v3.0–v3.4）：城防軍事、造景連通城牆、輪班人力與架構重構</h4>
           <ul class="manual-ul">
-            <li>實裝兵營多兵種、箭塔駐防與敵襲防守，地圖擴大至 64–160 格（含 LOD 分層渲染與雲端同步鎖），完成零 <code>any</code> 嚴格型別、領域模組化與 PWA 分包。</li>
+            <li>實裝 76 建築／9 分類（含 6 種免老化造景與 4-bit 自動連通城牆）、64–160 格 LOD 地圖、雙崗位輪班、零 <code>any</code> 嚴格型別與 PWA 分包。</li>
           </ul>
         </div>
         <div class="manual-card" style="border-color:rgba(192,132,252,0.5)">
-          <h4>🧭 後續藍圖（v3.5–v3.7）</h4>
+          <h4>🧭 後續藍圖（v3.6–v3.7）</h4>
           <ul class="manual-ul">
-            <li><strong>v3.5.0：</strong>軍務操作體驗升級（駐防調派、城防整備與連建回饋強化）。</li>
-            <li><strong>v3.6.0：</strong>王國里程碑與領主法令（階段目標、稅負與民生政策選擇）。</li>
-            <li><strong>v3.7.0：</strong>領主年鑑統計圖表、城鎮巡禮與體驗精雕。</li>
+            <li><strong>v3.6.0：</strong>領主典章與城鎮政令（金條消耗出口、長期被動加成與政令權衡）。</li>
+            <li><strong>v3.7.0：</strong>地貌特色建築（河岸碼頭／水車灌溉／烽火台／邊境哨站）與年鑑體驗精雕。</li>
           </ul>
         </div>
       </div>

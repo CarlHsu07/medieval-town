@@ -347,10 +347,10 @@ export class IsoRenderer {
     const windmillFrame = Math.floor(this.timeSec * 2.5) % 2;
     const fountainFrame = Math.floor(this.timeSec * 3.2) % 2;
     const flameFrame = Math.floor(this.timeSec * 6) % 2;
-    const wallTileSet = new Set<string>();
+    const wallTileSet = new Set<number>();
     for (const wb of state.buildings) {
       if (isWallBuildingType(wb.type)) {
-        wallTileSet.add(`${wb.x},${wb.y}`);
+        wallTileSet.add((wb.x << 10) | wb.y);
       }
     }
     for (const b of state.buildings) {
@@ -368,10 +368,10 @@ export class IsoRenderer {
         sprite = this.sprites.getConstructionSite(b.width, b.height);
       } else if (isWallLineBuildingType(b.type)) {
         const mask =
-          (wallTileSet.has(`${b.x},${b.y - 1}`) ? 1 : 0) |
-          (wallTileSet.has(`${b.x + 1},${b.y}`) ? 2 : 0) |
-          (wallTileSet.has(`${b.x},${b.y + 1}`) ? 4 : 0) |
-          (wallTileSet.has(`${b.x - 1},${b.y}`) ? 8 : 0);
+          (wallTileSet.has((b.x << 10) | (b.y - 1)) ? 1 : 0) |
+          (wallTileSet.has(((b.x + 1) << 10) | b.y) ? 2 : 0) |
+          (wallTileSet.has((b.x << 10) | (b.y + 1)) ? 4 : 0) |
+          (wallTileSet.has(((b.x - 1) << 10) | b.y) ? 8 : 0);
         sprite = this.sprites.getWall(b.type === 'stone_wall' ? 'stone_wall' : 'palisade', mask);
       } else {
         const anim = b.type === 'stone_fountain' ? fountainFrame : b.isWorking ? windmillFrame : 0;
@@ -650,7 +650,8 @@ export class IsoRenderer {
           t.state === 'WALK_TO_REST' ||
           t.state === 'WALK_TO_LEISURE' ||
           t.state === 'WALK_TO_HEAL' ||
-          t.state === 'WALK_TO_HERBARY';
+          t.state === 'WALK_TO_HERBARY' ||
+          t.state === 'WALK_TO_SHELTER';
         const stepFrame = isWalking ? Math.floor(t.walkPhase * 0.65) % 2 : 0;
         const sprite = this.sprites.getTownie(t.tunicColor, stepFrame);
         const px = Math.round(pos.x);
@@ -816,6 +817,13 @@ export class IsoRenderer {
             anchorPt.y + def.height * 0.5,
             def.defenseRadius
           );
+        } else if (def.appealRadius) {
+          this.drawProtectionRadius(
+            ctx,
+            anchorPt.x + def.width * 0.5,
+            anchorPt.y + def.height * 0.5,
+            def.appealRadius
+          );
         }
 
         for (let dy = 0; dy < def.height; dy++) {
@@ -823,11 +831,22 @@ export class IsoRenderer {
             const tx = anchorPt.x + dx;
             const ty = anchorPt.y + dy;
             const t = getTile(state, tx, ty);
+            const existingB = t?.buildingId
+              ? state.buildings.find((wb) => wb.id === t.buildingId)
+              : null;
+            const allowReplaceWall =
+              (toolMode.buildingType === 'gatehouse' &&
+                existingB !== undefined &&
+                existingB !== null &&
+                isWallBuildingType(existingB.type) &&
+                existingB.type !== 'gatehouse') ||
+              (toolMode.buildingType === 'stone_wall' && existingB?.type === 'palisade');
+            const allowRoadUnder = toolMode.buildingType === 'gatehouse';
             const cellOk =
               t !== null &&
               t.terrain !== 'water' &&
-              t.buildingId === null &&
-              getTileRoadTier(t) === 0;
+              (t.buildingId === null || allowReplaceWall) &&
+              (getTileRoadTier(t) === 0 || allowRoadUnder);
             this.drawTileOutline(
               ctx,
               tx,

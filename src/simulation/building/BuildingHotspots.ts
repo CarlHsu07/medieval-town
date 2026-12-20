@@ -2,6 +2,7 @@ import {
   BuildingInstance,
   BuildingType,
   GameState,
+  isWallBuildingType,
   ResourceType,
 } from '../../core/types';
 import { BUILDINGS } from '../ResourceDef';
@@ -46,6 +47,21 @@ export function scanBuildingHotspots(state: GameState): BuildingHotspot[] {
     }
     if (b.isDamaged) {
       list.push({ ...base, kind: 'damaged', priority: 2, detail: '🛠️ 受損停工（待修繕）' });
+      continue;
+    }
+    if (
+      b.isConstructed &&
+      isWallBuildingType(b.type) &&
+      typeof b.wallMaxHp === 'number' &&
+      b.wallMaxHp > 0 &&
+      (b.wallHp ?? b.wallMaxHp) < b.wallMaxHp * 0.75
+    ) {
+      list.push({
+        ...base,
+        kind: 'damaged',
+        priority: 2,
+        detail: `🧱 防線受損（${Math.round(b.wallHp ?? 0)}/${b.wallMaxHp} HP）`,
+      });
       continue;
     }
     if (

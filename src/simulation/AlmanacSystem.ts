@@ -149,6 +149,14 @@ export const TOWN_ACHIEVEMENTS: AchievementDef[] = [
     desc: '成功擊退 1 次山賊邊境襲擾',
     check: (s) => Math.max(s.almanac?.raidsDefended ?? 0, s.defense?.raidsDefended ?? 0) >= 1,
   },
+  {
+    id: 'garden_lord',
+    icon: '⛲',
+    title: '園林領主',
+    desc: '同時擁有至少 8 座已竣工的裝飾造景建築',
+    check: (s) =>
+      s.buildings.filter((b) => b.isConstructed && BUILDINGS[b.type].isDecor).length >= 8,
+  },
 ];
 
 export function getCurrentTownTitle(state: GameState): MilestoneDef {

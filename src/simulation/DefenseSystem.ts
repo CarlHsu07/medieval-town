@@ -22,8 +22,16 @@ import {
   isTileWalkableForRaider,
 } from '../world/WorldMap';
 import { allocateId, createDefaultDefenseState } from './GameState';
-import { addGoldCapped } from './BuildingSystem';
-import { SimIndex, buildSimIndex, lookupBuilding } from './SimIndex';
+import {
+  addGoldCapped,
+  canAfford,
+  completeBuildingRepair,
+  getManualRepairCost,
+  isWallNeedingRepair,
+  spendCost,
+} from './BuildingSystem';
+import { SimIndex, buildSimIndex, lookupBuilding, lookupTownie } from './SimIndex';
+import { isWorkerActiveOnDuty } from './townie/TownieShiftsAndDefense';
 
 function hashStringId(id: string): number {
   let h = 2166136261;
@@ -153,6 +161,121 @@ export function toggleDefenseAlarm(
   return next;
 }
 
+export function setDefenseRallyDir(
+  state: GameState,
+  bus: EventBus,
+  dir: RaidDirection | null
+): void {
+  const def = ensureDefenseState(state);
+  def.rallyDir = dir;
+  // Clear patrol paths so roaming soldiers head toward the new rally point promptly
+  for (const s of def.soldiers) {
+    if (s.state === 'PATROL') s.path = [];
+  }
+  const dirLabel =
+    dir === 'north'
+      ? '北方邊境'
+      : dir === 'south'
+        ? '南方邊境'
+        : dir === 'east'
+          ? '東方邊境'
+          : dir === 'west'
+            ? '西方邊境'
+            : '兵營周邊';
+  bus.emit('log:message', {
+    message: `🚩 已下達巡邏集結令：非哨塔守軍將移防至「${dirLabel}」。`,
+    category: 'info',
+  });
+  bus.emit('sound:play', 'click');
+  bus.emit('hud:update');
+}
+
+export function setWatchtowerGarrisonMode(
+  state: GameState,
+  bus: EventBus,
+  towerId: string,
+  mode: 'archer_first' | 'balanced' | 'paused'
+): boolean {
+  const tower = state.buildings.find((b) => b.id === towerId && b.type === 'watchtower');
+  if (!tower) return false;
+  tower.garrisonMode = mode;
+  rebalanceSoldierGarrisons(state);
+  const label =
+    mode === 'archer_first' ? '弓手優先' : mode === 'balanced' ? '均衡駐防' : '暫停駐防';
+  bus.emit('log:message', {
+    message: `🗼 箭塔駐防模式已切換為「${label}」。`,
+    category: 'info',
+  });
+  bus.emit('sound:play', 'click');
+  bus.emit('hud:update');
+  return true;
+}
+
+export interface WallRepairEstimate {
+  count: number;
+  log: number;
+  plank: number;
+  stone: number;
+  gold: number;
+}
+
+export function getWallRepairEstimate(state: GameState): WallRepairEstimate {
+  const est: WallRepairEstimate = { count: 0, log: 0, plank: 0, stone: 0, gold: 0 };
+  for (const b of state.buildings) {
+    if (!b.isConstructed || b.isOnFire || !isWallBuildingType(b.type)) continue;
+    if (!b.isDamaged && !isWallNeedingRepair(b) && (b.condition ?? 100) >= 98) continue;
+    const cost = getManualRepairCost(b);
+    est.count += 1;
+    est.log += cost.log ?? 0;
+    est.plank += cost.plank ?? 0;
+    est.stone += cost.stone ?? 0;
+    est.gold += cost.gold ?? 0;
+  }
+  return est;
+}
+
+export function repairDamagedWallsBatch(
+  state: GameState,
+  bus: EventBus
+): { repairedCount: number; remainingDamaged: number } {
+  const targets = state.buildings
+    .filter(
+      (b) =>
+        b.isConstructed &&
+        !b.isOnFire &&
+        isWallBuildingType(b.type) &&
+        (b.isDamaged || isWallNeedingRepair(b) || (b.condition ?? 100) < 98)
+    )
+    .sort((a, b) => (a.wallHp ?? 0) - (b.wallHp ?? 0));
+
+  let repairedCount = 0;
+  for (const b of targets) {
+    const cost = getManualRepairCost(b);
+    if (!canAfford(state, cost)) break;
+    spendCost(state, cost);
+    completeBuildingRepair(bus, b);
+    if (state.almanac) state.almanac.repairsCompleted += 1;
+    repairedCount += 1;
+  }
+
+  const remainingDamaged = getWallRepairEstimate(state).count;
+  if (repairedCount > 0) {
+    bus.emit('log:message', {
+      message: `🛠️ 已一鍵修繕 ${repairedCount} 段受損城牆／城門${remainingDamaged > 0 ? `（仍有 ${remainingDamaged} 段待備料）` : '！'}`,
+      category: 'production',
+    });
+    bus.emit('sound:play', 'build');
+  } else if (remainingDamaged > 0) {
+    bus.emit('log:message', {
+      message: '⚠️ 資源不足以修繕任何受損城牆段，請補充原木／石材／金幣。',
+      category: 'alert',
+    });
+    bus.emit('sound:play', 'alert');
+  }
+  bus.emit('hud:update');
+  return { repairedCount, remainingDamaged };
+}
+
 export function getDefenseSummary(state: GameState) {
   const def = ensureDefenseState(state, false);
   const soldierCounts: Record<SoldierClass, number> = {
@@ -183,7 +306,7 @@ export function getDefenseSummary(state: GameState) {
     if (isWallBuildingType(b.type)) {
       wallCount += 1;
       if (BUILDINGS[b.type].isGate) gateCount += 1;
-      if (b.isDamaged || (b.wallHp ?? 100) < (b.wallMaxHp ?? 100)) damagedWalls += 1;
+      if (b.isDamaged || isWallNeedingRepair(b) || (b.condition ?? 100) < 98) damagedWalls += 1;
     } else if (b.type === 'barracks') {
       barracksCount += 1;
     } else if (b.type === 'watchtower') {
@@ -204,6 +327,7 @@ export function getDefenseSummary(state: GameState) {
     graceDaysLeft: def.graceDaysLeft,
     raidWarningDays: def.raidWarningDays,
     raidWarningDir: def.raidWarningDir,
+    rallyDir: def.rallyDir ?? null,
     raidActive: def.raidActive,
     raiderCount: def.raiders.length,
     raidsDefended: def.raidsDefended,
@@ -270,7 +394,12 @@ function addReport(def: DefenseState, text: string): void {
   if (def.recentReports.length > 8) def.recentReports.length = 8;
 }
 
-function tickBarracksTraining(state: GameState, bus: EventBus, dt: number): void {
+function tickBarracksTraining(
+  state: GameState,
+  bus: EventBus,
+  dt: number,
+  index: SimIndex
+): void {
   const def = ensureDefenseState(state, false);
   const barracksList = state.buildings.filter(
     (b) => b.type === 'barracks' && b.isConstructed && !b.isDamaged && !b.isOnFire && !b.isUpgrading
@@ -356,8 +485,8 @@ function tickBarracksTraining(state: GameState, bus: EventBus, dt: number): void
     }
 
     const activeInstructors = b.assignedWorkerIds.filter((wid) => {
-      const t = state.townies.find((x) => x.id === wid);
-      return t && t.state !== 'RESTING' && t.state !== 'LEISURING' && t.state !== 'HEALING';
+      const t = lookupTownie(state, wid, index);
+      return t ? isWorkerActiveOnDuty(t) : false;
     }).length;
     const speedMult = activeInstructors >= 2 ? 1.15 : activeInstructors === 1 ? 0.9 : 0.4;
 
@@ -407,23 +536,67 @@ function tickBarracksTraining(state: GameState, bus: EventBus, dt: number): void
   }
 }
 
+export function reassignOrphanedSoldiers(state: GameState): void {
+  const def = ensureDefenseState(state, false);
+  const validBarracks = state.buildings.filter((b) => b.type === 'barracks' && b.isConstructed);
+  const validBarracksIds = new Set(validBarracks.map((b) => b.id));
+
+  for (const s of def.soldiers) {
+    if (s.barracksId && validBarracksIds.has(s.barracksId)) continue;
+    if (validBarracks.length === 0) {
+      s.barracksId = '';
+      continue;
+    }
+    // Prefer a barracks with spare capacity
+    let chosen = validBarracks[0];
+    let bestRoom = -Infinity;
+    for (const bk of validBarracks) {
+      const assigned = def.soldiers.filter((x) => x.barracksId === bk.id).length;
+      const room = getBarracksSoldierCapacity(bk) - assigned;
+      if (room > bestRoom) {
+        bestRoom = room;
+        chosen = bk;
+      }
+    }
+    s.barracksId = chosen.id;
+  }
+}
+
 export function rebalanceSoldierGarrisons(state: GameState): void {
   const def = ensureDefenseState(state, false);
-  const validIds = new Set(state.buildings.map((b) => b.id));
+  reassignOrphanedSoldiers(state);
 
-  // Clear invalid barracks/station links
+  const buildingMap = new Map(state.buildings.map((b) => [b.id, b]));
+
+  // Release invalid, damaged, burning, or paused watchtower assignments (including wounded soldiers)
   for (const s of def.soldiers) {
-    if (s.stationBuildingId && !validIds.has(s.stationBuildingId)) {
+    if (!s.stationBuildingId) continue;
+    const tower = buildingMap.get(s.stationBuildingId);
+    if (
+      !tower ||
+      tower.type !== 'watchtower' ||
+      !tower.isConstructed ||
+      tower.isDamaged ||
+      tower.isOnFire ||
+      tower.garrisonMode === 'paused'
+    ) {
       s.stationBuildingId = null;
       if (s.state === 'GARRISON') s.state = 'PATROL';
     }
   }
 
-  const watchtowers = state.buildings.filter(
-    (b) => b.type === 'watchtower' && b.isConstructed && !b.isDamaged && !b.isOnFire
-  );
+  const allTowers = state.buildings.filter((b) => b.type === 'watchtower' && b.isConstructed);
+  for (const tower of allTowers) {
+    if (tower.isDamaged || tower.isOnFire) {
+      tower.assignedSoldierIds = [];
+      continue;
+    }
+    if (tower.garrisonMode === 'paused') {
+      tower.assignedSoldierIds = [];
+      tower.statusText = '⏸ 已暫停駐防進駐';
+      continue;
+    }
 
-  for (const tower of watchtowers) {
     const cap = getWatchtowerGarrisonCapacity(tower);
     const cur = def.soldiers.filter(
       (s) => s.stationBuildingId === tower.id && s.state !== 'WOUNDED' && s.state !== 'HEALING'
@@ -434,10 +607,13 @@ export function rebalanceSoldierGarrisons(state: GameState): void {
       continue;
     }
 
-    // Pull healthy free soldiers (prioritize archers for watchtowers)
+    const mode = tower.garrisonMode ?? 'archer_first';
     const freePool = def.soldiers
       .filter((s) => !s.stationBuildingId && s.state === 'PATROL')
       .sort((a, b) => {
+        if (mode === 'balanced') {
+          return a.id.localeCompare(b.id);
+        }
         const pa = a.soldierClass === 'archer' ? 0 : a.soldierClass === 'swordsman' ? 1 : 2;
         const pb = b.soldierClass === 'archer' ? 0 : b.soldierClass === 'swordsman' ? 1 : 2;
         return pa - pb;
@@ -523,12 +699,17 @@ function fireShot(
       finalDmg = Math.max(6, Math.round(damage * 0.55));
     }
   } else {
-    // Melee gear wear
+    // Melee gear wear: heavy_guard consumes armor first, falling back to sword; swordsman consumes sword
     s.gearDurability = Math.max(0, (s.gearDurability ?? 100) - 4);
     if (s.gearDurability <= 20) {
       const supplyB = getPreferredArmorSupplyBuilding(state, s, index);
-      if (supplyB && consumeSupplyItem(state, supplyB, 'sword', 1)) {
-        s.gearDurability = 100;
+      if (supplyB) {
+        const replaced =
+          s.soldierClass === 'heavy_guard'
+            ? consumeSupplyItem(state, supplyB, 'armor', 1) ||
+              consumeSupplyItem(state, supplyB, 'sword', 1)
+            : consumeSupplyItem(state, supplyB, 'sword', 1);
+        if (replaced) s.gearDurability = 100;
       }
     }
   }
@@ -537,11 +718,32 @@ function fireShot(
   bus.emit('projectile:spawn', { fromGx, fromGy, toGx, toGy, color });
 }
 
+function findNearestInfirmary(state: GameState, sx: number, sy: number): BuildingInstance | undefined {
+  let best: BuildingInstance | undefined;
+  let bestDist = Infinity;
+  for (const b of state.buildings) {
+    if (b.type !== 'infirmary' || !b.isConstructed || b.isDamaged || b.isOnFire) continue;
+    const d = Math.hypot(b.x + b.width * 0.5 - sx, b.y + b.height * 0.5 - sy);
+    if (d < bestDist) {
+      bestDist = d;
+      best = b;
+    }
+  }
+  return best;
+}
+
+function getRallyAnchor(state: GameState, dir: RaidDirection): GridPoint {
+  const mid = Math.floor(state.mapSize * 0.5);
+  const margin = Math.max(6, Math.floor(state.mapSize * 0.22));
+  const max = state.mapSize - 1 - margin;
+  if (dir === 'north') return { x: mid, y: margin };
+  if (dir === 'south') return { x: mid, y: max };
+  if (dir === 'west') return { x: margin, y: mid };
+  return { x: max, y: mid };
+}
+
 function tickSoldiers(state: GameState, bus: EventBus, dt: number, index: SimIndex): void {
   const def = ensureDefenseState(state, false);
-  const infirmary = state.buildings.find(
-    (b) => b.type === 'infirmary' && b.isConstructed && !b.isDamaged && !b.isOnFire
-  );
 
   for (const s of def.soldiers) {
     s.prevX = s.x;
@@ -550,7 +752,9 @@ function tickSoldiers(state: GameState, bus: EventBus, dt: number, index: SimInd
     const spec = SOLDIER_SPECS[s.soldierClass];
 
     if (s.state === 'WOUNDED' || s.state === 'HEALING') {
-      const destBuilding = infirmary ?? lookupBuilding(state, s.barracksId, index) ?? state.buildings[0];
+      const infirmary = findNearestInfirmary(state, s.x, s.y);
+      const destBuilding =
+        infirmary ?? (s.barracksId ? lookupBuilding(state, s.barracksId, index) : undefined);
       if (!destBuilding) {
         s.hp = Math.min(s.maxHp, s.hp + 5 * dt);
         if (s.hp >= s.maxHp * 0.9) s.state = s.stationBuildingId ? 'GARRISON' : 'PATROL';
@@ -584,7 +788,7 @@ function tickSoldiers(state: GameState, bus: EventBus, dt: number, index: SimInd
     // Stationed on watchtower
     if (s.state === 'GARRISON' && s.stationBuildingId) {
       const tower = lookupBuilding(state, s.stationBuildingId, index);
-      if (!tower || !tower.isConstructed || tower.isDamaged) {
+      if (!tower || !tower.isConstructed || tower.isDamaged || tower.isOnFire || tower.garrisonMode === 'paused') {
         s.stationBuildingId = null;
         s.state = 'PATROL';
         continue;
@@ -666,15 +870,22 @@ function tickSoldiers(state: GameState, bus: EventBus, dt: number, index: SimInd
       continue;
     }
 
-    // Ambient patrol around barracks / gates
+    // Ambient patrol around rally border anchor or barracks
     s.state = 'PATROL';
     if (s.path.length === 0 && state.tick % 45 === 0) {
-      const barracks = lookupBuilding(state, s.barracksId, index) ?? state.buildings[0];
-      if (barracks) {
+      const barracks = s.barracksId ? lookupBuilding(state, s.barracksId, index) : undefined;
+      const anchor = def.rallyDir
+        ? getRallyAnchor(state, def.rallyDir)
+        : barracks
+          ? { x: barracks.x + barracks.width * 0.5, y: barracks.y + barracks.height * 0.5 }
+          : state.buildings[0]
+            ? { x: state.buildings[0].x + state.buildings[0].width * 0.5, y: state.buildings[0].y + state.buildings[0].height * 0.5 }
+            : null;
+      if (anchor) {
         s.patrolAngle = ((s.patrolAngle ?? 0) + 1.1) % (Math.PI * 2);
-        const radius = 3.5 + (hashStringId(s.id) % 3);
-        const tx = Math.max(1, Math.min(state.mapSize - 2, Math.round(barracks.x + barracks.width * 0.5 + Math.cos(s.patrolAngle) * radius)));
-        const ty = Math.max(1, Math.min(state.mapSize - 2, Math.round(barracks.y + barracks.height * 0.5 + Math.sin(s.patrolAngle) * radius)));
+        const radius = def.rallyDir ? 2.5 + (hashStringId(s.id) % 3) : 3.5 + (hashStringId(s.id) % 3);
+        const tx = Math.max(1, Math.min(state.mapSize - 2, Math.round(anchor.x + Math.cos(s.patrolAngle) * radius)));
+        const ty = Math.max(1, Math.min(state.mapSize - 2, Math.round(anchor.y + Math.sin(s.patrolAngle) * radius)));
         if (isTileWalkable(state, tx, ty)) {
           s.path = findPathToAny(state, { x: Math.round(s.x), y: Math.round(s.y) }, [{ x: tx, y: ty }]) ?? [];
         }
@@ -684,16 +895,30 @@ function tickSoldiers(state: GameState, bus: EventBus, dt: number, index: SimInd
   }
 }
 
-function getEdgeExitPoint(state: GameState, x: number, y: number): GridPoint {
+export function getEdgeExitPoint(state: GameState, x: number, y: number): GridPoint {
   const max = state.mapSize - 1;
-  const dists: [number, GridPoint][] = [
-    [y, { x: Math.max(0, Math.min(max, Math.round(x))), y: 0 }],
-    [max - y, { x: Math.max(0, Math.min(max, Math.round(x))), y: max }],
-    [x, { x: 0, y: Math.max(0, Math.min(max, Math.round(y))) }],
-    [max - x, { x: max, y: Math.max(0, Math.min(max, Math.round(y))) }],
+  const cx0 = Math.max(0, Math.min(max, Math.round(x)));
+  const cy0 = Math.max(0, Math.min(max, Math.round(y)));
+  const candidates: Array<[number, GridPoint, 'north' | 'south' | 'west' | 'east']> = [
+    [y, { x: cx0, y: 0 }, 'north'],
+    [max - y, { x: cx0, y: max }, 'south'],
+    [x, { x: 0, y: cy0 }, 'west'],
+    [max - x, { x: max, y: cy0 }, 'east'],
   ];
-  dists.sort((a, b) => a[0] - b[0]);
-  return dists[0][1];
+  candidates.sort((a, b) => a[0] - b[0]);
+
+  for (const [, pt, edge] of candidates) {
+    if (isTileWalkableForRaider(state, pt.x, pt.y)) return pt;
+    const horiz = edge === 'north' || edge === 'south';
+    for (let rad = 1; rad <= Math.min(20, max); rad++) {
+      for (const sign of [1, -1]) {
+        const tx = horiz ? Math.max(0, Math.min(max, pt.x + sign * rad)) : pt.x;
+        const ty = horiz ? pt.y : Math.max(0, Math.min(max, pt.y + sign * rad));
+        if (isTileWalkableForRaider(state, tx, ty)) return { x: tx, y: ty };
+      }
+    }
+  }
+  return candidates[0][1];
 }
 
 function findNearestPlunderTarget(state: GameState, rx: number, ry: number): BuildingInstance | null {
@@ -724,18 +949,35 @@ function findNearestPlunderTarget(state: GameState, rx: number, ry: number): Bui
   return best;
 }
 
-function findBlockingWallNear(state: GameState, rx: number, ry: number): BuildingInstance | null {
-  let best: BuildingInstance | null = null;
-  let bestDist = Infinity;
-  for (const b of state.buildings) {
-    if (!isWallBuildingType(b.type)) continue;
-    const d = Math.hypot(b.x + 0.5 - rx, b.y + 0.5 - ry);
-    if (d < bestDist) {
-      bestDist = d;
-      best = b;
+function findBlockingWallNear(
+  state: GameState,
+  rx: number,
+  ry: number
+): { wall: BuildingInstance; path: GridPoint[] } | null {
+  const walls = state.buildings
+    .filter((b) => isWallBuildingType(b.type))
+    .map((b) => ({ b, d: Math.hypot(b.x + 0.5 - rx, b.y + 0.5 - ry) }))
+    .sort((a, b) => a.d - b.d)
+    .slice(0, 6);
+
+  const start = { x: Math.round(rx), y: Math.round(ry) };
+  for (const { b } of walls) {
+    const adj = [
+      { x: b.x + 1, y: b.y },
+      { x: b.x - 1, y: b.y },
+      { x: b.x, y: b.y + 1 },
+      { x: b.x, y: b.y - 1 },
+    ].filter((pt) => isTileWalkableForRaider(state, pt.x, pt.y));
+    if (adj.length === 0) continue;
+    if (adj.some((pt) => Math.hypot(pt.x - rx, pt.y - ry) <= 1.2)) {
+      return { wall: b, path: [] };
+    }
+    const p = findPathToAny(state, start, adj, undefined, isTileWalkableForRaider);
+    if (p && p.length > 0) {
+      return { wall: b, path: p };
     }
   }
-  return best;
+  return null;
 }
 
 function plunderBuilding(state: GameState, bus: EventBus, b: BuildingInstance, r: RaiderUnit): void {
@@ -829,15 +1071,37 @@ function tickRaiders(state: GameState, bus: EventBus, dt: number, index: SimInde
         continue;
       }
       if (r.path.length === 0) {
-        r.path =
-          findPathToAny(
-            state,
-            { x: Math.round(r.x), y: Math.round(r.y) },
-            [exitPt],
-            undefined,
-            isTileWalkableForRaider
-          ) ?? [];
-        if (r.path.length === 0) r.path = [exitPt];
+        const p = findPathToAny(
+          state,
+          { x: Math.round(r.x), y: Math.round(r.y) },
+          [exitPt],
+          undefined,
+          isTileWalkableForRaider
+        );
+        if (p && p.length > 0) {
+          r.path = p;
+        } else {
+          // Sealed in by walls: siege a reachable blocking wall instead of teleporting across water/walls
+          const siege = findBlockingWallNear(state, r.x, r.y);
+          if (siege) {
+            r.retreating = false;
+            r.targetBuildingId = siege.wall.id;
+            r.path = siege.path;
+            continue;
+          }
+          // Last-resort valid adjacent step toward the border (never jumps over water/walls)
+          const dirs = [
+            { x: Math.round(r.x) + Math.sign(exitPt.x - r.x), y: Math.round(r.y) },
+            { x: Math.round(r.x), y: Math.round(r.y) + Math.sign(exitPt.y - r.y) },
+          ];
+          const step = dirs.find(
+            (pt) =>
+              (pt.x !== Math.round(r.x) || pt.y !== Math.round(r.y)) &&
+              isTileWalkableForRaider(state, pt.x, pt.y)
+          );
+          if (step) r.path = [step];
+          else continue;
+        }
       }
       stepEntityAlongPath(r, r.speed * 1.15, dt);
       continue;
@@ -916,11 +1180,11 @@ function tickRaiders(state: GameState, bus: EventBus, dt: number, index: SimInde
       if (p && p.length > 0) {
         r.path = p;
       } else {
-        // Town is walled off: siege the nearest wall or gate!
-        const wall = findBlockingWallNear(state, r.x, r.y);
-        if (wall) {
-          r.targetBuildingId = wall.id;
-          r.path = [{ x: wall.x, y: wall.y }];
+        // Town is walled off: siege a reachable blocking wall or gate (never teleport through obstacles)
+        const siege = findBlockingWallNear(state, r.x, r.y);
+        if (siege) {
+          r.targetBuildingId = siege.wall.id;
+          r.path = siege.path;
         } else {
           r.retreating = true;
         }
@@ -1174,7 +1438,7 @@ export function tickDefenseDaily(state: GameState, bus: EventBus): void {
 export function tickDefense(state: GameState, bus: EventBus, dt: number): void {
   const def = ensureDefenseState(state, false);
   const index = buildSimIndex(state);
-  tickBarracksTraining(state, bus, dt);
+  tickBarracksTraining(state, bus, dt, index);
   if (state.tick % 10 === 0) {
     rebalanceSoldierGarrisons(state);
   }

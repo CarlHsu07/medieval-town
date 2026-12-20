@@ -2,6 +2,7 @@ import {
   BuildingInstance,
   GameState,
   isHousingBuildingType,
+  isWallBuildingType,
   ResourceCost,
 } from '../../core/types';
 import { EventBus } from '../../core/EventBus';
@@ -104,6 +105,20 @@ export function getAgeStageInfo(condition = 100): BuildingAgeInfo {
   return { label: '🏚️ 破敗危樓', taxMult: 0.5, fireMult: 3.0, moodPenalty: 5 };
 }
 
+export function isWallNeedingRepair(b: BuildingInstance): boolean {
+  return (
+    isWallBuildingType(b.type) &&
+    typeof b.wallMaxHp === 'number' &&
+    b.wallMaxHp > 0 &&
+    (b.wallHp ?? b.wallMaxHp) < b.wallMaxHp
+  );
+}
+
+export function needsBuildingRepair(b: BuildingInstance): boolean {
+  if (!b.isConstructed || b.isOnFire || BUILDINGS[b.type].isDecor) return false;
+  return Boolean(b.isDamaged) || (b.condition ?? 100) < 98 || isWallNeedingRepair(b);
+}
+
 export function completeBuildingRepair(
   bus: EventBus,
   b: BuildingInstance
@@ -116,8 +131,14 @@ export function completeBuildingRepair(
   if (b.wallMaxHp && b.wallMaxHp > 0) {
     b.wallHp = b.wallMaxHp;
   }
-  b.statusText = b.targetWorkers === 0 ? '已停工（未指派人力）' : '待機中';
   const def = BUILDINGS[b.type];
+  b.statusText = isWallBuildingType(b.type)
+    ? def.isGate
+      ? '⛩️ 城門開啟（友軍通行／阻敵）'
+      : '🛡️ 防線穩固'
+    : b.targetWorkers === 0
+      ? '已停工（未指派人力）'
+      : '待機中';
   bus.emit('floating:spawn', {
     gx: b.x + b.width * 0.5,
     gy: b.y + b.height * 0.5,
@@ -137,6 +158,9 @@ export function completeBuildingRepair(
 export const QUICK_REPAIR_COST: ResourceCost = { plank: 2, gold: 8 };
 
 export function getManualRepairCost(b: BuildingInstance): ResourceCost {
+  if (isWallBuildingType(b.type) && !b.isDamaged && (b.condition ?? 100) >= 98 && isWallNeedingRepair(b)) {
+    return b.type === 'palisade' ? { log: 1, gold: 2 } : { stone: 1, gold: 3 };
+  }
   if (b.isDamaged) return { plank: 2, stone: 1, gold: 8 };
   const cond = b.condition ?? 100;
   if (cond < 45) return { plank: 2, gold: 6 };
@@ -156,14 +180,17 @@ export function repairDamagedBuilding(
   buildingId: string
 ): boolean {
   const b = state.buildings.find((x) => x.id === buildingId);
-  if (!b || !b.isConstructed || b.isOnFire) return false;
-  const needsRepair = b.isDamaged || (b.condition ?? 100) < 98;
-  if (!needsRepair) return false;
+  if (!b || !needsBuildingRepair(b)) return false;
 
   const cost = getManualRepairCost(b);
   if (!canAfford(state, cost)) {
+    const parts: string[] = [];
+    if (cost.log) parts.push(`${cost.log} 原木`);
+    if (cost.plank) parts.push(`${cost.plank} 木板`);
+    if (cost.stone) parts.push(`${cost.stone} 石材`);
+    if (cost.gold) parts.push(`${cost.gold} 金幣`);
     bus.emit('log:message', {
-      message: `修繕需要 ${cost.plank ?? 1} 木板${cost.stone ? `、${cost.stone} 石材` : ''}與 ${cost.gold ?? 4} 金幣`,
+      message: `修繕需要 ${parts.join('、')}`,
       category: 'alert',
     });
     bus.emit('sound:play', 'alert');

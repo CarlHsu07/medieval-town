@@ -190,12 +190,12 @@ export function renderSettingsModal(
           ${APP_RELEASE_HIGHLIGHTS.map((line) => `• ${line}`).join('<br/>')}
         </div>
         <div class="guide-card">
-          <strong>v3.2–v3.3 全面健檢、零 any 嚴格型別、模組重構與 PWA 分包</strong><br/>
-          • 修復礦脈存檔、雲端競爭鎖與戰報防線計算漏洞；全面清除 any 轉型、導入 SimIndex 索引與核心系統模組化，並拆分 Firebase／精靈 chunk 與按需載入百科手冊，主包體積縮減逾 60%。
+          <strong>v3.4 裝飾造景系統（decor）、4-bit 城牆連通與暖光街景</strong><br/>
+          • 新增 6 種免工人／免老化造景建築（76 建築 / 9 大分類）與局部空間魅力光環（上限 +8），木柵牆與石城牆自動四向連通，並修復 Service Worker 非導航離線 503 回傳與戰報失守次數。
         </div>
         <div class="guide-card">
-          <strong>v3.0–v3.1 軍事城防、超大地形、輪班人力與搬運優化</strong><br/>
-          • 實裝木柵牆／石城牆／城門／兵營多兵種／箭塔哨所與敵襲防守系統，地圖擴大至 64–160 格並加入 LOD 分層渲染、雙崗位輪班替補、背景升級與建築人員自取搬運優先。
+          <strong>v3.0–v3.3 軍事城防、超大地形、零 any 型別與模組重構</strong><br/>
+          • 實裝兵營／箭塔／敵襲與 64–160 格 LOD 地圖、雙崗位輪班、礦脈存檔修復、SimIndex 索引、領域模組化與 PWA 分包。
         </div>
       </div>
     `;

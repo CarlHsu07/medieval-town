@@ -16,6 +16,7 @@ import {
   previewTradeCart,
 } from '../../simulation/TradeSystem';
 import { preserveModalScroll } from './modalUtils';
+import { escapeHtml } from '../escapeHtml';
 
 export type TradeModalTab = 'market' | 'expedition' | 'auto' | 'wishlist';
 export type TradeMarketSubTab = 'sell' | 'buy';
@@ -243,7 +244,7 @@ function patchFooterInPlace(
     } else if (pv.canConfirm) {
       statusEl.innerHTML = `<span class="cf-hint ok">✅ 已選 ${pv.sellLines.length} 項賣出 / ${pv.buyLines.length} 項買入（可多次成交）</span>`;
     } else {
-      statusEl.innerHTML = `<span class="cf-hint warn">⚠️ ${pv.blockReason ?? '無法成交'}</span>`;
+      statusEl.innerHTML = `<span class="cf-hint warn">⚠️ ${escapeHtml(pv.blockReason ?? '無法成交')}</span>`;
     }
   }
   if (clearBtn) clearBtn.disabled = pv.unitsMoved === 0;
@@ -313,7 +314,7 @@ function patchExpeditionFooterInPlace(
     } else if (pv.canDispatch) {
       statusEl.innerHTML = `<span class="cf-hint ok">✅ 整備就緒：預計第 ${state.day + pv.tripDays} 天凱旋帶回進帳＋物資</span>`;
     } else {
-      statusEl.innerHTML = `<span class="cf-hint warn">⚠️ ${pv.blockReason ?? '無法派遣'}</span>`;
+      statusEl.innerHTML = `<span class="cf-hint warn">⚠️ ${escapeHtml(pv.blockReason ?? '無法派遣')}</span>`;
     }
   }
   if (clearBtn) clearBtn.disabled = pv.sellUnits + pv.buyUnits === 0;

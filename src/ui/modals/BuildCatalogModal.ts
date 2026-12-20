@@ -15,6 +15,7 @@ import {
 } from '../../simulation/ResourceDef';
 import { canAfford } from '../../simulation/BuildingSystem';
 import { preserveModalScroll } from './modalUtils';
+import { escapeHtml } from '../escapeHtml';
 
 export interface BuildCatalogModalDeps {
   getState: () => GameState;
@@ -240,7 +241,7 @@ export function renderBuildCatalogModal(
     </div>
     <div class="modal-sticky-top">
       <div class="catalog-toolbar">
-        <input id="cat-search-input" class="catalog-search" type="search" placeholder="🔍 搜尋建築、產品、功能（例如：香腸 / 鐵礦 / 醫療）" value="${deps.getSearch().replace(/"/g, '&quot;')}" />
+        <input id="cat-search-input" class="catalog-search" type="search" placeholder="🔍 搜尋建築、產品、功能（例如：香腸 / 鐵礦 / 醫療）" value="${escapeHtml(deps.getSearch())}" />
         <button id="cat-afford-toggle" class="btn-small ${affordableOnly ? 'btn-primary' : ''}">💰 僅可負擔</button>
       </div>
       <div class="modal-tabs catalog-cat-tabs">${tabsHtml}</div>

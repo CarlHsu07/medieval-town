@@ -34,8 +34,11 @@ import {
   upgradeBuilding,
 } from './simulation/BuildingSystem';
 import {
+  repairDamagedWallsBatch,
   setBarracksSoldierTarget,
+  setDefenseRallyDir,
   setPeaceMode,
+  setWatchtowerGarrisonMode,
   tickDefense,
   toggleDefenseAlarm,
 } from './simulation/DefenseSystem';
@@ -596,6 +599,15 @@ function bootstrap(): void {
     },
     onSetBarracksSoldierTarget: (barracksId, cls, target) => {
       setBarracksSoldierTarget(state, bus, barracksId, cls, target);
+    },
+    onSetDefenseRallyDir: (dir) => {
+      setDefenseRallyDir(state, bus, dir);
+    },
+    onSetWatchtowerGarrisonMode: (towerId, mode) => {
+      setWatchtowerGarrisonMode(state, bus, towerId, mode);
+    },
+    onRepairAllWalls: () => {
+      repairDamagedWallsBatch(state, bus);
     },
     onTogglePeaceMode: (peace) => {
       setPeaceMode(state, bus, peace);

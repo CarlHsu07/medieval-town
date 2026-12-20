@@ -20,6 +20,7 @@ import {
   getTradingPostPendingIn,
 } from './TradeSystem';
 import { MILITARY_RATION_PRIORITY } from '../data/buildings/military';
+import { isWorkerActiveOnDuty } from './townie/TownieShiftsAndDefense';
 
 export function getBufferAmount(
   buf: Partial<Record<ResourceType, number>>,
@@ -152,7 +153,7 @@ export function rebalanceWorkers(state: GameState): void {
     }
     const hasHealthyOriginal = cb.assignedWorkerIds.some((id) => {
       const ow = townieMap.get(id);
-      return ow && !ow.isSick && ow.state !== 'RESTING' && ow.state !== 'LEISURING' && ow.state !== 'HEALING';
+      return ow ? isWorkerActiveOnDuty(ow) : false;
     });
     if (hasHealthyOriginal) {
       t.coverBuildingId = null;
@@ -530,14 +531,25 @@ function tryCreateMilitarySupplyForBuilding(
   if (!dst.isConstructed || dst.isOnFire || dst.isDamaged || dst.isUpgrading || dst.unreachableCooldown > 0) {
     return null;
   }
-  const cap = BUILDINGS[dst.type].inputMax;
+  const lvl = Math.max(1, dst.level ?? 1);
+  const cap = BUILDINGS[dst.type].inputMax + (lvl - 1) * 8;
   let totalUsed = 0;
   for (const v of Object.values(dst.inputBuffer)) totalUsed += v ?? 0;
   for (const v of Object.values(dst.reservedIn)) totalUsed += v ?? 0;
   const space = cap - totalUsed;
   if (space <= 0) return null;
 
-  const rationTarget = dst.type === 'barracks' ? 12 : 6;
+  const targets = dst.soldierTargets ?? { archer: 2, swordsman: 2, heavy_guard: 1 };
+  const totalTargetSoldiers =
+    dst.type === 'barracks'
+      ? Math.max(2, (targets.archer ?? 0) + (targets.swordsman ?? 0) + (targets.heavy_guard ?? 0))
+      : Math.max(2, (BUILDINGS.watchtower.garrisonCapacity ?? 2) + (lvl - 1));
+  const rationTarget = Math.min(
+    Math.floor(cap * 0.4),
+    dst.type === 'barracks'
+      ? Math.max(12, totalTargetSoldiers * 2)
+      : Math.max(6, totalTargetSoldiers * 2)
+  );
   let currentRations = 0;
   for (const r of MILITARY_RATION_PRIORITY) {
     currentRations += getBufferAmount(dst.inputBuffer, r) + getBufferAmount(dst.reservedIn, r);
@@ -555,16 +567,31 @@ function tryCreateMilitarySupplyForBuilding(
       if (job) return job;
     }
   }
+  const arrowCap = Math.min(
+    Math.floor(cap * 0.7),
+    dst.type === 'barracks'
+      ? Math.max(12, (targets.archer ?? 0) * 4 + 4)
+      : Math.max(12, totalTargetSoldiers * 4 + 4)
+  );
+  const swordCap =
+    dst.type === 'barracks'
+      ? Math.max(4, (targets.swordsman ?? 0) + 2)
+      : Math.max(2, lvl);
+  const armorCap =
+    dst.type === 'barracks'
+      ? Math.max(3, (targets.heavy_guard ?? 0) + 1)
+      : Math.max(1, lvl);
   const gearPlan: Array<[ResourceType, number]> =
     dst.type === 'barracks'
       ? [
-          ['arrows', 12],
-          ['sword', 4],
-          ['armor', 3],
+          ['arrows', arrowCap],
+          ['sword', swordCap],
+          ['armor', armorCap],
         ]
       : [
-          ['arrows', 12],
-          ['sword', 2],
+          ['arrows', arrowCap],
+          ['sword', swordCap],
+          ['armor', armorCap],
         ];
   for (const [res, targetAmt] of gearPlan) {
     const cur = getBufferAmount(dst.inputBuffer, res) + getBufferAmount(dst.reservedIn, res);
