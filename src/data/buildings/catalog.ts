@@ -3,6 +3,7 @@ import { CIVIC_AND_ROAD_BUILDINGS } from './civicAndRoad';
 import { GATHER_AND_INDUSTRY_BUILDINGS } from './gatherAndIndustry';
 import { CRAFT_AND_HUB_BUILDINGS } from './craftAndHub';
 import { MILITARY_BUILDINGS } from './military';
+import { DECOR_BUILDINGS } from './decor';
 
 export const BUILD_CATEGORIES: { id: BuildingCategory; label: string; icon: string }[] = [
   { id: 'road', label: '道路', icon: '🛤️' },
@@ -11,6 +12,7 @@ export const BUILD_CATEGORIES: { id: BuildingCategory; label: string; icon: stri
   { id: 'industry', label: '礦冶軍工', icon: '🔥' },
   { id: 'craft', label: '民生加工', icon: '🍞' },
   { id: 'military', label: '城防軍事', icon: '🛡️' },
+  { id: 'decor', label: '造景美化', icon: '⛲' },
   { id: 'hub', label: '樞紐', icon: '🏛️' },
 ];
 
@@ -19,6 +21,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   ...GATHER_AND_INDUSTRY_BUILDINGS,
   ...CRAFT_AND_HUB_BUILDINGS,
   ...MILITARY_BUILDINGS,
+  ...DECOR_BUILDINGS,
 } as Record<BuildingType, BuildingDef>;
 
 export const BUILD_UI_CATEGORIES: { id: BuildUiCategory; label: string; icon: string; desc: string }[] = [
@@ -29,6 +32,7 @@ export const BUILD_UI_CATEGORIES: { id: BuildUiCategory; label: string; icon: st
   { id: 'food_drink', label: '飲食貯藏', icon: '🍞', desc: '穀倉、地窖保鮮與磨坊、烘焙、屠宰、乳酪及釀酒' },
   { id: 'craft_war', label: '工藝軍需', icon: '⚒️', desc: '編籃坊、製皂坊、木工五金、紡織皮革與弓劍護具' },
   { id: 'defense', label: '城防軍事', icon: '🛡️', desc: '木柵牆、石城牆、城門、兵營多兵種訓練與箭塔哨所' },
+  { id: 'decor', label: '造景美化', icon: '⛲', desc: '花圃、樹籬、暖光路燈、旗門、石雕噴泉與英雄石像（免工人/局部魅力加成）' },
   { id: 'commerce_fest', label: '商貿政務', icon: '🎪', desc: '市集、驛站、度支財政署、酒館信仰與慶典地標' },
 ];
 
@@ -94,6 +98,12 @@ export const BUILDING_UI_CATEGORY_MAP: Record<BuildingType, BuildUiCategory> = {
   gatehouse: 'defense',
   barracks: 'defense',
   watchtower: 'defense',
+  flower_bed: 'decor',
+  hedge: 'decor',
+  street_lamp: 'decor',
+  banner_arch: 'decor',
+  stone_fountain: 'decor',
+  statue: 'decor',
   market: 'commerce_fest',
   trading_post: 'commerce_fest',
   exchequer: 'commerce_fest',
@@ -161,6 +171,12 @@ export const BUILD_MENU_ORDER: BuildingType[] = [
   'gatehouse',
   'barracks',
   'watchtower',
+  'flower_bed',
+  'hedge',
+  'street_lamp',
+  'banner_arch',
+  'stone_fountain',
+  'statue',
   'windmill',
   'bakery',
   'butcher',

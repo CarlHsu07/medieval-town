@@ -190,12 +190,12 @@ export function renderSettingsModal(
           ${APP_RELEASE_HIGHLIGHTS.map((line) => `• ${line}`).join('<br/>')}
         </div>
         <div class="guide-card">
-          <strong>v2.6 葡萄農產與酒飲工藝、地下礦脈分佈、服務容量機制與首頁整合</strong><br/>
-          • 葡萄園／榨汁坊／酒館飲食循環、全地圖隨機地下礦脈、宗教娛樂容量控管與首頁全域雲端存檔管理。
+          <strong>v3.2–v3.3 全面健檢、零 any 嚴格型別、模組重構與 PWA 分包</strong><br/>
+          • 修復礦脈存檔、雲端競爭鎖與戰報防線計算漏洞；全面清除 any 轉型、導入 SimIndex 索引與核心系統模組化，並拆分 Firebase／精靈 chunk 與按需載入百科手冊，主包體積縮減逾 60%。
         </div>
         <div class="guide-card">
-          <strong>v2.4–v2.5 絲綢之路貿易重構、四路獨立物資流與多語系品質強化</strong><br/>
-          • 馬車驛站雙軌請求補給、農林礦獨立分流、Google 帳號雲端同步與離線單檔完整支援。
+          <strong>v3.0–v3.1 軍事城防、超大地形、輪班人力與搬運優化</strong><br/>
+          • 實裝木柵牆／石城牆／城門／兵營多兵種／箭塔哨所與敵襲防守系統，地圖擴大至 64–160 格並加入 LOD 分層渲染、雙崗位輪班替補、背景升級與建築人員自取搬運優先。
         </div>
       </div>
     `;

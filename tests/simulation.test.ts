@@ -1110,9 +1110,9 @@ describe('v2.1.0 Upgrade Self-Supply, Slower Wear, Yield Buffs & Tax-Exempt Prod
 });
 
 describe('v2.2.0 Build UI Categories, Dynamic Multi-Slot Recipes, 3-Layer Healthcare & Finite Mineral Veins', () => {
-  it('assigns all 70 buildings cleanly across 8 UI categories and supports concurrent multi-slot recipes', () => {
+  it('assigns all 76 buildings cleanly across 9 UI categories and supports concurrent multi-slot recipes', () => {
     const bus = new EventBus();
-    assert.equal(BUILD_UI_CATEGORIES.length, 8);
+    assert.equal(BUILD_UI_CATEGORIES.length, 9);
     const validUiCats = new Set(BUILD_UI_CATEGORIES.map((c) => c.id));
     for (const type of BUILD_MENU_ORDER) {
       assert.ok(BUILDINGS[type].uiCategory && validUiCats.has(BUILDINGS[type].uiCategory!));
@@ -2186,11 +2186,11 @@ describe('v2.9.0 Handcart System (Wheelwright/Carts) & Auto-Expedition Dispatch'
     }
   };
 
-  it('registers wheelwright (65 buildings) & carts (47 resources) with heavy haul 3x and +50 expedition capacity', () => {
+  it('registers wheelwright (76 total buildings) & carts (47 resources) with heavy haul 3x and +50 expedition capacity', () => {
     const state = makeTestState();
     const bus = new EventBus();
     assert.equal(BUILD_MENU_ORDER.length, Object.keys(BUILDINGS).length);
-    assert.equal(BUILD_MENU_ORDER.length, 70);
+    assert.equal(BUILD_MENU_ORDER.length, 76);
     assert.equal(RESOURCE_LIST.length, 47);
     assert.ok(BUILDINGS.wheelwright.recipes && BUILDINGS.wheelwright.recipes.length >= 2);
     assert.ok(HEAVY_CART_RESOURCES.has('iron_ore'));
@@ -2275,6 +2275,7 @@ describe('v2.9.0 Handcart System (Wheelwright/Carts) & Auto-Expedition Dispatch'
 import './v3_defense_and_shifts.test';
 import './v31_logistics_upgrade_sync.test';
 import './v32_fixes_and_refactor.test';
+import './v34_decor_and_walls.test';
 
 
 

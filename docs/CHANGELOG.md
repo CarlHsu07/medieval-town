@@ -1,5 +1,21 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v3.4.0 (裝飾造景系統、4-bit 城牆自動連通、暖光街景與 5 項細節修正)
+- **Decor System (`decor`, 76 buildings / 9 UI categories / 47 resources)**:
+  - `src/core/types.ts` 新增 `BuildingCategory` / `BuildUiCategory` 的 `'decor'`、`isDecorBuildingType()` 與 `BuildingDef` 的 `isDecor` / `appealValue` / `appealRadius` / `emitsWarmGlow`。
+  - 新增 `src/data/buildings/decor.ts`（`flower_bed`、`hedge`、`street_lamp`、`banner_arch`、`stone_fountain`、`statue`）並註冊至 `src/data/buildings/catalog.ts`。
+  - 新增 `src/render/sprites/DecorSprites.ts`（含雙幀動畫 `stone_fountain_0`/`_1`）與 `SpriteBank` 烘焙；`IsoRenderer` 於 `full` LOD 且非省電模式為 `emitsWarmGlow` 繪製柔和暖光，於 `overview` LOD 跳過 1×1 小造景，選取造景時顯示魅力半徑圈。
+  - `EconomyMorale.ts` 新增 `computeAppealBonus()`（鄰近民宅半徑加總、每戶上限 `8`、全鎮平均上限 `+8`、`statue` 依 `raidsDefended` 獲得最高 `+3` 榮耀魅力），併入既有 `safety`（安居衛生）支柱；`stone_fountain` 提供上限 `+8` 之衛生潔淨輔助。
+  - `BuildingHazards.ts`、`BuildingHotspots.ts`、`DefenseSystem.ts`、`InspectorPanel.ts` 完整豁免 `def.isDecor` 的失火、老化、異常熱點、山賊掠奪目標與手動修繕／升級按鈕，並於 `InspectorPanel` 與 `BuildCatalogModal` 呈現魅力與覆蓋民宅數。
+- **4-bit Cardinal Wall Auto-Tiling (`MilitarySprites.ts` / `SpriteBank.ts` / `IsoRenderer.ts`)**:
+  - `bakePalisade(mask)` 與 `bakeStoneWall(mask)` 依四向鄰格（`N=1, E=2, S=4, W=8`，相容 `palisade`/`stone_wall`/`gatehouse`）烘焙各 `16` 款連通貼圖並透過 `SpriteBank.getWall()` 繪製。
+- **5 Known Micro-Fixes**:
+  - `DefenseModal.ts:189` 戰報標題補齊 `失守 ${sum.raidsLost} 次`。
+  - `SettingsModal.ts` 更新硬編碼歷史卡片（改為 `v3.2–v3.3` 與 `v3.0–v3.1`）。
+  - `ManualModal.ts` 藍圖章節更新為已上線 `v3.4.0` 與 `v3.5–v3.7` 規劃。
+  - `public/sw.js` 離線失敗僅於 `event.request.mode === 'navigate'` 回傳 `./index.html`，其餘回傳 `503 Offline`。
+  - 同步校準 `tests/simulation.test.ts` 與 `tests/v3_defense_and_shifts.test.ts` 計數斷言至 `76` 建築 / `9` 分類，並新增 `tests/v34_decor_and_walls.test.ts`。
+
 ## v3.3.0 (零 `any` 型別安全、Phase 3B 模擬層全模組拆解與 Phase 4 PWA 分包＋動態載入)
 - **Zero-`any` Type Safety & Error Escaping**:
   - 清除全專案（`src/` + `tests/`）剩餘 9 處 `any`：`SoundSynth.ts`（typed `webkitAudioContext`）、`FirebaseConfig.ts`（typed `ImportMeta`）、`LocalStore.ts`（`LegacySaveState`）、`CloudSync.ts` 與 `SaveModal.ts`（`catch (err: unknown)`）、`HudController.ts`（`unknown` ＋ `escapeHtml`）、`BuildingSystem.ts`（`keyof ResourceCost`）、`WorldMap.ts`（`readonly DepositType[]`）與 `TownieTasks.ts`/`TownieWorkHandlers.ts`（移除 `mineDeps as any`）。

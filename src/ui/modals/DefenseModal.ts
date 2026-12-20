@@ -186,7 +186,7 @@ export function renderDefenseModal(
       <h4 class="modal-sec-title">📋 兵種編制說明（含駐軍維持費 · 於兵營訓練）</h4>
       <div class="settings-list" style="margin-bottom:8px">${specsHtml}</div>
 
-      <h4 class="modal-sec-title">📜 近期邊境戰報（累計擊退 ${sum.raidsDefended} 次 · 牆體受損 ${sum.damagedWalls} 段）</h4>
+      <h4 class="modal-sec-title">📜 近期邊境戰報（累計擊退 ${sum.raidsDefended} 次 · 失守 ${sum.raidsLost} 次 · 牆體受損 ${sum.damagedWalls} 段）</h4>
       <div class="guide-card">${reportsHtml}</div>
     </div>
   `;

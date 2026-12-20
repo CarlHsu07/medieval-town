@@ -33,6 +33,7 @@ import {
 import { getSeasonModifiers } from '../simulation/SeasonSystem';
 import { getBufferAmount } from '../simulation/LogisticsManager';
 import {
+  computeAppealBonus,
   computeSanitationSummary,
   getEffectiveInflationMult,
   getEffectiveTaxRatePct,
@@ -429,6 +430,25 @@ export class InspectorPanel {
             <div class="insp-row"><span>自動單項上限</span><strong>${perCap} 份（可於物資窗微調）</strong></div>
           `;
         }
+        if (def.isDecor) {
+          const appeal = computeAppealBonus(state);
+          const r = def.appealRadius ?? 3;
+          const bx = b.x + b.width * 0.5;
+          const by = b.y + b.height * 0.5;
+          const nearbyHouses = state.buildings.filter((hb) => {
+            if (!hb.isConstructed || !isHousingBuildingType(hb.type)) return false;
+            const dx = hb.x + hb.width * 0.5 - bx;
+            const dy = hb.y + hb.height * 0.5 - by;
+            return dx * dx + dy * dy <= r * r;
+          }).length;
+          const prestige = b.type === 'statue' ? appeal.statuePrestigeBonus : 0;
+          detailsHtml += `
+            <div class="insp-row"><span>✨ 造景魅力值（半徑 ${r} 格）</span><strong>+${(def.appealValue ?? 0) + prestige}${prestige > 0 ? `（含榮耀 +${prestige}）` : ''}</strong></div>
+            <div class="insp-row"><span>🏘️ 覆蓋鄰近民宅數</span><strong>${nearbyHouses} 棟</strong></div>
+            <div class="insp-row"><span>🌿 全鎮造景魅力總覽</span><strong>+${appeal.bonus} / +${appeal.maxBonus}（已美化 ${appeal.coveredHouses}/${appeal.totalHouses} 棟）</strong></div>
+            <div class="insp-row"><span>🛡️ 結構維護特性</span><strong>免工人 · 免老化 · 不失火</strong></div>
+          `;
+        }
         if (b.isWorking) {
           detailsHtml += `
             <div class="insp-progress">
@@ -439,12 +459,12 @@ export class InspectorPanel {
       }
 
       const condNow = b.condition ?? 100;
-      const canManualRepair = b.isConstructed && !b.isOnFire && (b.isDamaged || condNow < 98);
+      const canManualRepair = !def.isDecor && b.isConstructed && !b.isOnFire && (b.isDamaged || condNow < 98);
       const repairCost = getManualRepairCost(b);
       const repairAffordable = canManualRepair && canAfford(state, repairCost);
       const repairCostText = `🪵${repairCost.plank ?? 0}${repairCost.stone ? ` 🪨${repairCost.stone}` : ''} 💰${repairCost.gold ?? 0}`;
 
-      const canUpgrade = b.isConstructed && !b.isDamaged && !b.isUpgrading && lvl < MAX_BUILDING_LEVEL;
+      const canUpgrade = !def.isDecor && b.isConstructed && !b.isDamaged && !b.isUpgrading && lvl < MAX_BUILDING_LEVEL;
       const upgCost = canUpgrade ? getUpgradeCost(b) : null;
       const upgGoldOk = upgCost ? state.resources.gold >= (upgCost.gold ?? 0) : false;
       const upgDur = canUpgrade ? getUpgradeDurationSec(b) : 0;

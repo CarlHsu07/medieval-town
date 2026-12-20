@@ -191,6 +191,8 @@ export function completeBuildingConstruction(
     building.statusText = '⚔️ 準備訓練士兵';
   } else if (building.type === 'watchtower') {
     building.statusText = '🗼 待兵營調派完訓士兵';
+  } else if (def.isDecor) {
+    building.statusText = '✨ 造景魅力生效中（免人力）';
   } else if (def.workersNeeded > 0 && building.targetWorkers === 0) {
     building.statusText = '已停工（未指派人力）';
   } else {

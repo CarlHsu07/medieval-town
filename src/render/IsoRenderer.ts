@@ -345,17 +345,42 @@ export class IsoRenderer {
 
     // Buildings (pre-baked Hi-Bit sprites -> 1 drawImage per building!)
     const windmillFrame = Math.floor(this.timeSec * 2.5) % 2;
+    const fountainFrame = Math.floor(this.timeSec * 3.2) % 2;
     const flameFrame = Math.floor(this.timeSec * 6) % 2;
+    const wallTileSet = new Set<string>();
+    for (const wb of state.buildings) {
+      if (isWallBuildingType(wb.type)) {
+        wallTileSet.add(`${wb.x},${wb.y}`);
+      }
+    }
     for (const b of state.buildings) {
+      if (
+        lod === 'overview' &&
+        (b.type === 'flower_bed' || b.type === 'hedge' || b.type === 'street_lamp')
+      ) {
+        continue;
+      }
       const anchor = gridToWorld(b.x, b.y);
       if (!inView(anchor.x, anchor.y + 32)) continue;
       const selected = b.id === selectedBuildingId;
-      const sprite = b.isConstructed
-        ? this.sprites.getBuilding(b.type, b.isWorking, b.isWorking ? windmillFrame : 0)
-        : this.sprites.getConstructionSite(b.width, b.height);
+      let sprite;
+      if (!b.isConstructed) {
+        sprite = this.sprites.getConstructionSite(b.width, b.height);
+      } else if (isWallLineBuildingType(b.type)) {
+        const mask =
+          (wallTileSet.has(`${b.x},${b.y - 1}`) ? 1 : 0) |
+          (wallTileSet.has(`${b.x + 1},${b.y}`) ? 2 : 0) |
+          (wallTileSet.has(`${b.x},${b.y + 1}`) ? 4 : 0) |
+          (wallTileSet.has(`${b.x - 1},${b.y}`) ? 8 : 0);
+        sprite = this.sprites.getWall(b.type === 'stone_wall' ? 'stone_wall' : 'palisade', mask);
+      } else {
+        const anim = b.type === 'stone_fountain' ? fountainFrame : b.isWorking ? windmillFrame : 0;
+        sprite = this.sprites.getBuilding(b.type, b.isWorking, anim);
+      }
       if (!sprite) continue;
       const dx = Math.round(anchor.x - sprite.anchorX);
       const dy = Math.round(anchor.y - sprite.anchorY);
+      const bDef = BUILDINGS[b.type];
 
       if (selected && b.type === 'fire_tower') {
         this.drawProtectionRadius(
@@ -371,6 +396,13 @@ export class IsoRenderer {
           b.y + b.height * 0.5,
           b.type === 'watchtower' ? getWatchtowerRange(b) : 10
         );
+      } else if (selected && bDef.appealRadius) {
+        this.drawProtectionRadius(
+          ctx,
+          b.x + b.width * 0.5,
+          b.y + b.height * 0.5,
+          bDef.appealRadius
+        );
       }
 
       items.push({
@@ -382,6 +414,28 @@ export class IsoRenderer {
         draw: (ctx2) => {
           if (selected) {
             this.drawFootprintBorder(ctx2, b.x, b.y, b.width, b.height, '#fde047');
+          }
+          if (b.isConstructed && bDef.emitsWarmGlow && lod === 'full' && !this.powerSaver) {
+            const gCenter = gridCenterToWorld(b.x + b.width * 0.5 - 0.5, b.y + b.height * 0.5 - 0.5);
+            const pulse = 0.22 + Math.sin(this.timeSec * 2.6 + b.x * 1.7 + b.y * 2.3) * 0.04;
+            const radius = b.type === 'banner_arch' ? 38 : 30;
+            const glow = ctx2.createRadialGradient(
+              gCenter.x,
+              gCenter.y - 4,
+              2,
+              gCenter.x,
+              gCenter.y - 4,
+              radius
+            );
+            glow.addColorStop(0, `rgba(253, 224, 71, ${pulse.toFixed(3)})`);
+            glow.addColorStop(0.55, `rgba(251, 146, 60, ${(pulse * 0.42).toFixed(3)})`);
+            glow.addColorStop(1, 'rgba(251, 146, 60, 0)');
+            ctx2.save();
+            ctx2.fillStyle = glow;
+            ctx2.beginPath();
+            ctx2.arc(gCenter.x, gCenter.y - 4, radius, 0, Math.PI * 2);
+            ctx2.fill();
+            ctx2.restore();
           }
           const cond = b.condition ?? 100;
           if (b.isDamaged) {

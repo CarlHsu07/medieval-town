@@ -48,7 +48,12 @@ export function scanBuildingHotspots(state: GameState): BuildingHotspot[] {
       list.push({ ...base, kind: 'damaged', priority: 2, detail: '🛠️ 受損停工（待修繕）' });
       continue;
     }
-    if (b.isConstructed && !isRoadBuildingType(b.type) && (b.condition ?? 100) < 45) {
+    if (
+      b.isConstructed &&
+      !isRoadBuildingType(b.type) &&
+      !def.isDecor &&
+      (b.condition ?? 100) < 45
+    ) {
       list.push({
         ...base,
         kind: 'aging',

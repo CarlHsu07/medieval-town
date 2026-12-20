@@ -1,8 +1,8 @@
-export const APP_VERSION = '3.3.0';
+export const APP_VERSION = '3.4.0';
 
 export const APP_RELEASE_HIGHLIGHTS = [
-  '🧹 全專案零 any 型別斷言與嚴格型別防護：徹底清除 src/ 與 tests/ 剩餘 9 處 any 轉型（涵蓋 SoundSynth、FirebaseConfig、LocalStore、CloudSync、SaveModal、HudController、BuildingSystem 與礦脈查詢），並對登入失敗訊息補齊 escapeHtml 防護。',
-  '🏗️ Phase 3B 核心模擬層全面模組化重構：將 BuildingSystem（1,903 行）、TradeSystem（1,434 行）、EconomySystem（1,301 行）拆解為 building/、trade/、economy/ 領域子模組，原檔保留 Re-export Barrel，維持 100% 舊存檔與外部 API 相容。',
-  '⚡ SimIndex O(1) 查詢完整貫通：補齊 TownieTasks 各分支與工地支援對 freeCarriers 及 tryDispatchHaulWithFallback 的索引下傳，進一步降低多人口城鎮每 tick 計算開銷。',
-  '📦 Phase 4 PWA 分包與按需載入：將 Firebase Firestore/Core 與精靈貼圖拆分為獨立快取 chunk，並將遊戲百科手冊（ManualModal）改為開啟時動態載入，主應用體積大幅縮小超過 60%，同時完整保留 dist-single 單檔離線版！',
+  '⛲ 新增裝飾造景與城鎮美化系統（decor）：實裝「花圃、修剪樹籬、鐵藝路燈、慶典旗門、石雕噴泉（雙幀水花動畫）、英雄石像」6 種免工人／免老化／不失火建築，全鎮建築擴充至 76 種（9 大分類）。',
+  '✨ 局部空間造景魅力光環：造景建築覆蓋鄰近民宅並折入「安居衛生」民心支柱（上限 +8）；英雄石像隨累計擊退山賊獲得最高 +3 榮耀魅力加成，石雕噴泉另提供微幅衛生輔助。',
+  '🧱 城牆四向 4-bit 自動連通與暖光街景：木柵牆與石城牆自動銜接四向鄰牆與城門，高畫質下鐵藝路燈與慶典旗門散發柔和暖光（省電模式自動關閉），遠景自動隱藏 1×1 小造景維持流暢。',
+  '🔧 細節修正與離線快取強化：城防戰報補齊失守次數、更新設定與百科手冊過時文案、修正 Service Worker 非導航請求離線誤回傳首頁 HTML 問題，並同步校準所有建築分類計數測試。',
 ];

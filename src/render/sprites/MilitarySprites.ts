@@ -9,39 +9,125 @@ import {
   makeCanvas,
 } from './SpritePrimitives';
 
-export function bakePalisade(): BakedSprite {
+function drawPalisadeStake(
+  ctx: CanvasRenderingContext2D,
+  ax: number,
+  ay: number,
+  sx: number,
+  sy: number
+): void {
+  const p = isoPt(ax, ay, sx, sy, 12);
+  ctx.fillStyle = '#3b2410';
+  ctx.fillRect(p[0] - 2, p[1] - 6, 4, 6);
+  ctx.fillStyle = '#a16c3e';
+  ctx.fillRect(p[0] - 1, p[1] - 5, 2, 5);
+  ctx.fillStyle = '#e5c185';
+  ctx.fillRect(p[0], p[1] - 7, 1, 2);
+}
+
+/**
+ * 4-bit cardinal neighbor mask: N (y-1)=1, E (x+1)=2, S (y+1)=4, W (x-1)=8
+ */
+export function bakePalisade(mask = 0): BakedSprite {
   const { canvas, ctx } = makeCanvas(72, 68);
   const ax = 36;
   const ay = 30;
   drawGroundPad(ctx, ax, ay, 1, 1, 'rgba(92,70,44,0.45)', 'rgba(68,50,30,0.4)');
-  drawPixelIsoBox(ctx, ax, ay, 0.12, 0.12, 0.76, 0.76, 0, 12, 'wood', '#78502b');
-  // Sharpened wooden stakes along top rim
-  const stakePts: Array<[number, number]> = [
-    [0.2, 0.2], [0.5, 0.2], [0.8, 0.2],
-    [0.2, 0.5], [0.8, 0.5],
-    [0.2, 0.8], [0.5, 0.8], [0.8, 0.8],
-  ];
-  for (const [sx, sy] of stakePts) {
-    const p = isoPt(ax, ay, sx, sy, 12);
-    ctx.fillStyle = '#3b2410';
-    ctx.fillRect(p[0] - 2, p[1] - 6, 4, 6);
-    ctx.fillStyle = '#a16c3e';
-    ctx.fillRect(p[0] - 1, p[1] - 5, 2, 5);
-    ctx.fillStyle = '#e5c185';
-    ctx.fillRect(p[0], p[1] - 7, 1, 2);
+
+  if (mask & 1) {
+    drawPixelIsoBox(ctx, ax, ay, 0.24, 0.0, 0.52, 0.26, 0, 12, 'wood', '#78502b');
+    drawPalisadeStake(ctx, ax, ay, 0.36, 0.08);
+    drawPalisadeStake(ctx, ax, ay, 0.64, 0.08);
+  }
+  if (mask & 8) {
+    drawPixelIsoBox(ctx, ax, ay, 0.0, 0.24, 0.26, 0.52, 0, 12, 'wood', '#78502b');
+    drawPalisadeStake(ctx, ax, ay, 0.08, 0.36);
+    drawPalisadeStake(ctx, ax, ay, 0.08, 0.64);
+  }
+
+  const cOff = mask === 0 ? 0.14 : 0.18;
+  const cSize = mask === 0 ? 0.72 : 0.64;
+  drawPixelIsoBox(ctx, ax, ay, cOff, cOff, cSize, cSize, 0, 12, 'wood', '#78502b');
+  if (mask === 0) {
+    const stakePts: Array<[number, number]> = [
+      [0.2, 0.2], [0.5, 0.2], [0.8, 0.2],
+      [0.2, 0.5], [0.8, 0.5],
+      [0.2, 0.8], [0.5, 0.8], [0.8, 0.8],
+    ];
+    for (const [sx, sy] of stakePts) drawPalisadeStake(ctx, ax, ay, sx, sy);
+  } else {
+    drawPalisadeStake(ctx, ax, ay, 0.3, 0.3);
+    drawPalisadeStake(ctx, ax, ay, 0.7, 0.3);
+    drawPalisadeStake(ctx, ax, ay, 0.3, 0.7);
+    drawPalisadeStake(ctx, ax, ay, 0.7, 0.7);
+  }
+
+  if (mask & 2) {
+    drawPixelIsoBox(ctx, ax, ay, 0.74, 0.24, 0.26, 0.52, 0, 12, 'wood', '#78502b');
+    drawPalisadeStake(ctx, ax, ay, 0.92, 0.36);
+    drawPalisadeStake(ctx, ax, ay, 0.92, 0.64);
+  }
+  if (mask & 4) {
+    drawPixelIsoBox(ctx, ax, ay, 0.24, 0.74, 0.52, 0.26, 0, 12, 'wood', '#78502b');
+    drawPalisadeStake(ctx, ax, ay, 0.36, 0.92);
+    drawPalisadeStake(ctx, ax, ay, 0.64, 0.92);
   }
   return { canvas, anchorX: ax, anchorY: ay };
 }
 
-export function bakeStoneWall(): BakedSprite {
+/**
+ * 4-bit cardinal neighbor mask: N (y-1)=1, E (x+1)=2, S (y+1)=4, W (x-1)=8
+ */
+export function bakeStoneWall(mask = 0): BakedSprite {
   const { canvas, ctx } = makeCanvas(72, 74);
   const ax = 36;
   const ay = 34;
   drawGroundPad(ctx, ax, ay, 1, 1, '#58534d', '#44403b');
-  drawPixelIsoBox(ctx, ax, ay, 0.08, 0.08, 0.84, 0.84, 0, 19, 'stone', '#a8a29e');
-  // Crenellated stone merlons on four corners
-  for (const [mx, my] of [[0.1, 0.1], [0.68, 0.1], [0.1, 0.68], [0.68, 0.68]]) {
-    drawPixelIsoBox(ctx, ax, ay, mx, my, 0.22, 0.22, 19, 5, 'stone', '#d6d3d1');
+
+  if (mask & 1) {
+    drawPixelIsoBox(ctx, ax, ay, 0.16, 0.0, 0.68, 0.26, 0, 19, 'stone', '#a8a29e');
+  }
+  if (mask & 8) {
+    drawPixelIsoBox(ctx, ax, ay, 0.0, 0.16, 0.26, 0.68, 0, 19, 'stone', '#a8a29e');
+  }
+
+  const cOff = mask === 0 ? 0.08 : 0.12;
+  const cSize = mask === 0 ? 0.84 : 0.76;
+  drawPixelIsoBox(ctx, ax, ay, cOff, cOff, cSize, cSize, 0, 19, 'stone', '#a8a29e');
+
+  if (mask & 2) {
+    drawPixelIsoBox(ctx, ax, ay, 0.74, 0.16, 0.26, 0.68, 0, 19, 'stone', '#a8a29e');
+  }
+  if (mask & 4) {
+    drawPixelIsoBox(ctx, ax, ay, 0.16, 0.74, 0.68, 0.26, 0, 19, 'stone', '#a8a29e');
+  }
+
+  // Battlement merlons: keep exposed edges crisp and avoid crowding straight seams
+  if (mask === 0) {
+    for (const [mx, my] of [[0.1, 0.1], [0.68, 0.1], [0.1, 0.68], [0.68, 0.68]]) {
+      drawPixelIsoBox(ctx, ax, ay, mx, my, 0.22, 0.22, 19, 5, 'stone', '#d6d3d1');
+    }
+  } else {
+    if (!(mask & 1) && !(mask & 8)) {
+      drawPixelIsoBox(ctx, ax, ay, 0.12, 0.12, 0.22, 0.22, 19, 5, 'stone', '#d6d3d1');
+    }
+    if (!(mask & 1) && !(mask & 2)) {
+      drawPixelIsoBox(ctx, ax, ay, 0.66, 0.12, 0.22, 0.22, 19, 5, 'stone', '#d6d3d1');
+    }
+    if (!(mask & 4) && !(mask & 8)) {
+      drawPixelIsoBox(ctx, ax, ay, 0.12, 0.66, 0.22, 0.22, 19, 5, 'stone', '#d6d3d1');
+    }
+    if (!(mask & 4) && !(mask & 2)) {
+      drawPixelIsoBox(ctx, ax, ay, 0.66, 0.66, 0.22, 0.22, 19, 5, 'stone', '#d6d3d1');
+    }
+    // Straight wall side crenellation accents
+    if ((mask & 1) && (mask & 4) && !(mask & 2) && !(mask & 8)) {
+      drawPixelIsoBox(ctx, ax, ay, 0.14, 0.36, 0.18, 0.28, 19, 4, 'stone', '#d6d3d1');
+      drawPixelIsoBox(ctx, ax, ay, 0.68, 0.36, 0.18, 0.28, 19, 4, 'stone', '#d6d3d1');
+    } else if ((mask & 2) && (mask & 8) && !(mask & 1) && !(mask & 4)) {
+      drawPixelIsoBox(ctx, ax, ay, 0.36, 0.14, 0.28, 0.18, 19, 4, 'stone', '#d6d3d1');
+      drawPixelIsoBox(ctx, ax, ay, 0.36, 0.68, 0.28, 0.18, 19, 4, 'stone', '#d6d3d1');
+    }
   }
   return { canvas, anchorX: ax, anchorY: ay };
 }

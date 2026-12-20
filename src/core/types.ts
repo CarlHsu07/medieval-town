@@ -76,7 +76,7 @@ export type ResourceType =
   | 'sword'
   | 'armor';
 
-export type BuildingCategory = 'road' | 'civic' | 'gather' | 'industry' | 'craft' | 'hub' | 'military';
+export type BuildingCategory = 'road' | 'civic' | 'gather' | 'industry' | 'craft' | 'hub' | 'military' | 'decor';
 
 export type BuildingType =
   | 'road'
@@ -148,7 +148,13 @@ export type BuildingType =
   | 'stone_wall'
   | 'gatehouse'
   | 'barracks'
-  | 'watchtower';
+  | 'watchtower'
+  | 'flower_bed'
+  | 'hedge'
+  | 'street_lamp'
+  | 'banner_arch'
+  | 'stone_fountain'
+  | 'statue';
 
 export function isHousingBuildingType(type: BuildingType): boolean {
   return type === 'cottage' || type === 'townhouse' || type === 'manor_house';
@@ -169,6 +175,17 @@ export function isMilitaryBuildingType(type: BuildingType): boolean {
     type === 'gatehouse' ||
     type === 'barracks' ||
     type === 'watchtower'
+  );
+}
+
+export function isDecorBuildingType(type: BuildingType): boolean {
+  return (
+    type === 'flower_bed' ||
+    type === 'hedge' ||
+    type === 'street_lamp' ||
+    type === 'banner_arch' ||
+    type === 'stone_fountain' ||
+    type === 'statue'
   );
 }
 
@@ -226,6 +243,7 @@ export type BuildUiCategory =
   | 'food_drink'
   | 'craft_war'
   | 'defense'
+  | 'decor'
   | 'commerce_fest';
 
 export type ResourceCost = Partial<Record<ResourceType | 'gold', number>>;
@@ -288,6 +306,10 @@ export interface BuildingDef {
   isGate?: boolean;
   defenseRadius?: number;
   garrisonCapacity?: number;
+  isDecor?: boolean;
+  appealValue?: number;
+  appealRadius?: number;
+  emitsWarmGlow?: boolean;
   icon: string;
 }
 

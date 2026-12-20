@@ -1,6 +1,6 @@
 # 《中世紀小鎮 Medieval Town》完整技術架構與開發指南 (Architecture & Developer Spec)
 
-> 本文件整併原設計文件與 `v1.0–v3.3.0` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
+> 本文件整併原設計文件與 `v1.0–v3.4.0` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
 
 ---
 
@@ -10,9 +10,9 @@
 | :--- | :--- |
 | **遊戲類型** | 2D 等角（2:1 Isometric）中世紀城鎮模擬經營與防衛遊戲 |
 | **技術架構** | Zero-Framework Vanilla **TypeScript**（全專案零 `any`、嚴格 `noUnusedLocals/Parameters`）+ **HTML5 Canvas 2D** + **Vite 5**（PWA 多 chunk 分包 ＋ `ManualModal` 按需動態載入） |
-| **核心規模** | **70 種建築（8 大目錄分類）**、**47 種物資**、**軍事城防系統（木柵/石牆/城門/兵營3兵種/箭塔駐防/敵襲威脅與和平切換）**、**64–160 格 2× 擴展地形與分塊 3 段 LOD 渲染**、軍事／工坊自取優先物流與雙崗位輪班、自家遠征商隊與自動派遣、六大民心維度、衛生堆肥與公共澡堂、4 大專屬倉儲池、倍增金庫容量與公職薪俸制度 |
+| **核心規模** | **76 種建築（9 大目錄分類，含 6 種免工人裝飾造景）**、**47 種物資**、**軍事城防系統（4-bit 自動連通木柵/石牆、城門、兵營3兵種、箭塔駐防、敵襲威脅與和平切換）**、**64–160 格 2× 擴展地形與分塊 3 段 LOD 渲染**、軍事／工坊自取優先物流與雙崗位輪班、自家遠征商隊與自動派遣、六大民心維度（含造景魅力光環）、衛生堆肥與公共澡堂、4 大專屬倉儲池、倍增金庫容量與公職薪俸制度 |
 | **部署模式** | 1) PWA 靜態站台（`dist/` + `sw.js` + `version.json`，含 `vendor-firestore` / `vendor-firebase-core` / `game-sprites` / 懶載 `ManualModal` 分包）<br/>2) 單檔離線版（`dist-single/index.html` via `vite-plugin-singlefile`） |
-| **品質把關** | `80` 項無頭模擬整合測試（`31` 測試套件 `node:test`）、嚴格型別檢查（`tsc --noEmit` 含 `noUnusedLocals/Parameters` ＋ `npm run typecheck:tests`）、`390×844` 行動端＋`1440×900` 電腦端雙視口 Playwright E2E 驗證 |
+| **品質把關** | `84` 項無頭模擬整合測試（`32` 測試套件 `node:test`）、嚴格型別檢查（`tsc --noEmit` 含 `noUnusedLocals/Parameters` ＋ `npm run typecheck:tests`）、`390×844` 行動端＋`1440×900` 電腦端雙視口 Playwright E2E 驗證 |
 
 ---
 
@@ -23,18 +23,18 @@ medieval-town/
 ├── index.html                  # HUD 框架、精簡頂部列(#top-bar，留 🛡️/🔔/🐎/⚙️)、訊息與熱點列(#msg-row)、方案A 底部快捷列與開局設定
 ├── public/
 │   ├── manifest.webmanifest    # PWA 設定
-│   ├── sw.js                   # Service Worker（Cache-Control / version.json no-store）
+│   ├── sw.js                   # Service Worker（Cache-Control / version.json no-store / 非導航離線回傳 503）
 │   └── version.json            # 線上版本檢查端點（須與 src/core/version.ts 同步）
 ├── src/
 │   ├── main.ts                 # 進入點：初始化 Engine、Canvas、MiniMap、HUD、Wall-Line 拖曳與 tickDefense 迴圈
 │   ├── style.css               # 中世紀木質/羊皮紙 UI、電腦版寬螢幕自適應雙三欄彈窗與固定標題捲動視窗
 │   ├── core/
-│   │   ├── types.ts            # 全域核心型別（70 建築、47 物資、SoldierUnit/RaiderUnit/DefenseState、shiftSlot/coverBuildingId、MapSize 64..160）
+│   │   ├── types.ts            # 全域核心型別（76 建築、47 物資、SoldierUnit/RaiderUnit/DefenseState、shiftSlot/coverBuildingId、MapSize 64..160）
 │   │   ├── GameLoop.ts         # 定時步長（dt）模擬循環、倍速控制（0×/1×/2×/3×）與省電模式節流
 │   │   ├── EventBus.ts         # 發布訂閱總線（hud:update, terrain:dirty, projectile:spawn, sound:play, log:message）
 │   │   ├── MessageLog.ts       # 歷史日誌佇列與分類篩選（alert/economy/production/info）
 │   │   ├── UpdateManager.ts    # /version.json 自動與手動版本比對、SW SKIP_WAITING 與清快取重載
-│   │   └── version.ts          # APP_VERSION (3.3.0) 與玩家向更新亮點（APP_RELEASE_HIGHLIGHTS）
+│   │   └── version.ts          # APP_VERSION (3.4.0) 與玩家向更新亮點（APP_RELEASE_HIGHLIGHTS）
 │   ├── data/                   # 模組化靜態定義表（自 ResourceDef.ts 拆出）
 │   │   ├── svgIcons.ts         # 17 組內嵌微像素物資圖示 SVG
 │   │   ├── resources.ts        # 47 種 RESOURCES 定義與重貨/輕貨/專倉分類集合
@@ -43,7 +43,8 @@ medieval-town/
 │   │       ├── gatherAndIndustry.ts# 農林漁牧、礦場與重工產線
 │   │       ├── craftAndHub.ts      # 工藝加工坊、四大專倉與市政樞紐
 │   │       ├── military.ts         # 3 兵種規格（SOLDIER_SPECS）、軍糧序與 5 座軍事城防建築
-│   │       └── catalog.ts          # 統整 70 建築與 8 大 UI 目錄分類（BUILDINGS / BUILD_UI_CATEGORIES）
+│   │       ├── decor.ts            # 6 座免工人裝飾造景建築（花圃/樹籬/路燈/旗門/噴泉/石像）
+│   │       └── catalog.ts          # 統整 76 建築與 9 大 UI 目錄分類（BUILDINGS / BUILD_UI_CATEGORIES）
 │   ├── world/
 │   │   ├── IsoMath.ts          # 2:1 等角投影與逆變換（gridCenterToWorld / worldToGrid）
 │   │   ├── WorldMap.ts         # 五地形（含 borderlands）、64–160 格多階 fBm 生成、城門友敵差異化通行（isTileWalkableForRaider）與上限 48 野生動物
@@ -60,8 +61,8 @@ medieval-town/
 │   │   │   ├── BuildingRecipesAndStorage.ts # 配方切換、四大專倉、金庫上限與費用扣返
 │   │   │   ├── BuildingPlacement.ts         # 藍圖檢查、建置、築牆/道路批次、拆除與查詢
 │   │   │   ├── BuildingUpgradeAndGrowth.ts  # 升級、人力調整、背景成長推進與單項庫容
-│   │   │   ├── BuildingHazards.ts           # 消防望樓、火災延燒、建築老化與工匠修繕
-│   │   │   └── BuildingHotspots.ts          # 建築異常熱點掃描與季節慶典輪替
+│   │   │   ├── BuildingHazards.ts           # 消防望樓、火災延燒、建築老化與工匠修繕（豁免 decor）
+│   │   │   └── BuildingHotspots.ts          # 建築異常熱點掃描與季節慶典輪替（豁免 decor）
 │   │   ├── LogisticsManager.ts # 軍需自取優先（findMilitarySupplyJob）、自家原料自取（findOwnBuildingSupplyJob）、保留量對帳（reconcileLogisticsReservations）與倉庫整批供料優先
 │   │   ├── TownieAI.ts         # 輕量調度門面（Re-export Barrel，每 tick 建構 SimIndex 並委派 townie/*）
 │   │   ├── townie/
@@ -80,7 +81,7 @@ medieval-town/
 │   │   └── EconomySystem.ts    # tickEconomy 與 economy/* Re-export 門面
 │   │       └── economy/
 │   │           ├── EconomyWeatherAndTax.ts # 糧食安全量、天候、工具效率與稅率生產力
-│   │           ├── EconomyMorale.ts        # 服務容量、衛生評分、六大民心與住宅期待
+│   │           ├── EconomyMorale.ts        # 服務容量、衛生評分、造景魅力（computeAppealBonus）、六大民心與住宅期待
 │   │           └── EconomyTreasury.ts      # 度支署通膨、公職/軍餉薪俸與金條重鑄
 │   ├── render/
 │   │   ├── TerrainCache.ts     # 16×16 分塊離屏地表快取（徹底避免 160×160 超出行動端 Canvas 上限，保留 2.8s 季節跨畫布漸層）
@@ -90,10 +91,11 @@ medieval-town/
 │   │   │   ├── GatherSprites.ts    # 農林漁牧、礦場與堆肥貼圖烘焙
 │   │   │   ├── IndustrySprites.ts  # 加工坊、冶煉與工藝貼圖烘焙
 │   │   │   ├── CivicSprites.ts     # 倉儲、宗教、慶典、市政與服務設施貼圖烘焙
+│   │   │   ├── DecorSprites.ts     # 花圃/樹籬/路燈/旗門/雙幀石雕噴泉/英雄石像貼圖烘焙
 │   │   │   ├── EntitySprites.ts    # 樹木、居民、礦脈、野生動物、貨物包與火焰貼圖烘焙
-│   │   │   └── MilitarySprites.ts  # 木柵/石牆/城門/兵營/箭塔、3 兵種士兵與 3 階山賊微像素精繪
-│   │   ├── SpriteBank.ts       # 70 種建築、47 種包裹與士兵／山賊貼圖快取門面
-│   │   ├── IsoRenderer.ts      # 3 段縮放 LOD 渲染（full / medium / overview）、背景漸層快取、視口網格裁剪與彈道／連線築牆預覽
+│   │   │   └── MilitarySprites.ts  # 4-bit 自動連通木柵/石牆、城門/兵營/箭塔、3 兵種士兵與 3 階山賊精繪
+│   │   ├── SpriteBank.ts       # 76 種建築、16×2 城牆連通變體、47 種包裹與士兵／山賊貼圖快取門面
+│   │   ├── IsoRenderer.ts      # 3 段縮放 LOD 渲染（full / medium / overview）、暖光路燈光暈、噴泉動畫、4-bit 牆體連線與彈道預覽
 │   │   └── MiniMap.ts          # 等角螢幕對齊小地圖（含城牆藍圖線條、軍防藍點與敵襲脈衝紅點）
 │   ├── input/
 │   │   └── PointerManager.ts   # 觸控/滑鼠手勢（平移、捏合縮放、兩點連線拖曳與準星手把）
@@ -104,35 +106,36 @@ medieval-town/
 │   └── ui/
 │       ├── escapeHtml.ts       # HTML 跳脫與頭像 URL 白名單防護（防 XSS）
 │       ├── DialogManager.ts    # 彈窗／對話框進出動畫、確認/輸入/說明/丟棄對話框
-│       ├── InspectorPanel.ts   # 建築／村民／地塊檢視面板與事件綁定
+│       ├── InspectorPanel.ts   # 建築／村民／地塊／造景魅力檢視面板與事件綁定
 │       ├── HudController.ts    # HUD 頂部列、開局敵襲設定與 12 個視窗調度（ManualModal 懶載）
 │       └── modals/             # 固定高度可捲動視窗模組（TradeModal 改用 WeakMap 管理狀態）
 └── tests/
-    ├── simulation.test.ts      # 主整合測試入口（含 31 個測試套件）
+    ├── simulation.test.ts      # 主整合測試入口（含 32 個測試套件）
     ├── v3_defense_and_shifts.test.ts # v3.0.0 軍防循環、雙人輪班、背景升級、160×160 地圖與舊檔和平遷移
     ├── v31_logistics_upgrade_sync.test.ts # v3.1.0 保留量對帳、軍事自取、IsoSort 與雲端同步
-    └── v32_fixes_and_refactor.test.ts # v3.2.0 礦脈往返、併發序列化、異常清洗、XSS、敵襲戰果與 SimIndex
+    ├── v32_fixes_and_refactor.test.ts # v3.2.0 礦脈往返、併發序列化、異常清洗、XSS、敵襲戰果與 SimIndex
+    └── v34_decor_and_walls.test.ts # v3.4.0 造景魅力、防失火老化、石像榮耀與城牆/造景存檔相容
 ```
 
 ---
 
-## 3. 核心模擬系統與規則（v2.0–v3.3.0 規格）
+## 3. 核心模擬系統與規則（v2.0–v3.4.0 規格）
 
 ### 3.1 真實平衡派與經濟財政系統
 1. **工具覆蓋率、消耗與維護（`getToolsEfficiencyInfo` / `getArtisanRepairCost`）**：工具依運作中產線比例提升效率（`1.00× / 1.07× / 1.15×`）；工匠保養／大修依據受損與年齡扣取木板、石材與金幣，可修復一般建築、戰損建築與受損城牆（同步補滿 `wallHp`）。
 2. **生鮮保鮮、四大專屬倉儲池與金庫重鑄**：
    - `granary`（`grain` 池 `0.45×` 防腐）、`cellar`（`cellar` 池 `0.35×` 保存酒飲乳酪）、`treasury_vault`（`metal` 池＋金幣倍增庫容 `6,000 / 12,000 / 24,000`）、`town_hall`（倍增庫容 `2,000 / 4,000 / 8,000`）。
    - `exchequer`（度支財政署）減半通膨物價衝擊並解鎖手動／單次超額／自動水位重鑄金條。
-3. **雙重搬運裝備、自家遠征與六大民心**：`🧺 編織籃` 賦予輕貨 `2×`、`🛞 推車` 賦予重貨 `3×` 運力與 `+12%` 步行速度（輕重疊加 `3×`）；民心細分為 **飲食飲品、安居衛生（含駐防治安加成最高 `+6`）、日用器物（`dailyMax = 20`，百分比嚴格對齊除以 `20`）、奢華雅賞、信仰庇佑、市井娛樂** 六大維度。
+3. **雙重搬運裝備、自家遠征與六大民心**：`🧺 編織籃` 賦予輕貨 `2×`、`🛞 推車` 賦予重貨 `3×` 運力與 `+12%` 步行速度（輕重疊加 `3×`）；民心細分為 **飲食飲品、安居衛生（含駐防治安最高 `+6` 及造景魅力光環最高 `+8`）、日用器物（`dailyMax = 20`，百分比嚴格對齊除以 `20`）、奢華雅賞、信仰庇佑、市井娛樂** 六大維度。
 
-### 3.2 軍事城防與敵襲系統（`DefenseSystem.ts` · v3.0–v3.2.0）
+### 3.2 軍事城防與敵襲系統（`DefenseSystem.ts` · v3.0–v3.4.0）
 1. **五座城防建築（`defense` 分類）**：
-   - `palisade`（`🪵 木柵牆` 1×1，120 HP）、`stone_wall`（`🧱 石城牆` 1×1，320 HP，支援連線鋪設與直接強化既有木柵）、`gatehouse`（`⛩️ 城門` 1×1，260 HP；友軍/商隊可走，山賊視為阻隔牆）。
+   - `palisade`（`🪵 木柵牆` 1×1，120 HP）、`stone_wall`（`🧱 石城牆` 1×1，320 HP，支援連線鋪設與直接強化既有木柵；皆採 4-bit `N=1/E=2/S=4/W=8` 四向自動連通貼圖並可銜接城門）、`gatehouse`（`⛩️ 城門` 1×1，260 HP；友軍/商隊可走，山賊視為阻隔牆）。
    - `barracks`（`⚔️ 兵營` 3×3，40 格大儲倉，2 教官輪班，上限 `6/10/14` 兵）：依 `soldierTargets` 消耗金幣、軍糧與對應武備，訓練 `🏹 長弓射手`、`⚔️ 劍盾步兵` 與 `🛡️ 重甲衛士`。
    - `watchtower`（`🗼 箭塔哨所` 2×2，24 格儲倉，進駐 `2/3/4` 兵，射程 `11/13/15` 格）：優先調派完訓弓手進駐遠程狙擊，消耗軍糧、軍餉與箭矢。
 2. **威脅演進、預警與非致命戰損**：
    - 依繁榮與軍事威懾累積 `threatLevel`（新局 `6` 天保護期），達 `85%` 時提前 `1` 天發布敵襲方位警訊；隔日生成山賊波次沿可走路徑進攻（邊境遇水域採雙向＋內縮避水搜尋），遇完全圍牆封鎖則就地攻城破口。
-   - **非致命設計**：我軍士兵血量降至 `<=18%` 時進入 `WOUNDED` 撤往 `🩺 藥劑醫館` 快速恢復（無永久死亡）；擊殺山賊透過 `addGoldCapped()` 回收 `60%` 失金與依 `lootGoodsMap` 回收 `60%` 被掠物資；若有山賊攜贓逃離邊境則計 `raidsLost += 1`，全數攔截才計 `raidsDefended += 1`。
+   - **非致命設計**：我軍士兵血量降至 `<=18%` 時進入 `WOUNDED` 撤往 `🩺 藥劑醫館` 快速恢復（無永久死亡）；擊殺山賊透過 `addGoldCapped()` 回收 `60%` 失金與依 `lootGoodsMap` 回收 `60%` 被掠物資；若有山賊攜贓逃離邊境則計 `raidsLost += 1`，全數攔截才計 `raidsDefended += 1`（`DefenseModal` 戰報同步顯示擊退與失守次數）。
    - 開局與局內（`DefenseModal` / `SettingsModal`）可隨時切換「⚔️ 開啟敵襲 / 🕊️ 和平建城」；任何 `v2.9.0` 及更早舊存檔匯入時自動設定 `peaceMode: true`。
 
 ### 3.3 雙崗位輪班、替補與背景升級修正（v3.0–v3.1.0）
@@ -140,9 +143,13 @@ medieval-town/
 2. **錯開輪休與自由工替補**：同一建築滿 2 人以上時，強制至少保留 1 人執勤（除非另一方達到緊急極限值 `energy <= 6` 或 `leisureNeed >= 98`）；若全員仍同時暫離，閒置自由搬運工會以 `coverBuildingId` 暫代關鍵職位直到原班歸來。
 3. **背景升級完成保證**：修正在無人點擊檢查視窗或無自由搬運工時的升級停滯：`LogisticsManager.findBuildingToConstruct` 嚴格優先分派尚無工人前往的就緒工地、預約升級中的工坊自身駐守工人優先搬運與吸收自產材料並主動轉入 `WALK_TO_BUILD`，且備齊材料後即使建築人手暫忙亦由 `BuildingSystem.tickEnvironmentRegrowth` 以穩健基礎工速推進完成。
 
+### 3.4 裝飾造景與城鎮美化系統（`decor` · v3.4.0）
+1. **免工人與結構豁免**：6 座造景（`flower_bed`、`hedge`、`street_lamp`、`banner_arch`、`stone_fountain`、`statue`）皆為 `workersNeeded: 0`、`isDecor: true`；自動豁免失火、老化損耗、老化異常熱點、山賊掠奪目標與手動修繕／升級按鈕。
+2. **空間魅力光環與渲染細節**：`computeAppealBonus()` 以各已建民宅為中心累加半徑內造景魅力（每戶上限 `8`），取全鎮平均並四捨五入（上限 `+8`），併入既有 `safety`（安居衛生）支柱；`statue` 另依 `raidsDefended` 獲得最高 `+3` 榮耀魅力，`stone_fountain` 提供微幅衛生輔助（總上限 `+8`）；高畫質（`full` LOD 且非省電模式）下路燈與旗門繪製暖黃脈衝光暈，遠景（`overview` LOD）自動隱藏 1×1 小造景維持流暢。
+
 ---
 
-## 4. 70 種建築一覽表（`BUILDINGS` · 8 大分類）
+## 4. 76 種建築一覽表（`BUILDINGS` · 9 大 UI 分類）
 
 | 分類 | 建築清單（ID 與名稱） |
 | :--- | :--- |
@@ -153,19 +160,22 @@ medieval-town/
 | **民生加工 (`craft`)** | `windmill` 風車磨坊、`bakery` 麵包坊、`butcher` 肉舖、`smokehouse` 燻肉坊、`brewery` 釀酒廠、`winery` 釀酒坊、`chandler` 製蠟坊、`soap_works` 製皂坊、`basket_shop` 編織籃工坊、`wheelwright` 製車坊、`cheese_dairy` 乳酪坊、`weaver` 織布坊、`tailor` 裁縫鋪、`tannery` 製革廠、`cobbler` 鞋匠鋪 |
 | **樞紐 (`hub`)** | `warehouse` 倉庫、`granary` 穀倉、`cellar` 地窖、`treasury_vault` 皇家金庫、`market` 市集、`trading_post` 馬車驛站、`exchequer` 度支財政署、`town_hall` 市政廳 |
 | **城防 (`defense`)** | `palisade` 木柵牆、`stone_wall` 石城牆、`gatehouse` 城門、`barracks` 兵營、`watchtower` 箭塔哨所 |
+| **造景 (`decor`)** | `flower_bed` 花圃、`hedge` 修剪樹籬、`street_lamp` 鐵藝路燈、`banner_arch` 慶典旗門、`stone_fountain` 石雕噴泉、`statue` 英雄石像 |
 
-### 後續更新藍圖（v3.3.0+）
-- **⛲ 下一順位 — 裝飾與造景建築系統（`decor`）**：石雕噴泉、鮮花樹籬、路燈柱、城門牌樓等美化建築與環境魅力加成光環。
+### 後續更新藍圖（v3.5.0+）
+- **v3.5.0**：軍務操作體驗升級（駐防調派、城防整備與連建回饋強化）。
+- **v3.6.0**：王國里程碑與領主法令（階段目標、稅負與民生政策選擇）。
+- **v3.7.0**：領主年鑑統計圖表、城鎮巡禮與體驗精雕。
 
 ---
 
 ## 5. 存檔壓縮、安全邊界與驗證發布流程
 
-- **Save Schema v3（`SaveManager.ts`）**：`packedTiles` 對**所有地形**的地下礦脈（含 `grass` 與 `forest`）一律輸出完整 4 元組 `[idx, amt, maxAmt, depositType]`，搭配 `runWithSlotLock` 同槽位非同步序列化寫入、`CLOCK_SKEW_TOLERANCE_MS` tie-breaking 及異常數值／未知建築過濾清洗；`v2.9.0` 及以前無 `defense` 存檔自動補齊並預設為 `peaceMode: true`。
+- **Save Schema v3（`SaveManager.ts`）**：`packedTiles` 對**所有地形**的地下礦脈（含 `grass` 與 `forest`）一律輸出完整 4 元組 `[idx, amt, maxAmt, depositType]`，搭配 `runWithSlotLock` 同槽位非同步序列化寫入、`CLOCK_SKEW_TOLERANCE_MS` tie-breaking 及異常數值／未知建築過濾清洗；`v2.9.0` 及以前無 `defense` 存檔自動補齊並預設為 `peaceMode: true`（`v3.4.0` 零 schema 破壞性變更，舊存檔可直接無縫載入）。
 - **雲端安全備註（`FirebaseConfig.ts`）**：前端公開 Web SDK 設定屬於正常客戶端架構，Firestore Security Rules 必須強制限制 `request.auth != null && request.auth.uid == uid`，確保使用者僅能讀寫自身存檔。
 
 ```bash
-# 1. 執行模擬引擎整合測試 (80 tests / 31 suites) 與測試型別檢查
+# 1. 執行模擬引擎整合測試 (84 tests / 32 suites) 與測試型別檢查
 npm run typecheck:tests && npm test
 
 # 2. TypeScript 嚴格檢查 + 雙模式生產建置 (dist/ 與 dist-single/)

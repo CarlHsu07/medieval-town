@@ -85,6 +85,7 @@ export function computeSanitationSummary(state: GameState): SanitationSummary {
   let bathClean = 0;
   let bathhouseCount = 0;
   let wellClean = 0;
+  let fountainClean = 0;
   const hasSoap = (state.resources.soap ?? 0) > 0;
 
   for (const b of state.buildings) {
@@ -107,8 +108,11 @@ export function computeSanitationSummary(state: GameState): SanitationSummary {
       }
     } else if (b.type === 'well') {
       wellClean += 6 + Math.max(0, lvl - 1) * 3;
+    } else if (b.type === 'stone_fountain') {
+      fountainClean += 2;
     }
   }
+  fountainClean = Math.min(8, fountainClean);
 
   let cobbleCount = 0;
   let totalRoads = 0;
@@ -121,7 +125,7 @@ export function computeSanitationSummary(state: GameState): SanitationSummary {
 
   const pollutionLoad = pop + smellyIndustryLoad;
   // Natural village absorption (12) keeps 12-person starter settlement clean while requiring sanitation as town grows
-  const cleaningCapacity = 12 + compostClean + bathClean + wellClean + cobbleDrainBonus;
+  const cleaningCapacity = 12 + compostClean + bathClean + wellClean + fountainClean + cobbleDrainBonus;
   const sanitationPct = Math.max(0, Math.min(100, Math.round((cleaningCapacity / Math.max(1, pollutionLoad)) * 100)));
 
   let sickRateMult = 1.0;
@@ -198,6 +202,67 @@ export function computeAverageHouseLevel(state: GameState): number {
   return totalRes > 0 ? weightedSum / totalRes : 1.0;
 }
 
+export interface AppealBonusSummary {
+  bonus: number;
+  maxBonus: number;
+  decorCount: number;
+  coveredHouses: number;
+  totalHouses: number;
+  statuePrestigeBonus: number;
+}
+
+export function computeAppealBonus(state: GameState): AppealBonusSummary {
+  const houses = state.buildings.filter((b) => isHousingBuildingType(b.type) && b.isConstructed);
+  const decors = state.buildings.filter(
+    (b) => b.isConstructed && !b.isDamaged && !b.isOnFire && BUILDINGS[b.type].isDecor
+  );
+  const raidsDefended = state.defense?.raidsDefended ?? 0;
+  const statuePrestigeBonus = Math.min(3, Math.floor(raidsDefended / 2));
+
+  if (houses.length === 0 || decors.length === 0) {
+    return {
+      bonus: 0,
+      maxBonus: 8,
+      decorCount: decors.length,
+      coveredHouses: 0,
+      totalHouses: houses.length,
+      statuePrestigeBonus,
+    };
+  }
+
+  let totalHouseAppeal = 0;
+  let coveredHouses = 0;
+  for (const h of houses) {
+    const hx = h.x + h.width * 0.5;
+    const hy = h.y + h.height * 0.5;
+    let hAppeal = 0;
+    for (const d of decors) {
+      const dDef = BUILDINGS[d.type];
+      const val = dDef.appealValue ?? 0;
+      if (val <= 0) continue;
+      const r = dDef.appealRadius ?? 3;
+      const dx = d.x + d.width * 0.5 - hx;
+      const dy = d.y + d.height * 0.5 - hy;
+      if (dx * dx + dy * dy <= r * r) {
+        hAppeal += val + (d.type === 'statue' ? statuePrestigeBonus : 0);
+      }
+    }
+    if (hAppeal > 0) coveredHouses += 1;
+    totalHouseAppeal += Math.min(8, hAppeal);
+  }
+
+  const avgAppeal = totalHouseAppeal / houses.length;
+  const bonus = Math.max(0, Math.min(8, Math.round(avgAppeal)));
+  return {
+    bonus,
+    maxBonus: 8,
+    decorCount: decors.length,
+    coveredHouses,
+    totalHouses: houses.length,
+    statuePrestigeBonus,
+  };
+}
+
 export function computeDetailedMorale(state: GameState): MoraleBreakdownSnapshot {
   const pop = Math.max(1, state.townies.length);
   const avgHouseLevel = computeAverageHouseLevel(state);
@@ -212,7 +277,7 @@ export function computeDetailedMorale(state: GameState): MoraleBreakdownSnapshot
   const foodMax = 24;
   const foodPct = Math.max(0, Math.min(100, Math.round(((rawFoodScore + 12) / (foodMax + 12)) * 100)));
 
-  // 2. 🏠 安居衛生 (Safety, Medical, Sanitation, Heating, Aging)
+  // 2. 🏠 安居衛生 (Safety, Medical, Sanitation, Appeal, Heating, Aging)
   const wellB = sumDiminishingBuildingBonus(state, 'well');
   const fireB = sumDiminishingBuildingBonus(state, 'fire_tower');
   const herbB = sumDiminishingBuildingBonus(state, 'herbary');
@@ -221,12 +286,15 @@ export function computeDetailedMorale(state: GameState): MoraleBreakdownSnapshot
   const bathSafetyB = sumDiminishingBuildingBonus(state, 'bathhouse');
   const exchB = sumDiminishingBuildingBonus(state, 'exchequer');
   const san = computeSanitationSummary(state);
+  const appeal = computeAppealBonus(state);
 
   let agingPenalty = 0;
   let hasCathedral = false;
   for (const b of state.buildings) {
     if (!b.isConstructed || b.isOnFire || b.isDamaged) continue;
-    agingPenalty += getAgeStageInfo(b.condition ?? 100).moodPenalty;
+    if (!BUILDINGS[b.type].isDecor) {
+      agingPenalty += getAgeStageInfo(b.condition ?? 100).moodPenalty;
+    }
     if (b.type === 'cathedral') hasCathedral = true;
   }
   const effectiveAging = Math.min(10, hasCathedral ? Math.floor(agingPenalty * 0.5) : agingPenalty);
@@ -245,7 +313,8 @@ export function computeDetailedMorale(state: GameState): MoraleBreakdownSnapshot
     bathSafetyB +
     exchB +
     defSummary.securityMoraleBonus +
-    sanitationBonus -
+    sanitationBonus +
+    appeal.bonus -
     effectiveAging -
     sicknessPenalty -
     sanitationPenalty;
@@ -339,8 +408,8 @@ export function computeDetailedMorale(state: GameState): MoraleBreakdownSnapshot
       score: safetyRaw,
       maxScore: safetyMax,
       coveragePct: safetyPct,
-      summary: `衛生潔淨度 ${san.sanitationPct}% · 病患 ${sickCount} 人 · 老化扣 ${effectiveAging}`,
-      hint: san.sanitationPct < 75 ? '增建 ♻️ 堆肥場或 🛁 公共澡堂＋水井，可消除污穢扣分並減少染病' : undefined,
+      summary: `衛生潔淨度 ${san.sanitationPct}% · 造景魅力 +${appeal.bonus} · 病患 ${sickCount} 人 · 老化扣 ${effectiveAging}`,
+      hint: san.sanitationPct < 75 ? '增建 ♻️ 堆肥場、🛁 公共澡堂、水井或民宅周邊 ⛲ 造景可提升安居衛生' : undefined,
     },
     {
       id: 'dailyGoods',

@@ -276,15 +276,24 @@ export function renderManualModal(
     bodyHtml = `
       <div class="manual-section">
         <div class="manual-card" style="border-color:rgba(134,239,172,0.5)">
-          <h4>✅ 已上線（v3.0.0）：軍事城防、超大地形與輪班人力</h4>
+          <h4>✅ 已上線（v3.4.0）：裝飾造景、城牆連通與暖光街景</h4>
           <ul class="manual-ul">
-            <li>實裝 <code>🪵 木柵牆 / 🧱 石城牆 / ⛩️ 城門 / ⚔️ 兵營 / 🗼 箭塔哨所</code>，地圖全面擴大至 64–160 格（含分塊渲染與邊境荒原），並加入雙崗位輪班與背景升級機制。</li>
+            <li>新增 <code>🌺 花圃 / 🌿 樹籬 / 🏮 鐵藝路燈 / 🚩 慶典旗門 / ⛲ 石雕噴泉 / 🗿 英雄石像</code> 六種免工人造景建築，為鄰近民宅提供局部造景魅力（併入「安居衛生」，上限 +8；石像隨擊退山賊提升榮耀）。</li>
+            <li><code>🪵 木柵牆</code> 與 <code>🧱 石城牆</code> 支援四向 4-bit 自動連通貼圖並可銜接城門；高畫質下路燈與旗門呈現柔和暖光。</li>
+          </ul>
+        </div>
+        <div class="manual-card" style="border-color:rgba(147,197,253,0.45)">
+          <h4>✅ 已上線（v3.0–v3.3）：城防軍事、超大地形、輪班人力與架構重構</h4>
+          <ul class="manual-ul">
+            <li>實裝兵營多兵種、箭塔駐防與敵襲防守，地圖擴大至 64–160 格（含 LOD 分層渲染與雲端同步鎖），完成零 <code>any</code> 嚴格型別、領域模組化與 PWA 分包。</li>
           </ul>
         </div>
         <div class="manual-card" style="border-color:rgba(192,132,252,0.5)">
-          <h4>⛲ 下一站（v3.1.0）：裝飾造景與城鎮美化系統（decor）</h4>
+          <h4>🧭 後續藍圖（v3.5–v3.7）</h4>
           <ul class="manual-ul">
-            <li>預計加入石雕噴泉、鮮花樹籬、路燈柱、城門牌樓等城鎮造景建築，提供局部鄰近民宅與廣場的美觀民心加成，讓玩家自由打造獨一無二的中世紀王國景觀。</li>
+            <li><strong>v3.5.0：</strong>軍務操作體驗升級（駐防調派、城防整備與連建回饋強化）。</li>
+            <li><strong>v3.6.0：</strong>王國里程碑與領主法令（階段目標、稅負與民生政策選擇）。</li>
+            <li><strong>v3.7.0：</strong>領主年鑑統計圖表、城鎮巡禮與體驗精雕。</li>
           </ul>
         </div>
       </div>

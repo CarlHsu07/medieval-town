@@ -700,7 +700,13 @@ function findNearestPlunderTarget(state: GameState, rx: number, ry: number): Bui
   let best: BuildingInstance | null = null;
   let bestScore = Infinity;
   for (const b of state.buildings) {
-    if (!b.isConstructed || isWallBuildingType(b.type) || b.type === 'road' || b.type === 'cobble_road') {
+    if (
+      !b.isConstructed ||
+      isWallBuildingType(b.type) ||
+      b.type === 'road' ||
+      b.type === 'cobble_road' ||
+      BUILDINGS[b.type].isDecor
+    ) {
       continue;
     }
     const prioMult =

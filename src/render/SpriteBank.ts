@@ -90,11 +90,20 @@ import {
   bakeTree,
   bakeWildlife,
 } from './sprites/EntitySprites';
+import {
+  bakeBannerArch,
+  bakeFlowerBed,
+  bakeHedge,
+  bakeStatue,
+  bakeStoneFountain,
+  bakeStreetLamp,
+} from './sprites/DecorSprites';
 
 export type { BakedSprite };
 
 export class SpriteBank {
   private buildings = new Map<string, BakedSprite>();
+  private walls = new Map<string, BakedSprite>();
   private trees = new Map<string, BakedSprite>();
   private deposits = new Map<string, BakedSprite>();
   private townies = new Map<string, BakedSprite>();
@@ -184,11 +193,22 @@ export class SpriteBank {
     this.buildings.set('arena', bakeArena());
     this.buildings.set('cathedral', bakeCathedral());
     this.buildings.set('town_hall', bakeTownHall());
-    this.buildings.set('palisade', bakePalisade());
-    this.buildings.set('stone_wall', bakeStoneWall());
+    for (let mask = 0; mask < 16; mask++) {
+      this.walls.set(`palisade_${mask}`, bakePalisade(mask));
+      this.walls.set(`stone_wall_${mask}`, bakeStoneWall(mask));
+    }
+    this.buildings.set('palisade', this.walls.get('palisade_0')!);
+    this.buildings.set('stone_wall', this.walls.get('stone_wall_0')!);
     this.buildings.set('gatehouse', bakeGatehouse());
     this.buildings.set('barracks', bakeBarracks());
     this.buildings.set('watchtower', bakeWatchtower());
+    this.buildings.set('flower_bed', bakeFlowerBed());
+    this.buildings.set('hedge', bakeHedge());
+    this.buildings.set('street_lamp', bakeStreetLamp());
+    this.buildings.set('banner_arch', bakeBannerArch());
+    this.buildings.set('stone_fountain_0', bakeStoneFountain(0));
+    this.buildings.set('stone_fountain_1', bakeStoneFountain(1));
+    this.buildings.set('statue', bakeStatue());
 
     this.flames = [bakeFireFlame(0), bakeFireFlame(1)];
 
@@ -233,6 +253,11 @@ export class SpriteBank {
     return this.buildings.get(width > 1 || height > 1 ? 'construction_2x2' : 'construction_1x1')!;
   }
 
+  getWall(type: 'palisade' | 'stone_wall', mask: number): BakedSprite {
+    this.ensureBaked();
+    return this.walls.get(`${type}_${mask & 15}`) ?? this.walls.get(`${type}_0`)!;
+  }
+
   getBuilding(type: BuildingType, isWorking: boolean, animFrame = 0): BakedSprite | null {
     this.ensureBaked();
     if (
@@ -249,6 +274,9 @@ export class SpriteBank {
     }
     if (type === 'windmill') {
       return this.buildings.get(`windmill_${animFrame % 2}`) ?? null;
+    }
+    if (type === 'stone_fountain') {
+      return this.buildings.get(`stone_fountain_${animFrame % 2}`) ?? null;
     }
     return this.buildings.get(type) ?? null;
   }

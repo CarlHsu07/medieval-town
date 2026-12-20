@@ -1,4 +1,4 @@
-const CACHE_NAME = 'medieval-town-cache-v3.3.0';
+const CACHE_NAME = 'medieval-town-cache-v3.4.0';
 const CORE_ASSETS = ['./', './index.html', './manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -42,6 +42,14 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(event.request).then((hit) => hit || caches.match('./index.html')))
+      .catch(() =>
+        caches.match(event.request).then(
+          (hit) =>
+            hit ||
+            (event.request.mode === 'navigate'
+              ? caches.match('./index.html')
+              : new Response('Offline', { status: 503 }))
+        )
+      )
   );
 });

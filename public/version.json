@@ -1,5 +1,5 @@
 {
-  "version": "3.3.0",
+  "version": "3.4.0",
   "releasedAt": "2026-12-20",
-  "notes": "完成全專案零 any 型別強化與登入錯誤 XSS 跳脫、BuildingSystem / TradeSystem / EconomySystem 模組化拆解（Phase 3B）、SimIndex 索引完整貫通、PWA Firebase/Sprites 分包與 ManualModal 動態按需載入（Phase 4）"
+  "notes": "新增 6 種免工人裝飾造景建築（76 建築 / 9 大分類）與局部空間魅力光環、木柵牆與石城牆 4-bit 四向自動連通貼圖、全畫質暖光街燈與噴泉動畫、修復戰報失守次數／設定與手冊過時文案／SW 離線 503 回傳與計數測試"
 }

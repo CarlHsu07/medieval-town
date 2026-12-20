@@ -126,6 +126,9 @@ export function buildBuildingDetailHtml(def: BuildingDef): string {
   if (def.inputMax >= 24) metaParts.push(`軍需專倉 ${def.inputMax} 格`);
   if (def.wallHp) metaParts.push(`城防耐久 ${def.wallHp} HP`);
   if (def.happinessBonus) metaParts.push(`民心 +${def.happinessBonus}`);
+  if (def.appealValue) metaParts.push(`造景魅力 +${def.appealValue}（半徑 ${def.appealRadius ?? 3} 格）`);
+  if (def.sanitationPower) metaParts.push(`衛生輔助 +${def.sanitationPower}`);
+  if (def.isDecor) metaParts.push('免老化・不失火・免修復');
   if (def.fireRisk) metaParts.push(`火險 ×${def.fireRisk}`);
   metaParts.push(TAXED_BUILDINGS.has(def.type) ? '納入稅收/商業收益' : '免徵稅（生產/公共）');
 

@@ -57,7 +57,8 @@ export function igniteBuilding(
     b.type === 'road' ||
     b.type === 'cobble_road' ||
     b.type === 'well' ||
-    b.type === 'fire_tower'
+    b.type === 'fire_tower' ||
+    BUILDINGS[b.type].isDecor
   ) {
     return false;
   }
@@ -182,7 +183,13 @@ export function tickFires(
   let hasActiveFire = false;
 
   for (const b of state.buildings) {
-    if (b.isConstructed && !b.isDamaged && !b.isOnFire && !isRoadBuildingType(b.type)) {
+    if (
+      b.isConstructed &&
+      !b.isDamaged &&
+      !b.isOnFire &&
+      !isRoadBuildingType(b.type) &&
+      !BUILDINGS[b.type].isDecor
+    ) {
       const def = BUILDINGS[b.type];
       const baseWear =
         b.type === 'town_hall' ||
@@ -238,6 +245,7 @@ export function tickFires(
   for (const b of state.buildings) {
     if (!b.isConstructed || b.isDamaged || b.isOnFire) continue;
     const def = BUILDINGS[b.type];
+    if (def.isDecor) continue;
     const ageMult = getAgeStageInfo(b.condition ?? 100).fireMult;
     const baseRisk = def.fireRisk ?? (ageMult > 1.3 ? 0.25 : 0);
     if (baseRisk <= 0) continue;
