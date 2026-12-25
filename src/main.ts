@@ -35,6 +35,7 @@ import {
   upgradeBuilding,
 } from './simulation/BuildingSystem';
 import {
+  payRaidTribute,
   repairDamagedWallsBatch,
   setBarracksSoldierTarget,
   setDefenseRallyDir,
@@ -43,6 +44,7 @@ import {
   tickDefense,
   toggleDefenseAlarm,
 } from './simulation/DefenseSystem';
+import { chooseSeasonalFestival } from './simulation/AlmanacSystem';
 import { setActiveDecree, unlockCharter } from './simulation/CharterSystem';
 import {
   dispatchExpedition,
@@ -629,6 +631,12 @@ function bootstrap(): void {
     onRepairAllWalls: () => {
       repairDamagedWallsBatch(state, bus);
     },
+    onPayRaidTribute: () => payRaidTribute(state, bus),
+    onChooseFestival: (id) => {
+      const ok = chooseSeasonalFestival(state, bus, id);
+      if (ok) recalculateTargetHappiness(state);
+      return ok;
+    },
     onUnlockCharter: (id) => {
       const ok = unlockCharter(state, bus, id);
       if (ok) recalculateTargetHappiness(state);
@@ -645,6 +653,7 @@ function bootstrap(): void {
     onToggleAlarm: () => {
       toggleDefenseAlarm(state, bus);
     },
+    getPerfStats: () => loop.getPerfStats(),
     getSelection: () => ({
       buildingId: selectedBuildingId,
       townieId: selectedTownieId,

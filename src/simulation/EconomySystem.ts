@@ -22,6 +22,7 @@ import {
   getDecreeTaxMult,
   tickChartersDaily,
 } from './CharterSystem';
+import { getFestivalCommerceMult, getFestivalFoodSpoilMult } from '../data/festivals';
 import {
   applyTaxLevel,
   applyTaxRatePct,
@@ -171,7 +172,9 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
     const taxRatePct = getEffectiveTaxRatePct(state);
     const taxMult = taxRatePct / 100;
     const townHallMult = getTownHallTaxMult(state);
-    const fairBonus = state.almanac?.activeEvent?.id === 'summer_fair' ? 1.35 : 1.0;
+    const fairBonus =
+      (state.almanac?.activeEvent?.id === 'summer_fair' ? 1.35 : 1.0) *
+      getFestivalCommerceMult(state);
     const festMult = (state.festivalBuffDays ?? 0) > 0 ? 1.15 : 1.0;
     const decreeTaxMult = getDecreeTaxMult(state);
     const residentsMap = buildResidentsCountMap(state);
@@ -448,15 +451,21 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       if (hasShield) {
         t.herbShieldDays = Math.max(0, (t.herbShieldDays ?? 0) - 1);
       }
+      if ((t.roleType ?? 'worker') === 'worker' && t.workBuildingId) {
+        t.tenureDays = (t.tenureDays ?? 0) + 1;
+      } else {
+        t.tenureDays = 0;
+      }
     }
 
-    // Perishable goods spoilage with specialized storage preservation (Granary 0.45x, Cellar 0.35x) + Pottery 0.5x
+    // Perishable goods spoilage with specialized storage preservation (Granary 0.45x, Cellar 0.35x) + Pottery 0.5x + Harvest Festival 0.75x
     const pools = getStoragePoolBreakdown(state);
     const hasGranary = pools.grain.cap > 0;
     const hasCellar = pools.cellar.cap > 0;
     const safeBuffer = getSafePantryBuffer(pop);
     const hasPottery = (state.resources.pottery ?? 0) > 0;
     const basePotteryMult = hasPottery ? 0.5 : 1.0;
+    const festSpoilMult = getFestivalFoodSpoilMult(state);
     const spoiledParts: string[] = [];
     let potterySavedUnits = 0;
 
@@ -469,8 +478,8 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
         let vaultMult = 1.0;
         if (pool === 'grain' && hasGranary) vaultMult = 0.45;
         else if (pool === 'cellar' && hasCellar) vaultMult = 0.35;
-        const effectiveMult = Math.max(0.25, basePotteryMult * vaultMult);
-        const withoutPotteryMult = Math.max(0.25, vaultMult);
+        const effectiveMult = Math.max(0.2, basePotteryMult * vaultMult * festSpoilMult);
+        const withoutPotteryMult = Math.max(0.2, vaultMult * festSpoilMult);
         const surplus = stock - safeBuffer;
         const lost = Math.max(1, Math.floor(surplus * def.spoilRate * effectiveMult));
         const lostWithoutPottery = Math.max(1, Math.floor(surplus * def.spoilRate * withoutPotteryMult));

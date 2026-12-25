@@ -513,6 +513,10 @@ describe('v1.6 & v1.7 Construction, Regrowth, Hunter->Smokehouse/Tannery->Cobble
     assert.equal(placeBuilding(state, bus, 'smokehouse', 11, 17), true);
     assert.equal(placeBuilding(state, bus, 'tannery', 14, 20), true);
     assert.equal(placeBuilding(state, bus, 'cobbler', 17, 17), true);
+    if (state.wildlife.length > 0) {
+      state.wildlife[0].x = 9;
+      state.wildlife[0].y = 14;
+    }
 
     let sawCuredMeat = false;
     let sawBoots = false;
@@ -2295,6 +2299,7 @@ import './v36_charters_and_fixes.test';
 import './v361_arch_and_perf.test';
 import './v362_phase_c_modular.test';
 import './v37_terrain_buildings.test';
+import './v38_endgame_and_polish.test';
 
 
 

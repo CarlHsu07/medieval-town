@@ -1,5 +1,6 @@
 import { GameState } from '../../core/types';
 import {
+  formatCloudAuthError,
   getCurrentCloudUser,
   signInWithGoogle,
   signOutGoogle,
@@ -301,8 +302,14 @@ export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps)
         deps.onRefreshHomeContinue();
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : '請稍後再試';
+      const msg = formatCloudAuthError(err);
       deps.onLog('alert', `Google 登入失敗：${msg}`);
+      deps.openConfirmDialog({
+        title: '⚠️ Google 登入失敗',
+        body: escapeHtml(msg),
+        confirmLabel: '確定',
+        onConfirm: () => {},
+      });
     }
   });
 

@@ -8,6 +8,7 @@ import { getAgeStageInfo } from '../BuildingSystem';
 import { BUILDINGS } from '../ResourceDef';
 import { getDefenseSummary } from '../DefenseSystem';
 import { getCharterBathCleanMult, getDecreeMoraleDelta } from '../CharterSystem';
+import { getFestivalMoraleBonus } from '../../data/festivals';
 import { FOOD_RESOURCE_KEYS, getEffectiveTaxRatePct, getTaxHappinessDelta } from './EconomyWeatherAndTax';
 
 export interface ServiceCategoryStatus {
@@ -450,7 +451,8 @@ export function computeDetailedMorale(state: GameState): MoraleBreakdownSnapshot
     luxuryScore +
     faithScore +
     entScore +
-    decreeMoraleDelta -
+    decreeMoraleDelta +
+    getFestivalMoraleBonus(state) -
     svc.penalty -
     inflationPenalty -
     unpaidSalaryPenalty -

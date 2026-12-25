@@ -1,5 +1,25 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v3.8.0 (城防深化、中後期收官、介面動畫全面去閃與雲端錯誤引導)
+- **Modal, Dialog & Inspector Animation Overhaul (`modals.css` / `DialogManager.ts` / `ModalRouter.ts` / `InspectorPanel.ts`)**:
+  - 根治 4 項造成彈窗與檢視面板「開啟閃一下／卡頓」之根因：
+    1. `#modal-backdrop` / `#dialog-backdrop` 改以 `opacity: 0` 基礎狀態配合純合成層 `opacity`/`transform` transition、`@starting-style` 進場與 `.is-closing` 離場，消除舊版移除 `is-open` 造成 2 幀不透明閃現的問題；補齊 `prefers-reduced-motion: reduce` 支援。
+    2. `ModalRouter.ts` 快取 6 大動態懶載模組（`BuildCatalogModal` / `ManualModal` / `SaveModal` / `DefenseModal` / `TradeModal` / `ChartersModal`），二次開啟同步渲染零閃爍，首次載入則延遲 80ms 才顯示佔位文字，並於 `open()` 先渲染內容再開啟遮罩避免寬高跳動。
+    3. 彈窗已開啟狀態下切換另一視窗時不再重閃背景遮罩，改以柔和 `.modal-swap-anim` 內容切換；`DialogManager.ts` 改為先寫入 `box.innerHTML` 再展開遮罩避免閃現舊對話框內容。
+    4. 修復 `InspectorPanel.ts` `revealInspector()` 原先在 2 幀後移除 `.insp-entering` 截斷 160ms 滑入動畫的缺陷。
+- **Siege Enemy & Diplomatic Tribute (`DefenseRaid.ts` / `DefenseState.ts` / `MilitarySprites.ts` / `DefenseModal.ts`)**:
+  - 新增第 2 波起混編登場的攻城敵種 `raider_sapper`（`🧨 攻城工兵`，HP `115` / DMG `18` / Speed `1.8`，專屬火藥桶＋火星引信像素貼圖），優先鎖定城牆並造成 `2.6×` 破城傷害。
+  - 新增 `getRaidTributeCost()` 與 `payRaidTribute()`：敵襲預警期間可於 `DefenseModal` 支付 `min(450, round(max(60, gold*0.12 + wave*25) * (1 + tributeCount*0.25)))` 金幣納貢休戰，立刻取消來襲、威脅降至 `<=25` 並獲得 3 天停戰期；成功擊退敵襲時自動將 `tributeCount` 歸零。
+- **Artisan Tenure Mastery & Seasonal Festival 3-Way Choice (`festivals.ts` / `AlmanacSystem.ts` / `TownieCommon.ts` / `TownieWorkHandlers.ts` / `EconomySystem.ts` / `TradeCaravanCore.ts` / `TradeExpeditions.ts`)**:
+  - 工匠同崗位每日累計 `tenureDays`（換崗或離職透過 `LogisticsReconcile.ts` 自動歸零）：`0–3` 天見習 `1.00×`、`4–9` 天 `⭐熟手 (+8%)`、`10+` 天 `👑匠師 (+16%)`，同步顯示於 `InspectorPanel.ts` 居民與工坊檢視。
+  - 新增零循環純模組 `src/data/festivals.ts` 與 `chooseSeasonalFestival()`：每次換季設 `almanac.pendingFestivalChoice = true`（頂部日期膠囊顯示 `🎪!`），玩家可於 `AlmanacModal` 擇一頒行 3 天慶典（`harvest_blessing` 農速 +20%／糧損 -25%、`guild_expo` 售出價 +15%／商收 +25%、`people_revelry` 民心 +8／工速 +10%）。
+- **Optional Performance HUD & Cloud Auth Error Guidance (`GameLoop.ts` / `HudController.ts` / `SettingsModal.ts` / `CloudAuthErrors.ts` / `SaveModal.ts` / `HomeScreenController.ts`)**:
+  - `GameLoop.ts` 新增零 GC 滑動平均 `getPerfStats()`；`SettingsModal.ts` 新增「`📊 極簡效能浮標（FPS / tick ms）`」開關（預設關閉，存於 `localStorage`），開啟後顯示於 `#right-hud-dock` 小地圖下方。
+  - 抽出零執行期依賴的 `src/storage/CloudAuthErrors.ts`，將 `auth/unauthorized-domain`（含 Vercel 快照網址提醒）、`auth/popup-blocked` 等常見 Firebase Auth 錯誤碼轉譯為明確中文指引，並將 `SaveModal.ts` 登入失敗改以確認對話框呈現。
+- **Save Compatibility & Tests (`SaveManager.ts` / `tests/v38_endgame_and_polish.test.ts`)**:
+  - `SaveManager.ts` `sanitizeLoadedState()` 補齊 `border_outpost` `assignedSoldierIds` 與清洗 `tenureDays` / `tributeCount` / `pendingFestivalChoice` / `activeFestivalChoice`。
+  - 新增 `tests/v38_endgame_and_polish.test.ts` 並固定 `simulation.test.ts` 獵人燻肉測試野生動物初始位置根除偶發抖動（全套達 `120` 項測試 / `38` 套件）。
+
 ## v3.7.0 (地貌特色建築與大圖作戰／灌溉支援 · 76 → 80 建築)
 - **4 New Terrain-Aware Buildings (`types.ts` / `gatherAndIndustry.ts` / `craftAndHub.ts` / `military.ts` / `catalog.ts` / `BuildingPlacement.ts`)**:
   - `river_dock`（`⚓ 河岸碼頭`，`2×2` 臨水建造、`commerce_fest` 分類、2 船務員輪值）：新增獨立純模組 `src/simulation/trade/TradeDockHelpers.ts`（零循環、維持 `TradeCaravanCore.ts < 900` 行），與 `trading_post` 協同提供同時駐留商隊上限 `+1`（至多 `5`）、待運容積 `+40/70/100`、自家遠征單程載量 `+40`（升級與多座疊加至 `+80`）、護衛費 `-20%` 與往返天數 `-1`（下限 `1` 天）。

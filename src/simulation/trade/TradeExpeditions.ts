@@ -25,6 +25,7 @@ import {
   deductStagedFromTradingPosts,
 } from './TradeCaravanCore';
 import { getRiverDockStats } from './TradeDockHelpers';
+import { getFestivalTradeSellMult } from '../../data/festivals';
 
 export const EXPEDITION_IMPORT_POOL: ResourceType[] = [
   'stone',
@@ -108,7 +109,9 @@ export function getExpeditionPrice(
 ): { sellPrice: number; buyPrice: number } {
   const base = RESOURCES[res].basePrice ?? 5;
   const stats = getTradingPostStats(state);
-  const eventBonus = state.almanac?.activeEvent?.id === 'harvest_caravan' ? 1.2 : 1.0;
+  const eventBonus =
+    (state.almanac?.activeEvent?.id === 'harvest_caravan' ? 1.2 : 1.0) *
+    getFestivalTradeSellMult(state);
   const rawInf = Math.max(0, state.economy.inflationPct ?? 0);
   const infMult = 1 + (hasActiveExchequer(state) ? rawInf * 0.5 : rawInf) / 100;
   return {

@@ -18,13 +18,21 @@ import { addBufferAmount, getBufferAmount } from '../LogisticsManager';
 import { onTradingPostDeliveryArrived } from '../TradeSystem';
 import { consumeNearbyDeposit, getBuildingAccessTiles, getTile } from '../../world/WorldMap';
 import { findPathToAny } from '../../world/Pathfinder';
-import { advanceAlongPath, cancelTownieJob, getCropSiteModifiers, isBuildingIsolated, releaseDepletedMineWorkers } from './TownieCommon';
+import {
+  advanceAlongPath,
+  cancelTownieJob,
+  getCropSiteModifiers,
+  getTownieTenureInfo,
+  isBuildingIsolated,
+  releaseDepletedMineWorkers,
+} from './TownieCommon';
 import {
   getCharterCraftSpeedMult,
   getCharterCropWearMult,
   getDecreeBuildSpeedMult,
   getDecreeWorkSpeedMult,
 } from '../CharterSystem';
+import { getFestivalWorkSpeedMult } from '../../data/festivals';
 
 export function handleTownieWorkState(
   state: GameState,
@@ -60,7 +68,7 @@ export function handleTownieWorkState(
           break;
         }
         const sickRate = townie.isSick ? 0.6 : 1.0;
-        const buildDecreeMult = getDecreeBuildSpeedMult(state);
+        const buildDecreeMult = getDecreeBuildSpeedMult(state) * getFestivalWorkSpeedMult(state);
         if (site.isUpgrading) {
           const upgDur = Math.max(4, site.upgradeDurationSec ?? 10);
           site.isWorking = true;
@@ -311,9 +319,21 @@ export function handleTownieWorkState(
           const sickRate = townie.isSick ? 0.6 : 1.0;
           const craftCharterMult = !cropMod.isCrop && recipe.output ? getCharterCraftSpeedMult(state) : 1.0;
           const workDecreeMult = getDecreeWorkSpeedMult(state);
+          const tenureMult =
+            townie.workBuildingId === wb.id ? getTownieTenureInfo(townie.tenureDays).mult : 1.0;
+          const festWorkMult = getFestivalWorkSpeedMult(state);
           townie.state = 'WORKING';
           townie.actionTimer =
-            duration / (moodMult * toolsMult * levelMult * cropMod.speedMult * sickRate * craftCharterMult * workDecreeMult);
+            duration /
+            (moodMult *
+              toolsMult *
+              levelMult *
+              cropMod.speedMult *
+              sickRate *
+              craftCharterMult *
+              workDecreeMult *
+              tenureMult *
+              festWorkMult);
           wb.isWorking = true;
           wb.productionProgress = 0;
           wb.statusText = recipe.output
@@ -365,9 +385,20 @@ export function handleTownieWorkState(
         const sickRate = townie.isSick ? 0.6 : 1.0;
         const craftCharterMult = !cropMod.isCrop && recipe?.output ? getCharterCraftSpeedMult(state) : 1.0;
         const workDecreeMult = getDecreeWorkSpeedMult(state);
+        const tenureMult =
+          townie.workBuildingId === wb.id ? getTownieTenureInfo(townie.tenureDays).mult : 1.0;
+        const festWorkMult = getFestivalWorkSpeedMult(state);
         const totalDur =
           (recipe?.durationSec ?? 6) /
-          (moodMult * toolsMult * levelMult * cropMod.speedMult * sickRate * craftCharterMult * workDecreeMult);
+          (moodMult *
+            toolsMult *
+            levelMult *
+            cropMod.speedMult *
+            sickRate *
+            craftCharterMult *
+            workDecreeMult *
+            tenureMult *
+            festWorkMult);
         townie.actionTimer -= dt;
         wb.productionProgress = Math.max(0, Math.min(1, 1 - townie.actionTimer / totalDur));
 

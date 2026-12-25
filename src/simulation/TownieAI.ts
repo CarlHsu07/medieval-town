@@ -8,13 +8,20 @@ import {
   cancelTownieJob,
   getCropSiteModifiers,
   getTownieFatigueDrain,
+  getTownieTenureInfo,
   hasWindPumpIrrigation,
 } from './townie/TownieCommon';
 import { handleTownieLifeState } from './townie/TownieLifeHandlers';
 import { handleTownieWorkState } from './townie/TownieWorkHandlers';
 import { getTownieStateLabel } from './townie/TownieLabels';
 
-export { cancelTownieJob, getCropSiteModifiers, getTownieStateLabel, hasWindPumpIrrigation };
+export {
+  cancelTownieJob,
+  getCropSiteModifiers,
+  getTownieStateLabel,
+  getTownieTenureInfo,
+  hasWindPumpIrrigation,
+};
 export type { GridPoint };
 
 export function tickTownies(

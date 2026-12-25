@@ -1,4 +1,5 @@
-import { GameState } from '../../core/types';
+import { FestivalChoiceId, GameState } from '../../core/types';
+import { FESTIVAL_CHOICE_SPECS } from '../../data/festivals';
 import {
   TOWN_ACHIEVEMENTS,
   TOWN_MILESTONES,
@@ -12,7 +13,10 @@ export function renderAlmanacModal(
   content: HTMLElement,
   state: GameState,
   onClose: () => void,
-  options?: { onOpenCharters?: () => void }
+  options?: {
+    onOpenCharters?: () => void;
+    onChooseFestival?: (id: FestivalChoiceId) => boolean;
+  }
 ): void {
   const alm = state.almanac;
   const title = getCurrentTownTitle(state);
@@ -27,6 +31,26 @@ export function renderAlmanacModal(
          <div><strong>${escapeHtml(alm.activeEvent.title)}</strong>（剩 ${alm.activeEvent.daysLeft} 天）<br/><small>${escapeHtml(alm.activeEvent.desc)}</small></div>
        </div>`
     : '';
+
+  const festivalBanner = alm?.pendingFestivalChoice && options?.onChooseFestival
+    ? `<div class="guide-card" style="border-color:rgba(250,204,21,0.7);background:rgba(120,53,15,0.34);margin-bottom:8px">
+         <div style="font-weight:700;color:var(--gold);margin-bottom:4px">🎪 本季慶典敕令（三選一 · 持續 3 天）</div>
+         <div style="display:flex;flex-wrap:wrap;gap:6px">
+           ${FESTIVAL_CHOICE_SPECS.map(
+             (spec) => `
+               <button class="btn-small btn-primary" data-festival-choice="${spec.id}" title="${escapeHtml(spec.desc)}" style="flex:1;min-width:140px;text-align:left;padding:6px 8px">
+                 <div><strong>${spec.icon} ${spec.title}</strong></div>
+                 <div style="font-size:10px;opacity:0.9">${spec.shortTag}</div>
+               </button>
+             `
+           ).join('')}
+         </div>
+       </div>`
+    : alm?.activeFestivalChoice
+      ? `<div class="update-banner" style="background:rgba(20,83,45,0.45);border-color:#4ade80;margin-bottom:8px">
+           <div><strong>🎪 慶典進行中：${escapeHtml(alm.activeFestivalChoice.title)}</strong>（剩 ${alm.activeFestivalChoice.daysLeft} 天）<br/><small>${escapeHtml(alm.activeFestivalChoice.desc)}</small></div>
+         </div>`
+      : '';
 
   const charterShortcut = options?.onOpenCharters
     ? `<div class="setting-row" style="margin-bottom:8px;padding:7px 10px;background:rgba(180,138,86,0.12);border-color:rgba(214,178,122,0.45)">
@@ -83,6 +107,7 @@ export function renderAlmanacModal(
       <button class="insp-close" id="modal-close-btn">✕</button>
     </div>
     <div class="modal-sticky-top">
+      ${festivalBanner}
       ${eventBanner}
       ${charterShortcut}
       <div class="wf-summary">
@@ -109,5 +134,13 @@ export function renderAlmanacModal(
   content.querySelector('#modal-close-btn')?.addEventListener('click', onClose);
   content.querySelector('#btn-almanac-open-charters')?.addEventListener('click', () => {
     options?.onOpenCharters?.();
+  });
+  content.querySelectorAll<HTMLButtonElement>('[data-festival-choice]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.festivalChoice as FestivalChoiceId;
+      if (options?.onChooseFestival?.(id)) {
+        renderAlmanacModal(content, state, onClose, options);
+      }
+    });
   });
 }

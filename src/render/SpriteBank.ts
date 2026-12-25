@@ -247,7 +247,7 @@ export class SpriteBank {
       this.soldiers.set(`${cls}_1`, bakeSoldierSprite(cls, 1));
     }
 
-    for (const cls of ['bandit_scout', 'raider_axe', 'raider_chief'] as RaiderClass[]) {
+    for (const cls of ['bandit_scout', 'raider_axe', 'raider_chief', 'raider_sapper'] as RaiderClass[]) {
       this.raiders.set(`${cls}_0`, bakeRaiderSprite(cls, 0));
       this.raiders.set(`${cls}_1`, bakeRaiderSprite(cls, 1));
     }

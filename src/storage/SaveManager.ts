@@ -9,6 +9,7 @@ import {
   pickFallbackTownName,
 } from '../simulation/GameState';
 import { ensureCharterState } from '../simulation/CharterSystem';
+import { isValidFestivalChoiceId } from '../data/festivals';
 import { compressStringToBase64, decompressBase64ToString } from './Compression';
 import {
   SaveSlotMeta,
@@ -782,7 +783,7 @@ function sanitizeLoadedState(state: GameState): GameState {
       b.soldierTargets ??= { archer: 2, swordsman: 2, heavy_guard: 1 };
       b.trainingProgress ??= 0;
       b.assignedSoldierIds ??= [];
-    } else if (b.type === 'watchtower') {
+    } else if (b.type === 'watchtower' || b.type === 'border_outpost') {
       b.assignedSoldierIds ??= [];
     }
   }
@@ -797,6 +798,10 @@ function sanitizeLoadedState(state: GameState): GameState {
     t.isSick ??= false;
     t.sickDays ??= t.isSick ? 1 : 0;
     t.herbShieldDays ??= 0;
+    t.tenureDays =
+      typeof t.tenureDays === 'number' && Number.isFinite(t.tenureDays)
+        ? Math.max(0, Math.floor(t.tenureDays))
+        : 0;
   }
   for (const w of state.wildlife) {
     w.prevX = w.x;
@@ -807,11 +812,24 @@ function sanitizeLoadedState(state: GameState): GameState {
     state.almanac.festivalsHosted ??= 0;
     state.almanac.tournamentsHeld ??= 0;
     state.almanac.raidsDefended ??= 0;
+    state.almanac.pendingFestivalChoice = Boolean(state.almanac.pendingFestivalChoice);
+    if (
+      state.almanac.activeFestivalChoice &&
+      (!isValidFestivalChoiceId(state.almanac.activeFestivalChoice.id) ||
+        !Number.isFinite(state.almanac.activeFestivalChoice.daysLeft) ||
+        state.almanac.activeFestivalChoice.daysLeft <= 0)
+    ) {
+      state.almanac.activeFestivalChoice = null;
+    }
   }
   if (!state.defense) {
     // Legacy pre-v3.0.0 saves default to Peace Mode (no enemies)
     state.defense = createDefaultDefenseState(true, 0);
   }
+  state.defense.tributeCount =
+    typeof state.defense.tributeCount === 'number' && Number.isFinite(state.defense.tributeCount)
+      ? Math.max(0, Math.floor(state.defense.tributeCount))
+      : 0;
   state.defense.raidPlunderCount ??= 0;
   state.defense.raidEscapedWithLootCount ??= 0;
   state.defense.soldiers ??= [];

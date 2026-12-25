@@ -307,6 +307,23 @@
   gap: 6px;
 }
 
+.perf-hud {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(180, 138, 86, 0.45);
+  color: #86efac;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  pointer-events: none;
+  user-select: none;
+}
+.perf-hud.hidden {
+  display: none;
+}
+
 #cam-controls {
   display: flex;
   flex-direction: row;

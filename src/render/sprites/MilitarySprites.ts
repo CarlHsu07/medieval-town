@@ -303,26 +303,46 @@ export function bakeRaiderSprite(cls: RaiderClass, frame: number): BakedSprite {
   ctx.fillRect(ax - 3, ay - 5 + (leg > 0 ? -1 : 0), 2, 4);
   ctx.fillRect(ax + 1, ay - 5 + (leg < 0 ? -1 : 0), 2, 4);
 
-  const coat = cls === 'raider_chief' ? '#7f1d1d' : cls === 'raider_axe' ? '#991b1b' : '#57534e';
+  const coat =
+    cls === 'raider_chief'
+      ? '#7f1d1d'
+      : cls === 'raider_sapper'
+        ? '#92400e'
+        : cls === 'raider_axe'
+          ? '#991b1b'
+          : '#57534e';
   ctx.fillStyle = '#09090b';
   ctx.fillRect(ax - 4, ay - 14, 8, 10);
   ctx.fillStyle = coat;
   ctx.fillRect(ax - 3, ay - 13, 6, 8);
 
-  // Face + bandit hood/horns
+  // Face + bandit hood/horns/sapper helmet
   ctx.fillStyle = '#d6a374';
   ctx.fillRect(ax - 2, ay - 18, 4, 4);
-  ctx.fillStyle = cls === 'raider_chief' ? '#18181b' : '#450a0a';
+  ctx.fillStyle =
+    cls === 'raider_chief' ? '#18181b' : cls === 'raider_sapper' ? '#52525b' : '#450a0a';
   ctx.fillRect(ax - 3, ay - 21, 6, 3);
   if (cls === 'raider_chief') {
     ctx.fillStyle = '#facc15';
     ctx.fillRect(ax - 4, ay - 23, 1, 3);
     ctx.fillRect(ax + 3, ay - 23, 1, 3);
   }
-  // Axe / blade
-  ctx.fillStyle = '#78350f';
-  ctx.fillRect(ax + 4, ay - 17, 1, 8);
-  ctx.fillStyle = '#cbd5e1';
-  ctx.fillRect(ax + 4, ay - 18, 3, 3);
+  if (cls === 'raider_sapper') {
+    // Powder keg with glowing orange spark fuse
+    ctx.fillStyle = '#451a03';
+    ctx.fillRect(ax + 3, ay - 13, 5, 6);
+    ctx.fillStyle = '#a16207';
+    ctx.fillRect(ax + 3, ay - 11, 5, 1);
+    ctx.fillStyle = '#f97316';
+    ctx.fillRect(ax + 5, ay - 16, 2, 2);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(ax + 5, ay - 17, 1, 1);
+  } else {
+    // Axe / blade
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(ax + 4, ay - 17, 1, 8);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(ax + 4, ay - 18, 3, 3);
+  }
   return { canvas, anchorX: ax, anchorY: ay };
 }

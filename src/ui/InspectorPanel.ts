@@ -47,7 +47,7 @@ import {
   getWeatherInfo,
 } from '../simulation/EconomySystem';
 import { getRiverDockStats, getSingleTradingPostStagingCap } from '../simulation/TradeSystem';
-import { getTownieStateLabel, hasWindPumpIrrigation } from '../simulation/TownieAI';
+import { getTownieStateLabel, getTownieTenureInfo, hasWindPumpIrrigation } from '../simulation/TownieAI';
 import {
   getConnectedDepositCluster,
   getForestWoodSummary,
@@ -92,15 +92,15 @@ export class InspectorPanel {
 
   private revealInspector(panel: HTMLElement): void {
     const wasHidden = panel.classList.contains('hidden');
-    panel.classList.remove('hidden');
-    if (wasHidden && !this.deps.cb.isPowerSaver()) {
-      panel.classList.add('insp-entering');
-      window.requestAnimationFrame(() => {
-        window.requestAnimationFrame(() => {
-          panel.classList.remove('insp-entering');
-        });
-      });
+    if (!wasHidden) return;
+    if (this.deps.cb.isPowerSaver()) {
+      panel.classList.remove('hidden', 'insp-entering');
+      return;
     }
+    panel.classList.add('insp-entering');
+    panel.classList.remove('hidden');
+    void panel.offsetWidth;
+    panel.classList.remove('insp-entering');
   }
 
   private applyInspectorHtml(panel: HTMLElement, html: string, bindEvents: () => void): void {
@@ -270,6 +270,13 @@ export class InspectorPanel {
           `;
         }
         if (maxW > 0) {
+          const staffBadges = b.assignedWorkerIds
+            .map((wid) => {
+              const wt = state.townies.find((x) => x.id === wid);
+              const ti = wt ? getTownieTenureInfo(wt.tenureDays) : null;
+              return ti && ti.badge ? `${escapeHtml(wt!.name)} ${ti.badge}` : '';
+            })
+            .filter(Boolean);
           detailsHtml += `
             <div class="insp-row">
               <span>人力指派 (0=停工)</span>
@@ -279,6 +286,11 @@ export class InspectorPanel {
                 <button class="worker-btn" id="insp-w-plus">＋</button>
               </span>
             </div>
+            ${
+              staffBadges.length > 0
+                ? `<div class="insp-row"><span>⚒️ 熟練工匠</span><strong style="color:#fde047">${staffBadges.join(' · ')}</strong></div>`
+                : ''
+            }
           `;
         }
         if (def.housingCapacity > 0) {
@@ -675,12 +687,18 @@ export class InspectorPanel {
         ? `${RESOURCES[t.carrying.resource].htmlIcon} ${RESOURCES[t.carrying.resource].name} ×${t.carrying.amount}`
         : '空手';
 
+      const tenure = !isHome && t.workBuildingId ? getTownieTenureInfo(t.tenureDays) : null;
+      const tenureRow = tenure
+        ? `<div class="insp-row"><span>⚒️ 任職熟練度</span><strong style="color:${tenure.tier === 'master' ? '#fde047' : tenure.tier === 'skilled' ? '#86efac' : 'var(--parchment)'}">${tenure.badge || tenure.label}（在職 ${tenure.days} 天 · 產速 ×${Math.round(tenure.mult * 100)}%）</strong></div>`
+        : '';
+
       const html = `
         <div class="insp-header">
           <span>🧑 居民：${escapeHtml(t.name)}</span>
           <button class="insp-close" id="insp-close-btn">✕</button>
         </div>
         <div class="insp-row"><span>身分／職業</span><strong>${role}</strong></div>
+        ${tenureRow}
         <div class="insp-row"><span>目前行動</span><strong>${escapeHtml(getTownieStateLabel(t))}</strong></div>
         <div class="insp-row"><span>健康狀況</span><strong style="color:${t.isSick ? '#fca5a5' : '#86efac'}">${t.isSick ? `🤒 生病第 ${(t.sickDays ?? 0) + 1} 天（醫館/草藥/休養可痊癒）` : (t.herbShieldDays ?? 0) > 0 ? '🌿 藥草養生中' : '✨ 健康'}</strong></div>
         <div class="insp-row"><span>手執物資</span><strong>${carryingStr}</strong></div>

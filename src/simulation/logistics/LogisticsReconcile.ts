@@ -29,7 +29,10 @@ export function rebalanceWorkers(state: GameState): void {
       while (b.assignedWorkerIds.length > 0) {
         const removedId = b.assignedWorkerIds.pop()!;
         const t = townieMap.get(removedId);
-        if (t) t.workBuildingId = null;
+        if (t) {
+          t.workBuildingId = null;
+          t.tenureDays = 0;
+        }
       }
       continue;
     }
@@ -37,7 +40,10 @@ export function rebalanceWorkers(state: GameState): void {
     while (b.assignedWorkerIds.length > target) {
       const removedId = b.assignedWorkerIds.pop()!;
       const t = townieMap.get(removedId);
-      if (t) t.workBuildingId = null;
+      if (t) {
+        t.workBuildingId = null;
+        t.tenureDays = 0;
+      }
     }
     if (BUILDINGS[b.type].workersNeeded > 0 && target === 0 && !b.statusText.includes('枯竭')) {
       b.statusText = '已停工（未指派人力）';
@@ -57,6 +63,7 @@ export function rebalanceWorkers(state: GameState): void {
     while (b.assignedWorkerIds.length < target && freeWorkers.length > 0) {
       const candidate = freeWorkers.shift()!;
       candidate.workBuildingId = b.id;
+      candidate.tenureDays = 0;
       candidate.coverBuildingId = null;
       b.assignedWorkerIds.push(candidate.id);
     }

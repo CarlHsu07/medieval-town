@@ -1517,62 +1517,109 @@
   display: none;
 }
 
-/* Modal / Dialog / Inspector Smooth Open & Close Transitions */
-@keyframes backdropFadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-@keyframes backdropFadeOut {
-  from { opacity: 1; }
-  to { opacity: 0; }
-}
-@keyframes modalSpringIn {
-  from { opacity: 0; transform: translateY(14px) scale(0.96); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-@keyframes modalSpringOut {
-  from { opacity: 1; transform: translateY(0) scale(1); }
-  to { opacity: 0; transform: translateY(10px) scale(0.97); }
-}
-@keyframes inspectorSlideIn {
-  from { opacity: 0; transform: translateX(-10px); }
-  to { opacity: 1; transform: translateX(0); }
-}
+/* Modal / Dialog / Inspector Smooth Zero-Flash Open & Close Transitions */
 @keyframes spin {
   to { transform: rotate(360deg); }
+}
+@keyframes modalSwapFade {
+  from { opacity: 0.72; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+#modal-backdrop,
+#dialog-backdrop {
+  opacity: 0;
+  transition: opacity 170ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity;
+}
+#modal-backdrop #modal-content,
+#dialog-backdrop #dialog-box {
+  opacity: 0;
+  transform: translateY(10px) scale(0.975);
+  transition:
+    opacity 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 190ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
 }
 
 #modal-backdrop.is-open,
 #dialog-backdrop.is-open {
-  animation: backdropFadeIn 180ms ease-out forwards;
-}
-#modal-backdrop.is-closing,
-#dialog-backdrop.is-closing {
-  animation: backdropFadeOut 150ms ease-in forwards;
-  pointer-events: none;
+  opacity: 1;
 }
 #modal-backdrop.is-open #modal-content,
 #dialog-backdrop.is-open #dialog-box {
-  animation: modalSpringIn 210ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+@starting-style {
+  #modal-backdrop.is-open,
+  #dialog-backdrop.is-open {
+    opacity: 0;
+  }
+  #modal-backdrop.is-open #modal-content,
+  #dialog-backdrop.is-open #dialog-box {
+    opacity: 0;
+    transform: translateY(10px) scale(0.975);
+  }
+}
+
+#modal-backdrop.is-closing,
+#dialog-backdrop.is-closing {
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: 140ms;
+  transition-timing-function: ease-in;
 }
 #modal-backdrop.is-closing #modal-content,
 #dialog-backdrop.is-closing #dialog-box {
-  animation: modalSpringOut 150ms ease-in forwards;
+  opacity: 0;
+  transform: translateY(8px) scale(0.98);
+  transition-duration: 140ms;
+  transition-timing-function: ease-in;
+}
+
+#modal-backdrop.is-instant,
+#dialog-backdrop.is-instant,
+#modal-backdrop.is-instant #modal-content,
+#dialog-backdrop.is-instant #dialog-box {
+  transition: none !important;
+}
+
+#modal-content.modal-swap-anim {
+  animation: modalSwapFade 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#inspector-panel {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+@starting-style {
+  #inspector-panel {
+    opacity: 0;
+    transform: translateY(8px);
+  }
 }
 #inspector-panel.insp-entering {
-  animation: inspectorSlideIn 160ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #modal-backdrop.is-open,
-  #dialog-backdrop.is-open,
-  #modal-backdrop.is-closing,
-  #dialog-backdrop.is-closing,
-  #modal-backdrop.is-open #modal-content,
-  #dialog-backdrop.is-open #dialog-box,
-  #modal-backdrop.is-closing #modal-content,
-  #dialog-backdrop.is-closing #dialog-box,
-  #inspector-panel.insp-entering {
+  #modal-backdrop,
+  #dialog-backdrop,
+  #modal-backdrop #modal-content,
+  #dialog-backdrop #dialog-box,
+  #inspector-panel {
+    transition-duration: 80ms;
+    transform: none !important;
+  }
+  #modal-content.modal-swap-anim {
     animation: none !important;
   }
 }

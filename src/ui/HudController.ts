@@ -2,6 +2,7 @@ import {
   BuildingType,
   CharterId,
   DecreeId,
+  FestivalChoiceId,
   GameState,
   GridPoint,
   NewGameOptions,
@@ -32,6 +33,8 @@ import { DialogManager } from './DialogManager';
 import { InspectorPanel } from './InspectorPanel';
 import { HomeScreenController } from './HomeScreenController';
 import { ModalKind, ModalRouter } from './ModalRouter';
+
+const PERF_HUD_KEY = 'medieval_town_perf_hud_v1';
 
 export interface HudCallbacks {
   getState: () => GameState;
@@ -81,10 +84,13 @@ export interface HudCallbacks {
     mode: 'archer_first' | 'balanced' | 'paused'
   ) => void;
   onRepairAllWalls: () => void;
+  onPayRaidTribute: () => { ok: boolean; cost: number; reason?: string };
+  onChooseFestival: (id: FestivalChoiceId) => boolean;
   onUnlockCharter: (id: CharterId) => boolean;
   onSetDecree: (id: DecreeId | null) => boolean;
   onTogglePeaceMode: (peace: boolean) => void;
   onToggleAlarm: () => void;
+  getPerfStats?: () => { fps: number; tickMs: number };
   getSelection: () => {
     buildingId: string | null;
     townieId: string | null;
@@ -112,6 +118,8 @@ export class HudController {
   private lastBannerSeason: string | null = null;
   private seasonBannerTimeout: number | null = null;
   private isOnHome = true;
+  private perfHudEnabled = false;
+  private perfHudTimer: number | null = null;
   private dialogs: DialogManager;
   private inspector: InspectorPanel;
   private home: HomeScreenController;
@@ -127,6 +135,11 @@ export class HudController {
     private updater: UpdateManager,
     private cb: HudCallbacks
   ) {
+    try {
+      this.perfHudEnabled = window.localStorage.getItem(PERF_HUD_KEY) === '1';
+    } catch {
+      this.perfHudEnabled = false;
+    }
     this.dialogs = new DialogManager({
       el: (id) => this.el(id),
       getState: this.cb.getState,
@@ -153,6 +166,8 @@ export class HudController {
       },
       selectBuildingForBuild: (type) => this.selectBuildingForBuild(type),
       pushLog: (cat, msg) => this.pushLog(cat, msg),
+      isPerfHudEnabled: () => this.perfHudEnabled,
+      setPerfHudEnabled: (enabled) => this.setPerfHudEnabled(enabled),
     });
     this.inspector = new InspectorPanel({
       el: (id) => this.el(id),
@@ -276,14 +291,56 @@ export class HudController {
       window.clearTimeout(this.seasonBannerTimeout);
       this.seasonBannerTimeout = null;
     }
+    this.stopPerfHudTimer();
   }
 
   private el<T extends HTMLElement = HTMLElement>(id: string): T {
     return document.getElementById(id) as T;
   }
 
+  private setPerfHudEnabled(enabled: boolean): void {
+    this.perfHudEnabled = enabled;
+    try {
+      window.localStorage.setItem(PERF_HUD_KEY, enabled ? '1' : '0');
+    } catch {
+      // ignore storage failure
+    }
+    this.syncPerfHud();
+  }
+
+  private stopPerfHudTimer(): void {
+    if (this.perfHudTimer !== null) {
+      window.clearInterval(this.perfHudTimer);
+      this.perfHudTimer = null;
+    }
+  }
+
+  private syncPerfHud(): void {
+    const el = document.getElementById('perf-hud');
+    const shouldShow = this.perfHudEnabled && !this.isOnHome;
+    if (el) el.classList.toggle('hidden', !shouldShow);
+    if (!shouldShow) {
+      this.stopPerfHudTimer();
+      return;
+    }
+    this.refreshPerfHud();
+    if (this.perfHudTimer === null) {
+      this.perfHudTimer = window.setInterval(() => this.refreshPerfHud(), 500);
+    }
+  }
+
+  private refreshPerfHud(): void {
+    if (!this.perfHudEnabled || this.isOnHome) return;
+    const el = document.getElementById('perf-hud');
+    if (!el) return;
+    const stats = this.cb.getPerfStats?.();
+    if (!stats) return;
+    el.textContent = `${Math.round(stats.fps)} FPS · ${stats.tickMs.toFixed(1)}ms`;
+  }
+
   showHome(): void {
     this.isOnHome = true;
+    this.syncPerfHud();
     if (this.seasonBannerTimeout !== null) {
       window.clearTimeout(this.seasonBannerTimeout);
       this.seasonBannerTimeout = null;
@@ -307,6 +364,7 @@ export class HudController {
     this.el('home-screen').classList.add('hidden');
     this.el('hud-root').classList.remove('hidden');
     this.cb.onEnterGame();
+    this.syncPerfHud();
     this.refresh();
   }
 
@@ -579,7 +637,11 @@ export class HudController {
     this.el('res-food').textContent = String(getTotalFoodCount(state));
     const sm = getSeasonModifiers(state.season);
     const wi = getWeatherInfo(state.weather);
-    const festTag = (state.festivalBuffDays ?? 0) > 0 ? ` 🎪` : '';
+    const festTag = state.almanac?.pendingFestivalChoice
+      ? ' 🎪!'
+      : (state.festivalBuffDays ?? 0) > 0 || state.almanac?.activeFestivalChoice
+        ? ' 🎪'
+        : '';
     this.el('hud-day').textContent = `${sm.icon}${wi.icon} ${sm.name} ${state.year ?? 1}年 第${state.day}天${festTag}`;
     this.el('hud-day-bar').style.width = `${Math.round(state.dayProgress * 100)}%`;
 

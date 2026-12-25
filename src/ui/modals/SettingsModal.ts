@@ -20,6 +20,8 @@ export interface SettingsModalDeps {
   setPowerSaver: (enabled: boolean) => void;
   isSeasonFxEnabled: () => boolean;
   setSeasonFxEnabled: (enabled: boolean) => void;
+  isPerfHudEnabled?: () => boolean;
+  setPerfHudEnabled?: (enabled: boolean) => void;
   isVolumeLocked: () => boolean;
   setVolumeLocked: (locked: boolean) => void;
   isOnHome: () => boolean;
@@ -102,6 +104,22 @@ export function renderSettingsModal(
             ${seasonFx ? '已開啟' : '已關閉'}
           </button>
         </div>
+
+        ${
+          deps.isPerfHudEnabled && deps.setPerfHudEnabled
+            ? `
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">📊 極簡效能浮標（FPS / tick ms）</div>
+            <div class="setting-sub">於右側小地圖下方顯示即時畫面幀率與單 tick 邏輯耗時</div>
+          </div>
+          <button id="toggle-perf-hud" class="btn-small ${deps.isPerfHudEnabled() ? 'btn-primary' : ''}">
+            ${deps.isPerfHudEnabled() ? '已開啟' : '已關閉'}
+          </button>
+        </div>
+        `
+            : ''
+        }
 
         ${
           !deps.isOnHome() && deps.onTogglePeaceMode
@@ -244,6 +262,14 @@ export function renderSettingsModal(
       const next = !deps.isSeasonFxEnabled();
       deps.setSeasonFxEnabled(next);
       deps.onLog('info', next ? '已開啟季節柔和轉場與天氣粒子' : '已關閉季節粒子動畫');
+      preserveModalScroll(content, () => renderSettingsModal(content, deps));
+    });
+
+    content.querySelector('#toggle-perf-hud')?.addEventListener('click', () => {
+      if (!deps.isPerfHudEnabled || !deps.setPerfHudEnabled) return;
+      const next = !deps.isPerfHudEnabled();
+      deps.setPerfHudEnabled(next);
+      deps.onLog('info', next ? '📊 已開啟極簡效能浮標（FPS / tick ms）' : '📊 已關閉效能浮標');
       preserveModalScroll(content, () => renderSettingsModal(content, deps));
     });
 

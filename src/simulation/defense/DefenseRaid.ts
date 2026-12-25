@@ -286,8 +286,18 @@ function tickRaiders(state: GameState, bus: EventBus, dt: number, index: SimInde
       ? lookupBuilding(state, r.targetBuildingId, index) ?? null
       : null;
     if (!targetB) {
-      targetB = findNearestPlunderTarget(state, r.x, r.y);
-      r.targetBuildingId = targetB?.id ?? null;
+      if (r.raiderClass === 'raider_sapper') {
+        const siegeWall = findBlockingWallNear(state, r.x, r.y);
+        if (siegeWall) {
+          targetB = siegeWall.wall;
+          r.targetBuildingId = siegeWall.wall.id;
+          r.path = siegeWall.path;
+        }
+      }
+      if (!targetB) {
+        targetB = findNearestPlunderTarget(state, r.x, r.y);
+        r.targetBuildingId = targetB?.id ?? null;
+      }
     }
     if (!targetB) {
       r.retreating = true;
@@ -299,7 +309,8 @@ function tickRaiders(state: GameState, bus: EventBus, dt: number, index: SimInde
     if (Math.hypot(r.x - bx, r.y - by) <= Math.max(targetB.width, targetB.height) * 0.6 + 0.9) {
       if (isWallBuildingType(targetB.type)) {
         if (r.attackCooldown <= 0) {
-          const wallDmg = (r.damage * 1.4) / getDecreeDefenseMult(state);
+          const siegeMult = r.raiderClass === 'raider_sapper' ? 2.6 : 1.4;
+          const wallDmg = (r.damage * siegeMult) / getDecreeDefenseMult(state);
           targetB.wallHp = Math.max(0, (targetB.wallHp ?? 100) - wallDmg);
           r.attackCooldown = 1.1;
           if (targetB.wallHp <= 0) {
@@ -381,6 +392,7 @@ function finishRaid(state: GameState, bus: EventBus): void {
     bus.emit('log:message', { message: msg, category: 'alert' });
   } else {
     def.raidsDefended += 1;
+    def.tributeCount = 0;
     if (state.almanac) {
       state.almanac.raidsDefended = (state.almanac.raidsDefended ?? 0) + 1;
     }
@@ -418,7 +430,7 @@ export function spawnRaidWave(
   for (let i = 0; i < count; i++) {
     const offset = (i - Math.floor(count / 2)) * 2;
     let sx = mid;
-    let sy = 1;
+    let sy = mid;
     if (dir === 'north') {
       sx = Math.max(1, Math.min(max, mid + offset));
       sy = 1;
@@ -463,12 +475,35 @@ export function spawnRaidWave(
     const rClass: RaiderClass =
       def.raidWaveCount >= 3 && i === 0
         ? 'raider_chief'
-        : i % 3 === 1
-          ? 'raider_axe'
-          : 'bandit_scout';
-    const maxHp = rClass === 'raider_chief' ? 230 : rClass === 'raider_axe' ? 130 : 85;
-    const damage = rClass === 'raider_chief' ? 24 : rClass === 'raider_axe' ? 16 : 11;
-    const speed = rClass === 'bandit_scout' ? 2.5 : rClass === 'raider_axe' ? 2.15 : 1.9;
+        : def.raidWaveCount >= 2 && (i === count - 1 || (def.raidWaveCount >= 5 && i === count - 2))
+          ? 'raider_sapper'
+          : i % 3 === 1
+            ? 'raider_axe'
+            : 'bandit_scout';
+    const maxHp =
+      rClass === 'raider_chief'
+        ? 230
+        : rClass === 'raider_sapper'
+          ? 115
+          : rClass === 'raider_axe'
+            ? 130
+            : 85;
+    const damage =
+      rClass === 'raider_chief'
+        ? 24
+        : rClass === 'raider_sapper'
+          ? 18
+          : rClass === 'raider_axe'
+            ? 16
+            : 11;
+    const speed =
+      rClass === 'bandit_scout'
+        ? 2.5
+        : rClass === 'raider_sapper'
+          ? 1.8
+          : rClass === 'raider_axe'
+            ? 2.15
+            : 1.9;
 
     def.raiders.push({
       id: allocateId(state, 'raider'),

@@ -13,6 +13,26 @@ import { getNearestWarehouse, releaseJobReservations } from '../LogisticsManager
 import { getProductivityMultiplier, getWeatherInfo } from '../EconomySystem';
 import { getBuildingAccessTiles, getTile, getTileRoadTier } from '../../world/WorldMap';
 import { findPathToAny } from '../../world/Pathfinder';
+import { getFestivalCropMult } from '../../data/festivals';
+
+export interface TownieTenureInfo {
+  days: number;
+  tier: 'novice' | 'skilled' | 'master';
+  label: string;
+  badge: string;
+  mult: number;
+}
+
+export function getTownieTenureInfo(tenureDays = 0): TownieTenureInfo {
+  const days = Math.max(0, Math.floor(tenureDays));
+  if (days >= 10) {
+    return { days, tier: 'master', label: '匠師', badge: '👑匠師', mult: 1.16 };
+  }
+  if (days >= 4) {
+    return { days, tier: 'skilled', label: '熟手', badge: '⭐熟手', mult: 1.08 };
+  }
+  return { days, tier: 'novice', label: '見習', badge: '', mult: 1.0 };
+}
 
 export const BASE_WALK_SPEED = 2.5; // tiles per second on grass
 
@@ -275,12 +295,13 @@ export function getCropSiteModifiers(
   }
 
   const pumpSpeedMult = hasPump ? 1.15 : 1.0;
+  const festCropMult = getFestivalCropMult(state);
 
   return {
     isCrop: true,
     isSoilCrop: true,
     seasonRate: baseSeasonRate * bloomMult,
-    speedMult: baseSeasonRate * bloomMult * weatherMult * soilSpeedMult * pumpSpeedMult,
+    speedMult: baseSeasonRate * bloomMult * weatherMult * soilSpeedMult * pumpSpeedMult * festCropMult,
     yieldMult,
     hasWellIrrigation,
     hasWindPumpIrrigation: hasPump,

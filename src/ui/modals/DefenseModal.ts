@@ -3,6 +3,7 @@ import { MILITARY_RATION_PRIORITY, SOLDIER_SPECS } from '../../data/buildings/mi
 import {
   getBarracksSoldierCapacity,
   getDefenseSummary,
+  getRaidTributeCost,
   getWallRepairEstimate,
   getWatchtowerGarrisonCapacity,
   getWatchtowerRange,
@@ -21,6 +22,7 @@ export interface DefenseModalDeps {
     mode: 'archer_first' | 'balanced' | 'paused'
   ) => void;
   onRepairAllWalls: () => void;
+  onPayRaidTribute?: () => { ok: boolean; cost: number; reason?: string };
   onSelectBuilding: (buildingId: string, gx: number, gy: number) => void;
   onClose: () => void;
   onPlayClick: () => void;
@@ -75,15 +77,23 @@ export function renderDefenseModal(
     threatBanner = `
       <div class="guide-card" style="border-color:rgba(248,113,113,0.7);background:rgba(127,29,29,0.4)">
         <strong>⚔️ 邊境敵襲交戰中！（現場山賊 ${sum.raiderCount} 名）</strong><br/>
-        我軍戰力：守備巡邏 ${sum.totalSoldiers} 名（哨塔駐軍 ${sum.garrisonCount} 名 · 傷兵 ${sum.woundedCount} 名）。可點擊右上方 🔔 拉響全鎮警報讓工匠避險！
+        我軍戰力：守備巡邏 ${sum.totalSoldiers} 名（哨塔駐軍 ${sum.garrisonCount} 名 · 傷兵 ${sum.woundedCount} 名）。第 2 波起含 💣攻城工兵（對牆 2.6× 傷害），建議以哨塔／哨站優先狙殺！
       </div>
     `;
   } else if (sum.raidWarningDays > 0) {
     const dirLabel = sum.raidWarningDir ? dirMap[sum.raidWarningDir] ?? '邊境' : '邊境';
+    const tributeCost = getRaidTributeCost(state);
+    const canAffordTribute = (state.resources.gold ?? 0) >= tributeCost;
+    const tribCount = state.defense?.tributeCount ?? 0;
     threatBanner = `
       <div class="guide-card" style="border-color:rgba(251,191,36,0.65);background:rgba(120,53,15,0.35)">
         <strong>⚠️ 哨探急報：山賊預計 ${sum.raidWarningDays} 天後從【${dirLabel}】來襲！</strong><br/>
-        建議立即一鍵集結巡邏隊前往【${dirLabel}】防線，並檢查箭矢、軍糧與受損城牆。
+        建議立即一鍵集結巡邏隊前往【${dirLabel}】防線，或支付納貢金幣買路退敵（停戰 3 天${tribCount > 0 ? ` · 連續納貢 ${tribCount} 次` : ''}）。
+        ${
+          deps.onPayRaidTribute
+            ? `<div style="margin-top:6px"><button id="btn-def-pay-tribute" class="btn-small btn-primary" ${canAffordTribute ? '' : 'disabled style="opacity:0.5"'}>🤝 外交買路退敵（-${tributeCost}💰）</button></div>`
+            : ''
+        }
       </div>
     `;
   } else {
@@ -301,6 +311,11 @@ export function renderDefenseModal(
   content.querySelector('#btn-def-repair-walls')?.addEventListener('click', () => {
     deps.onPlayClick();
     deps.onRepairAllWalls();
+    preserveModalScroll(content, () => renderDefenseModal(content, deps));
+  });
+  content.querySelector('#btn-def-pay-tribute')?.addEventListener('click', () => {
+    deps.onPlayClick();
+    deps.onPayRaidTribute?.();
     preserveModalScroll(content, () => renderDefenseModal(content, deps));
   });
   content.querySelectorAll<HTMLButtonElement>('[data-rally-dir]').forEach((btn) => {

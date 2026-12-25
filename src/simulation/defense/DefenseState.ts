@@ -167,6 +167,41 @@ export function toggleDefenseAlarm(
   return next;
 }
 
+export function getRaidTributeCost(state: GameState): number {
+  const def = ensureDefenseState(state, false);
+  const base = Math.max(60, Math.round((state.resources.gold ?? 0) * 0.12 + (def.raidWaveCount ?? 0) * 25));
+  const escalation = 1 + (def.tributeCount ?? 0) * 0.25;
+  return Math.min(450, Math.round(base * escalation));
+}
+
+export function payRaidTribute(
+  state: GameState,
+  bus: EventBus
+): { ok: boolean; cost: number; reason?: string } {
+  const def = ensureDefenseState(state, false);
+  const cost = getRaidTributeCost(state);
+  if (def.peaceMode) return { ok: false, cost, reason: '和平模式無需納貢' };
+  if (def.raidActive) return { ok: false, cost, reason: '敵軍已兵臨城下，無法買路退敵' };
+  if (def.raidWarningDays <= 0) return { ok: false, cost, reason: '目前無敵襲預警' };
+  if ((state.resources.gold ?? 0) < cost) {
+    return { ok: false, cost, reason: `金幣不足（需 ${cost}💰）` };
+  }
+
+  state.resources.gold -= cost;
+  def.raidWarningDays = 0;
+  def.raidWarningDir = undefined;
+  def.threatLevel = Math.min(def.threatLevel, 25);
+  def.graceDaysLeft = Math.max(def.graceDaysLeft ?? 0, 3);
+  def.tributeCount = (def.tributeCount ?? 0) + 1;
+
+  const msg = `🤝 外交買路成功：支付 ${cost}💰 納貢休戰，山賊退兵並獲得 3 天停戰期（連續買路次數：${def.tributeCount}）。`;
+  addReport(def, `第 ${state.day} 天：${msg}`);
+  bus.emit('log:message', { message: msg, category: 'economy' });
+  bus.emit('sound:play', 'coin');
+  bus.emit('hud:update');
+  return { ok: true, cost };
+}
+
 export function setDefenseRallyDir(
   state: GameState,
   bus: EventBus,

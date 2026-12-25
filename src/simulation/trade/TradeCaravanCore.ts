@@ -21,6 +21,7 @@ import { hasActiveExchequer } from '../economy/EconomyTreasury';
 import { getCharterMerchantSellMult, getCharterWishlistBonus } from '../CharterSystem';
 import { createDefaultTradeState } from '../GameState';
 import { getRiverDockStats } from './TradeDockHelpers';
+import { getFestivalTradeSellMult } from '../../data/festivals';
 
 interface MerchantArchetypeSpec {
   id: MerchantArchetypeId;
@@ -410,7 +411,7 @@ function buildMerchantInstance(
     });
   }
 
-  const charterSellMult = getCharterMerchantSellMult(state);
+  const charterSellMult = getCharterMerchantSellMult(state) * getFestivalTradeSellMult(state);
   const buying: MerchantBuyDemand[] = [];
   for (let i = 0; i < buyCount; i++) {
     const res = spec.buyPool[(buyShift + i) % spec.buyPool.length];

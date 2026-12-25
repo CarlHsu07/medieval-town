@@ -18,6 +18,7 @@ import {
   pickPreferredContinueMeta,
 } from '../storage/SaveManager';
 import {
+  formatCloudAuthError,
   getCurrentCloudUser,
   signInWithGoogle,
   signOutGoogle,
@@ -235,7 +236,7 @@ export class HomeScreenController {
         try {
           await signInWithGoogle();
         } catch (err: unknown) {
-          const msg = err instanceof Error ? err.message : '無法完成登入，請稍後再試。';
+          const msg = formatCloudAuthError(err);
           this.deps.openConfirmDialog({
             title: '⚠️ Google 登入失敗',
             body: escapeHtml(msg),

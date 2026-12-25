@@ -1,5 +1,6 @@
-import { GameState, isHousingBuildingType, SeasonType } from '../core/types';
+import { FestivalChoiceId, GameState, isHousingBuildingType, SeasonType } from '../core/types';
 import { EventBus } from '../core/EventBus';
+import { FESTIVAL_CHOICE_SPECS } from '../data/festivals';
 import { BUILDINGS, RESOURCE_LIST } from './ResourceDef';
 import { addGoldCapped } from './BuildingSystem';
 import { createDefaultAlmanacState, spawnTownie } from './GameState';
@@ -272,6 +273,39 @@ export function triggerSeasonalEvent(
     };
     appendChronicle(state, '❄️ 凜冬寒潮南下，居民更加仰賴木炭與成衣禦寒。');
   }
+  state.almanac.pendingFestivalChoice = true;
+  bus.emit('log:message', {
+    message: '🎪 換季慶典籌備就緒！可前往「🏆 王國年鑑」從三項季節慶典敕令擇一頒行（持續 3 天）。',
+    category: 'info',
+  });
+}
+
+export function chooseSeasonalFestival(
+  state: GameState,
+  bus: EventBus,
+  choiceId: FestivalChoiceId
+): boolean {
+  state.almanac ??= createDefaultAlmanacState(state.townies.length);
+  if (!state.almanac.pendingFestivalChoice) return false;
+  const spec = FESTIVAL_CHOICE_SPECS.find((s) => s.id === choiceId);
+  if (!spec) return false;
+
+  state.almanac.pendingFestivalChoice = false;
+  state.almanac.activeFestivalChoice = {
+    id: spec.id,
+    title: `${spec.icon} ${spec.title}`,
+    desc: spec.desc,
+    daysLeft: spec.durationDays,
+  };
+  state.almanac.festivalsHosted = (state.almanac.festivalsHosted ?? 0) + 1;
+  appendChronicle(state, `🎪 頒行本季慶典「${spec.icon} ${spec.title}」：${spec.shortTag}`);
+  bus.emit('log:message', {
+    message: `🎪 本季慶典「${spec.icon} ${spec.title}」已揭幕（${spec.shortTag}，持續 ${spec.durationDays} 天）！`,
+    category: 'production',
+  });
+  bus.emit('sound:play', 'coin');
+  bus.emit('hud:update');
+  return true;
 }
 
 export function tickAlmanacDaily(state: GameState, bus: EventBus): void {
@@ -284,6 +318,12 @@ export function tickAlmanacDaily(state: GameState, bus: EventBus): void {
     state.almanac.activeEvent.daysLeft -= 1;
     if (state.almanac.activeEvent.daysLeft <= 0) {
       state.almanac.activeEvent = null;
+    }
+  }
+  if (state.almanac.activeFestivalChoice) {
+    state.almanac.activeFestivalChoice.daysLeft -= 1;
+    if (state.almanac.activeFestivalChoice.daysLeft <= 0) {
+      state.almanac.activeFestivalChoice = null;
     }
   }
 

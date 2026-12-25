@@ -437,6 +437,7 @@ export interface TownieInstance {
   roleType?: TownieRoleType;
   homeBuildingId: string;
   workBuildingId: string | null;
+  tenureDays?: number; // Consecutive days employed at current workBuildingId
   coverBuildingId?: string | null;
   shiftSlot?: 0 | 1;
   tunicColor: string;
@@ -668,6 +669,15 @@ export interface SeasonalEventInstance {
   daysLeft: number;
 }
 
+export type FestivalChoiceId = 'harvest_blessing' | 'guild_expo' | 'people_revelry';
+
+export interface ActiveFestivalChoice {
+  id: FestivalChoiceId;
+  title: string;
+  desc: string;
+  daysLeft: number;
+}
+
 export interface AlmanacState {
   peakPop: number;
   firesExtinguished: number;
@@ -680,6 +690,8 @@ export interface AlmanacState {
   unlockedAchievements: string[];
   eventsLog: ChronicleEntry[];
   activeEvent: SeasonalEventInstance | null;
+  pendingFestivalChoice?: boolean;
+  activeFestivalChoice?: ActiveFestivalChoice | null;
 }
 
 export type SoldierClass = 'archer' | 'swordsman' | 'heavy_guard';
@@ -707,7 +719,7 @@ export interface SoldierUnit {
   patrolAngle?: number;
 }
 
-export type RaiderClass = 'bandit_scout' | 'raider_axe' | 'raider_chief';
+export type RaiderClass = 'bandit_scout' | 'raider_axe' | 'raider_chief' | 'raider_sapper';
 export type RaidDirection = 'north' | 'south' | 'east' | 'west';
 
 export interface RaiderUnit {
@@ -753,6 +765,7 @@ export interface DefenseState {
   raidActive: boolean;
   raidDayStarted?: number;
   raidWaveCount: number;
+  tributeCount?: number;
   raidPlunderCount?: number;
   raidEscapedWithLootCount?: number;
   raidsDefended: number;

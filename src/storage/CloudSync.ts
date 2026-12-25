@@ -72,6 +72,8 @@ export function subscribeCloudAuth(cb: (user: CloudUserSummary | null) => void):
   });
 }
 
+export { formatCloudAuthError } from './CloudAuthErrors';
+
 export async function signInWithGoogle(): Promise<CloudUserSummary | null> {
   const clients = getFirebaseClients();
   if (!clients) return null;

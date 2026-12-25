@@ -27,19 +27,35 @@ export class DialogManager {
       if (kind === 'modal') this.modalCloseTimer = null;
       else this.dialogCloseTimer = null;
     }
-    backdrop.classList.remove('hidden', 'is-closing');
-    if (this.deps.isPowerSaver()) {
-      backdrop.classList.add('is-open');
+
+    const alreadyVisible =
+      !backdrop.classList.contains('hidden') &&
+      backdrop.classList.contains('is-open') &&
+      !backdrop.classList.contains('is-closing');
+
+    if (alreadyVisible) {
+      // Switching modal content while already open: keep backdrop steady without flashing
+      if (kind === 'modal' && !this.deps.isPowerSaver()) {
+        const content = backdrop.querySelector('#modal-content') as HTMLElement | null;
+        if (content) {
+          content.classList.remove('modal-swap-anim');
+          void content.offsetWidth;
+          content.classList.add('modal-swap-anim');
+        }
+      }
       return;
     }
-    backdrop.classList.remove('is-open');
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => {
-        if (!backdrop.classList.contains('hidden')) {
-          backdrop.classList.add('is-open');
-        }
-      });
-    });
+
+    backdrop.classList.remove('hidden', 'is-closing');
+    if (this.deps.isPowerSaver()) {
+      backdrop.classList.add('is-instant', 'is-open');
+      return;
+    }
+
+    backdrop.classList.remove('is-instant', 'is-open');
+    // Commit base opacity:0 frame before transitioning to .is-open (zero flash)
+    void backdrop.offsetWidth;
+    backdrop.classList.add('is-open');
   }
 
   closeAnimatedOverlay(backdrop: HTMLElement, kind: 'modal' | 'dialog'): void {
@@ -50,18 +66,18 @@ export class DialogManager {
       else this.dialogCloseTimer = null;
     }
     if (this.deps.isPowerSaver() || backdrop.classList.contains('hidden')) {
-      backdrop.classList.remove('is-open', 'is-closing');
+      backdrop.classList.remove('is-open', 'is-closing', 'is-instant');
       backdrop.classList.add('hidden');
       return;
     }
-    backdrop.classList.remove('is-open');
+    backdrop.classList.remove('is-open', 'is-instant');
     backdrop.classList.add('is-closing');
     const t = window.setTimeout(() => {
       backdrop.classList.remove('is-closing');
       backdrop.classList.add('hidden');
       if (kind === 'modal') this.modalCloseTimer = null;
       else this.dialogCloseTimer = null;
-    }, 160);
+    }, 150);
     if (kind === 'modal') this.modalCloseTimer = t;
     else this.dialogCloseTimer = t;
   }
@@ -75,7 +91,6 @@ export class DialogManager {
   }): void {
     const backdrop = this.deps.el('dialog-backdrop');
     const box = this.deps.el('dialog-box');
-    this.openAnimatedOverlay(backdrop, 'dialog');
     box.innerHTML = `
       <h4 class="dialog-title">${opts.title}</h4>
       <div class="dialog-body">${opts.body}</div>
@@ -84,6 +99,7 @@ export class DialogManager {
         <button id="dlg-ok" class="btn-small ${opts.danger ? 'btn-danger' : 'btn-primary'}">${escapeHtml(opts.confirmLabel)}</button>
       </div>
     `;
+    this.openAnimatedOverlay(backdrop, 'dialog');
     this.deps.el('dlg-cancel').addEventListener('click', () => this.closeDialog());
     this.deps.el('dlg-ok').addEventListener('click', () => {
       this.closeDialog();
@@ -100,7 +116,6 @@ export class DialogManager {
   }): void {
     const backdrop = this.deps.el('dialog-backdrop');
     const box = this.deps.el('dialog-box');
-    this.openAnimatedOverlay(backdrop, 'dialog');
     box.innerHTML = `
       <h4 class="dialog-title">${opts.title}</h4>
       <div class="dialog-body">${opts.body}</div>
@@ -112,6 +127,7 @@ export class DialogManager {
     `;
     const input = this.deps.el<HTMLInputElement>('dlg-input');
     input.value = opts.initialValue ?? '';
+    this.openAnimatedOverlay(backdrop, 'dialog');
     this.deps.el('dlg-cancel').addEventListener('click', () => this.closeDialog());
     this.deps.el('dlg-ok').addEventListener('click', () => {
       const val = input.value;
@@ -128,7 +144,6 @@ export class DialogManager {
     const meta = RESOURCES[res];
     const backdrop = this.deps.el('dialog-backdrop');
     const box = this.deps.el('dialog-box');
-    this.openAnimatedOverlay(backdrop, 'dialog');
     box.innerHTML = `
       <h4 class="dialog-title">${meta.htmlIcon} ${escapeHtml(meta.name)} — 用途說明</h4>
       <div class="dialog-body">
@@ -140,6 +155,7 @@ export class DialogManager {
         <button id="dlg-info-ok" class="btn-small btn-primary">了解</button>
       </div>
     `;
+    this.openAnimatedOverlay(backdrop, 'dialog');
     this.deps.el('dlg-info-ok').addEventListener('click', () => this.closeDialog());
   }
 
@@ -151,7 +167,6 @@ export class DialogManager {
     let dropQty = 1;
     const backdrop = this.deps.el('dialog-backdrop');
     const box = this.deps.el('dialog-box');
-    this.openAnimatedOverlay(backdrop, 'dialog');
 
     const renderDlg = () => {
       box.innerHTML = `
@@ -196,5 +211,6 @@ export class DialogManager {
     };
 
     renderDlg();
+    this.openAnimatedOverlay(backdrop, 'dialog');
   }
 }

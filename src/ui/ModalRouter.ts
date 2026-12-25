@@ -56,6 +56,8 @@ export interface ModalRouterDeps {
   refreshHomeContinueButton: () => void;
   selectBuildingForBuild: (type: BuildingType) => void;
   pushLog: (cat: LogCategory, msg: string) => void;
+  isPerfHudEnabled: () => boolean;
+  setPerfHudEnabled: (enabled: boolean) => void;
 }
 
 /**
@@ -83,6 +85,12 @@ export class ModalRouter {
   private activeModal: ModalKind | null = null;
   private modalRenderSeq = 0;
   private refreshTradeModalLiveFn: typeof RefreshTradeModalLiveFn | null = null;
+  private cachedCatalogMod: typeof import('./modals/BuildCatalogModal') | null = null;
+  private cachedManualMod: typeof import('./modals/ManualModal') | null = null;
+  private cachedSaveMod: typeof import('./modals/SaveModal') | null = null;
+  private cachedDefenseMod: typeof import('./modals/DefenseModal') | null = null;
+  private cachedTradeMod: typeof import('./modals/TradeModal') | null = null;
+  private cachedChartersMod: typeof import('./modals/ChartersModal') | null = null;
 
   constructor(private deps: ModalRouterDeps) {}
 
@@ -182,8 +190,8 @@ export class ModalRouter {
       this.deps.refreshSpeedButtons();
     }
     this.activeModal = kind;
-    this.deps.dialogs.openAnimatedOverlay(this.deps.el('modal-backdrop'), 'modal');
     this.renderActive();
+    this.deps.dialogs.openAnimatedOverlay(this.deps.el('modal-backdrop'), 'modal');
   }
 
   close(): void {
@@ -196,26 +204,63 @@ export class ModalRouter {
     }
   }
 
+  private loadLazyModal<T>(
+    kind: ModalKind,
+    reqSeq: number,
+    cached: T | null,
+    loader: () => Promise<T>,
+    onCache: (mod: T) => void,
+    title: string,
+    loadingMsg: string,
+    errMsg: string,
+    renderFn: (mod: T) => void
+  ): void {
+    if (cached) {
+      renderFn(cached);
+      return;
+    }
+    const content = this.deps.el('modal-content');
+    const delayTimer = window.setTimeout(() => {
+      if (this.activeModal !== kind || reqSeq !== this.modalRenderSeq) return;
+      content.classList.add('modal-wide', 'modal-fixed-height');
+      content.innerHTML = `<div class="modal-header"><h3>${title}</h3><button class="insp-close" id="modal-close-btn">✕</button></div><div class="modal-scroll-body"><div class="setting-sub" style="padding:12px">${loadingMsg}</div></div>`;
+      content.querySelector('#modal-close-btn')?.addEventListener('click', () => this.close());
+    }, 80);
+
+    loader()
+      .then((mod) => {
+        window.clearTimeout(delayTimer);
+        onCache(mod);
+        if (this.activeModal !== kind || reqSeq !== this.modalRenderSeq) return;
+        renderFn(mod);
+      })
+      .catch(() => {
+        window.clearTimeout(delayTimer);
+        if (this.activeModal !== kind || reqSeq !== this.modalRenderSeq) return;
+        content.classList.add('modal-wide', 'modal-fixed-height');
+        content.innerHTML = `<div class="modal-header"><h3>${title}</h3><button class="insp-close" id="modal-close-btn">✕</button></div><div class="modal-scroll-body"><div class="setting-sub" style="padding:12px">${errMsg}</div></div>`;
+        content.querySelector('#modal-close-btn')?.addEventListener('click', () => this.close());
+      });
+  }
+
   renderActive(): void {
     const content = this.deps.el('modal-content');
     const reqSeq = ++this.modalRenderSeq;
     content.classList.remove('modal-wide', 'modal-fixed-height');
-    const showLazyLoading = (title: string, msg: string) => {
-      content.classList.add('modal-wide', 'modal-fixed-height');
-      content.innerHTML = `<div class="modal-header"><h3>${title}</h3><button class="insp-close" id="modal-close-btn">✕</button></div><div class="modal-scroll-body"><div class="setting-sub" style="padding:12px">${msg}</div></div>`;
-      content.querySelector('#modal-close-btn')?.addEventListener('click', () => this.close());
-    };
-    const showLazyError = (kind: ModalKind, errMsg: string) => {
-      if (this.activeModal !== kind || reqSeq !== this.modalRenderSeq) return;
-      const body = content.querySelector('.modal-scroll-body');
-      if (body) body.textContent = errMsg;
-    };
 
     if (this.activeModal === 'build_catalog') {
-      showLazyLoading('🏗️ 建築總覽圖鑑', '載入建築總覽中...');
-      import('./modals/BuildCatalogModal')
-        .then(({ renderBuildCatalogModal }) => {
-          if (this.activeModal !== 'build_catalog' || reqSeq !== this.modalRenderSeq) return;
+      this.loadLazyModal(
+        'build_catalog',
+        reqSeq,
+        this.cachedCatalogMod,
+        () => import('./modals/BuildCatalogModal'),
+        (m) => {
+          this.cachedCatalogMod = m;
+        },
+        '🏗️ 建築總覽圖鑑',
+        '載入建築總覽中...',
+        '無法載入建築總覽模組，請重新整理後再試。',
+        ({ renderBuildCatalogModal }) => {
           renderBuildCatalogModal(content, {
             getState: this.deps.cb.getState,
             getCategory: () => this.catalogCategory,
@@ -238,13 +283,21 @@ export class ModalRouter {
             onClose: () => this.close(),
             onPlayClick: () => this.deps.sound.playClick(),
           });
-        })
-        .catch(() => showLazyError('build_catalog', '無法載入建築總覽模組，請重新整理後再試。'));
+        }
+      );
     } else if (this.activeModal === 'manual') {
-      showLazyLoading('📘 遊戲百科手冊', '載入百科手冊中...');
-      import('./modals/ManualModal')
-        .then(({ renderManualModal }) => {
-          if (this.activeModal !== 'manual' || reqSeq !== this.modalRenderSeq) return;
+      this.loadLazyModal(
+        'manual',
+        reqSeq,
+        this.cachedManualMod,
+        () => import('./modals/ManualModal'),
+        (m) => {
+          this.cachedManualMod = m;
+        },
+        '📘 遊戲百科手冊',
+        '載入百科手冊中...',
+        '無法載入手冊模組，請重新整理後再試。',
+        ({ renderManualModal }) => {
           renderManualModal(content, {
             getChapter: () => this.manualChapter,
             setChapter: (ch) => {
@@ -257,8 +310,8 @@ export class ModalRouter {
             onClose: () => this.close(),
             onPlayClick: () => this.deps.sound.playClick(),
           });
-        })
-        .catch(() => showLazyError('manual', '無法載入手冊模組，請重新整理後再試。'));
+        }
+      );
     } else if (this.activeModal === 'tax') {
       renderTaxModal(
         content,
@@ -274,10 +327,18 @@ export class ModalRouter {
         }
       );
     } else if (this.activeModal === 'save') {
-      showLazyLoading('💾 城鎮存檔管理', '載入存檔系統中...');
-      import('./modals/SaveModal')
-        .then(({ renderSaveModal }) => {
-          if (this.activeModal !== 'save' || reqSeq !== this.modalRenderSeq) return;
+      this.loadLazyModal(
+        'save',
+        reqSeq,
+        this.cachedSaveMod,
+        () => import('./modals/SaveModal'),
+        (m) => {
+          this.cachedSaveMod = m;
+        },
+        '💾 城鎮存檔管理',
+        '載入存檔系統中...',
+        '無法載入存檔模組，請重新整理後再試。',
+        ({ renderSaveModal }) => {
           void renderSaveModal(content, {
             getState: this.deps.cb.getState,
             setState: this.deps.cb.setState,
@@ -290,8 +351,8 @@ export class ModalRouter {
             openConfirmDialog: (opts) => this.deps.dialogs.openConfirmDialog(opts),
             openInputDialog: (opts) => this.deps.dialogs.openInputDialog(opts),
           });
-        })
-        .catch(() => showLazyError('save', '無法載入存檔模組，請重新整理後再試。'));
+        }
+      );
     } else if (this.activeModal === 'settings') {
       renderSettingsModal(content, {
         getState: this.deps.cb.getState,
@@ -305,6 +366,8 @@ export class ModalRouter {
         setPowerSaver: this.deps.cb.setPowerSaver,
         isSeasonFxEnabled: this.deps.cb.isSeasonFxEnabled,
         setSeasonFxEnabled: this.deps.cb.setSeasonFxEnabled,
+        isPerfHudEnabled: this.deps.isPerfHudEnabled,
+        setPerfHudEnabled: this.deps.setPerfHudEnabled,
         isVolumeLocked: () => this.volumeSliderLocked,
         setVolumeLocked: (v) => {
           this.volumeSliderLocked = v;
@@ -327,10 +390,18 @@ export class ModalRouter {
         onLog: (cat, msg) => this.deps.pushLog(cat, msg),
       });
     } else if (this.activeModal === 'defense') {
-      showLazyLoading('🛡️ 城防軍務總覽', '載入城防面板中...');
-      import('./modals/DefenseModal')
-        .then(({ renderDefenseModal }) => {
-          if (this.activeModal !== 'defense' || reqSeq !== this.modalRenderSeq) return;
+      this.loadLazyModal(
+        'defense',
+        reqSeq,
+        this.cachedDefenseMod,
+        () => import('./modals/DefenseModal'),
+        (m) => {
+          this.cachedDefenseMod = m;
+        },
+        '🛡️ 城防軍務總覽',
+        '載入城防面板中...',
+        '無法載入城防模組，請重新整理後再試。',
+        ({ renderDefenseModal }) => {
           renderDefenseModal(content, {
             getState: this.deps.cb.getState,
             onTogglePeaceMode: this.deps.cb.onTogglePeaceMode,
@@ -339,6 +410,7 @@ export class ModalRouter {
             onSetDefenseRallyDir: this.deps.cb.onSetDefenseRallyDir,
             onSetWatchtowerGarrisonMode: this.deps.cb.onSetWatchtowerGarrisonMode,
             onRepairAllWalls: this.deps.cb.onRepairAllWalls,
+            onPayRaidTribute: this.deps.cb.onPayRaidTribute,
             onSelectBuilding: (buildingId, gx, gy) => {
               this.deps.cb.onPanToGrid(gx, gy);
               this.deps.cb.onSelectBuilding(buildingId);
@@ -346,8 +418,8 @@ export class ModalRouter {
             onClose: () => this.close(),
             onPlayClick: () => this.deps.sound.playClick(),
           });
-        })
-        .catch(() => showLazyError('defense', '無法載入城防模組，請重新整理後再試。'));
+        }
+      );
     } else if (this.activeModal === 'resources') {
       renderResourcesModal(content, {
         getState: this.deps.cb.getState,
@@ -371,11 +443,20 @@ export class ModalRouter {
         onSetSlotRecipe: this.deps.cb.onSetSlotRecipe,
       });
     } else if (this.activeModal === 'trade') {
-      showLazyLoading('🐎 商隊與遠征貿易', '載入貿易商行中...');
-      import('./modals/TradeModal')
-        .then(({ renderTradeModal, refreshTradeModalLive }) => {
+      this.loadLazyModal(
+        'trade',
+        reqSeq,
+        this.cachedTradeMod,
+        () => import('./modals/TradeModal'),
+        (m) => {
+          this.cachedTradeMod = m;
+          this.refreshTradeModalLiveFn = m.refreshTradeModalLive;
+        },
+        '🐎 商隊與遠征貿易',
+        '載入貿易商行中...',
+        '無法載入貿易模組，請重新整理後再試。',
+        ({ renderTradeModal, refreshTradeModalLive }) => {
           this.refreshTradeModalLiveFn = refreshTradeModalLive;
-          if (this.activeModal !== 'trade' || reqSeq !== this.modalRenderSeq) return;
           renderTradeModal(content, {
             getState: this.deps.cb.getState,
             getTab: () => this.tradeTab,
@@ -413,17 +494,26 @@ export class ModalRouter {
             onSetAutoExpeditionReserveGold: this.deps.cb.onSetAutoExpeditionReserveGold,
             onSetAutoExpeditionRule: this.deps.cb.onSetAutoExpeditionRule,
           });
-        })
-        .catch(() => showLazyError('trade', '無法載入貿易模組，請重新整理後再試。'));
+        }
+      );
     } else if (this.activeModal === 'almanac') {
       renderAlmanacModal(content, this.deps.cb.getState(), () => this.close(), {
         onOpenCharters: () => this.open('charters'),
+        onChooseFestival: this.deps.cb.onChooseFestival,
       });
     } else if (this.activeModal === 'charters') {
-      showLazyLoading('👑 領主典章與城鎮政令', '載入典章面板中...');
-      import('./modals/ChartersModal')
-        .then(({ renderChartersModal }) => {
-          if (this.activeModal !== 'charters' || reqSeq !== this.modalRenderSeq) return;
+      this.loadLazyModal(
+        'charters',
+        reqSeq,
+        this.cachedChartersMod,
+        () => import('./modals/ChartersModal'),
+        (m) => {
+          this.cachedChartersMod = m;
+        },
+        '👑 領主典章與城鎮政令',
+        '載入典章面板中...',
+        '無法載入典章模組，請重新整理後再試。',
+        ({ renderChartersModal }) => {
           renderChartersModal(content, {
             getState: this.deps.cb.getState,
             onUnlockCharter: this.deps.cb.onUnlockCharter,
@@ -431,8 +521,8 @@ export class ModalRouter {
             onClose: () => this.close(),
             onPlayClick: () => this.deps.sound.playClick(),
           });
-        })
-        .catch(() => showLazyError('charters', '無法載入典章模組，請重新整理後再試。'));
+        }
+      );
     } else if (this.activeModal === 'hotspots') {
       renderHotspotModal(content, {
         getState: this.deps.cb.getState,
