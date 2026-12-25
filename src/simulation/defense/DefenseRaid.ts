@@ -26,7 +26,9 @@ import {
   addReport,
   consumeSupplyItem,
   ensureDefenseState,
+  getBeaconDeterrenceBonus,
   getDefenseSummary,
+  hasActiveBeacon,
 } from './DefenseState';
 import {
   rebalanceSoldierGarrisons,
@@ -568,18 +570,26 @@ export function tickDefenseDaily(state: GameState, bus: EventBus): void {
   const summary = getDefenseSummary(state);
   const wealthFactor = Math.min(18, (state.resources.gold ?? 0) * 0.008 + state.townies.length * 0.45);
   const diffBonus = state.difficulty === 'easy' ? -3 : state.difficulty === 'hard' ? 6 : 1;
-  const deterrence = summary.totalDeterrence * 0.35 + summary.watchtowerCount * 2;
+  const beaconDeterrence = getBeaconDeterrenceBonus(state);
+  const deterrence =
+    summary.totalDeterrence * 0.35 +
+    summary.watchtowerCount * 2 +
+    summary.mannedOutpostCount * 5 +
+    beaconDeterrence;
   const gain = Math.max(6, Math.round(7 + wealthFactor + diffBonus - deterrence * 0.35));
 
   def.threatLevel = Math.min(100, def.threatLevel + gain);
   if (def.threatLevel >= 85 && def.raidWarningDays === 0) {
     const dirs: RaidDirection[] = ['north', 'south', 'east', 'west'];
     const dir = dirs[(state.day + state.nextEntityId) % dirs.length];
-    def.raidWarningDays = 1;
+    const beaconActive = hasActiveBeacon(state);
+    def.raidWarningDays = beaconActive ? 2 : 1;
     def.raidWarningDir = dir;
     const dirLabel =
       dir === 'north' ? '北方' : dir === 'south' ? '南方' : dir === 'west' ? '西方' : '東方';
-    const warnMsg = `⚠️ 哨探急報：山賊偵騎出沒於小鎮【${dirLabel}】邊境，預計明日來襲！`;
+    const warnMsg = beaconActive
+      ? `🔥 烽火台急報：山賊偵騎出沒於小鎮【${dirLabel}】邊境，已提前 2 天預警！`
+      : `⚠️ 哨探急報：山賊偵騎出沒於小鎮【${dirLabel}】邊境，預計明日來襲！`;
     addReport(def, `第 ${state.day} 天：${warnMsg}`);
     bus.emit('alert:critical', { message: warnMsg });
     bus.emit('log:message', { message: warnMsg, category: 'alert' });

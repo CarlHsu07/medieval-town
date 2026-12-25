@@ -204,7 +204,7 @@ function tryCreateMilitarySupplyForBuilding(
   dst: BuildingInstance,
   excludeSrcIds?: Set<string>
 ): TownieJob | null {
-  if (dst.type !== 'barracks' && dst.type !== 'watchtower') return null;
+  if (dst.type !== 'barracks' && dst.type !== 'watchtower' && dst.type !== 'border_outpost') return null;
   if (!dst.isConstructed || dst.isOnFire || dst.isDamaged || dst.isUpgrading || dst.unreachableCooldown > 0) {
     return null;
   }
@@ -220,7 +220,7 @@ function tryCreateMilitarySupplyForBuilding(
   const totalTargetSoldiers =
     dst.type === 'barracks'
       ? Math.max(2, (targets.archer ?? 0) + (targets.swordsman ?? 0) + (targets.heavy_guard ?? 0))
-      : Math.max(2, (BUILDINGS.watchtower.garrisonCapacity ?? 2) + (lvl - 1));
+      : Math.max(2, (BUILDINGS[dst.type].garrisonCapacity ?? 2) + (lvl - 1));
   const rationTarget = Math.min(
     Math.floor(cap * 0.4),
     dst.type === 'barracks'
@@ -333,13 +333,16 @@ export function findMilitarySupplyJob(
   if (preferredBarracks) targets.push(preferredBarracks);
   for (const b of state.buildings) {
     if (b.id === preferredBarracks?.id) continue;
-    if (b.type === 'barracks' || b.type === 'watchtower') {
+    if (b.type === 'barracks' || b.type === 'watchtower' || b.type === 'border_outpost') {
       targets.push(b);
     }
   }
 
   for (const dst of targets) {
-    if (dst.isUpgrading && (dst.type === 'barracks' || dst.type === 'watchtower')) {
+    if (
+      dst.isUpgrading &&
+      (dst.type === 'barracks' || dst.type === 'watchtower' || dst.type === 'border_outpost')
+    ) {
       for (const req of getRequiredSiteMaterials(dst)) {
         const reserved = getBufferAmount(dst.reservedIn, req.resource);
         const rem = req.required - req.delivered - reserved;
@@ -533,7 +536,7 @@ export function findBestHaulJob(
     if (!dst.isConstructed || dst.isOnFire || dst.isDamaged || dst.isUpgrading || dst.unreachableCooldown > 0) {
       continue;
     }
-    if (dst.type === 'barracks' || dst.type === 'watchtower') {
+    if (dst.type === 'barracks' || dst.type === 'watchtower' || dst.type === 'border_outpost') {
       if (allowMilitaryFallback) {
         const milJob = tryCreateMilitarySupplyForBuilding(state, warehouse, dst, opts?.excludeSrcIds);
         if (milJob) return milJob;

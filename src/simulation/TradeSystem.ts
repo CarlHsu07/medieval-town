@@ -7,6 +7,7 @@ import { resolveArrivedExpeditions, tryDispatchAutoExpeditions } from './trade/T
 
 export * from './trade/TradeCaravanCore';
 export * from './trade/TradeExpeditions';
+export * from './trade/TradeDockHelpers';
 
 export function tickTradeDaily(state: GameState, bus: EventBus): void {
   const trade = ensureTradeState(state);

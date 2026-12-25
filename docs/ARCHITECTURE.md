@@ -1,6 +1,6 @@
 # 《中世紀小鎮 Medieval Town》完整技術架構與開發指南 (Architecture & Developer Spec)
 
-> 本文件整併原設計文件與 `v1.0–v3.6.2` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
+> 本文件整併原設計文件與 `v1.0–v3.7.0` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
 
 ---
 
@@ -9,10 +9,10 @@
 | 項目 | 說明 |
 | :--- | :--- |
 | **遊戲類型** | 2D 等角（2:1 Isometric）中世紀城鎮模擬經營與防衛遊戲 |
-| **技術架構** | Zero-Framework Vanilla **TypeScript**（`102` 檔全數 `< 900` 行、`0` 循環相依、`0` `any`、`0` 分層越界、嚴格 `noUnusedLocals/Parameters`）+ **HTML5 Canvas 2D** + **Vite 5**（PWA 多 chunk 分包 ＋ 6 大重型彈窗動態按需載入：`TradeModal` / `DefenseModal` / `SaveModal` / `BuildCatalogModal` / `ManualModal` / `ChartersModal`） |
-| **核心規模** | **76 種建築（9 大目錄分類，含 6 種免老化裝飾造景）**、**47 種物資**、**領主典章（8 項永久解鎖、金條消耗出口）與城鎮政令（3 項互斥切換、2 天冷卻）**、**軍事城防系統（4-bit 自動連通可升級木柵/石牆/城門、兵營3兵種內聯調整、箭塔駐防模式、四向集結令與一鍵修牆）**、**64–160 格 2× 擴展地形與分塊 LRU（`36` 塊上限）3 段 LOD 渲染**、軍事／工坊自取優先物流與雙崗位輪班、自家遠征商隊與自動派遣、六大民心維度（含造景魅力光環）、衛生堆肥與公共澡堂、4 大專屬倉儲池、倍增金庫容量與公職薪俸制度 |
-| **部署模式** | 1) PWA 靜態站台（`dist/` + `sw.js` + `version.json`，含 `vendor-firestore` / `vendor-firebase-core` / `game-sprites` ＋ 6 大懶載彈窗分包，主包降至 `~423 kB`／磁碟 `< 460 kB`）<br/>2) 單檔離線版（`dist-single/index.html` via `vite-plugin-singlefile`） |
-| **品質把關** | `109` 項無頭模擬整合測試（`36` 測試套件 `node:test`）、嚴格型別檢查（`tsc --noEmit` 含 `noUnusedLocals/Parameters` ＋ `npm run typecheck:tests`）、`0` 循環 / `0` `any` / `0` 分層越界靜態檢核、`390×844` 行動端＋`1440×900` 電腦端雙視口 Playwright E2E 驗證 |
+| **技術架構** | Zero-Framework Vanilla **TypeScript**（`104` 檔全數 `< 900` 行、`0` 循環相依、`0` `any`、`0` 分層越界、嚴格 `noUnusedLocals/Parameters`）+ **HTML5 Canvas 2D** + **Vite 5**（PWA 多 chunk 分包 ＋ 6 大重型彈窗動態按需載入：`TradeModal` / `DefenseModal` / `SaveModal` / `BuildCatalogModal` / `ManualModal` / `ChartersModal`） |
+| **核心規模** | **80 種建築（9 大目錄分類，含 4 座地貌特色建築與 6 種免老化裝飾造景）**、**47 種物資**、**領主典章（8 項永久解鎖、金條消耗出口）與城鎮政令（3 項互斥切換、2 天冷卻）**、**軍事城防系統（4-bit 自動連通可升級木柵/石牆/城門、兵營3兵種內聯調整、箭塔/邊境哨站駐防模式、烽火台 2 天預警、四向集結令與一鍵修牆）**、**64–160 格 2× 擴展地形與分塊 LRU（`36` 塊上限）3 段 LOD 渲染**、軍事／工坊自取優先物流與雙崗位輪班、自家遠征商隊與河岸碼頭協同、六大民心維度（含造景魅力光環）、衛生堆肥與公共澡堂、4 大專屬倉儲池、倍增金庫容量與公職薪俸制度 |
+| **部署模式** | 1) PWA 靜態站台（`dist/` + `sw.js` + `version.json`，含 `vendor-firestore` / `vendor-firebase-core` / `game-sprites` ＋ 6 大懶載彈窗分包，主包 `< 460 kB`）<br/>2) 單檔離線版（`dist-single/index.html` via `vite-plugin-singlefile`） |
+| **品質把關** | `114` 項無頭模擬整合測試（`37` 測試套件 `node:test`）、嚴格型別檢查（`tsc --noEmit` 含 `noUnusedLocals/Parameters` ＋ `npm run typecheck:tests`）、`0` 循環 / `0` `any` / `0` 分層越界靜態檢核、`390×844` 行動端＋`1440×900` 電腦端雙視口 Playwright E2E 驗證 |
 
 ---
 
@@ -36,18 +36,18 @@ medieval-town/
 │   │   ├── EventBus.ts         # 零 any 發布訂閱總線（快照迭代防回呼中途退訂漏發）
 │   │   ├── MessageLog.ts       # 歷史日誌佇列與分類篩選（alert/economy/production/info）
 │   │   ├── UpdateManager.ts    # /version.json 自動與手動版本比對、SW SKIP_WAITING + controllerchange 同步重載
-│   │   └── version.ts          # APP_VERSION (3.6.2) 與玩家向更新亮點（APP_RELEASE_HIGHLIGHTS）
+│   │   └── version.ts          # APP_VERSION (3.7.0) 與玩家向更新亮點（APP_RELEASE_HIGHLIGHTS）
 │   ├── data/                   # 模組化靜態定義表（自 ResourceDef.ts 拆出）
 │   │   ├── svgIcons.ts         # 17 組內嵌微像素物資圖示 SVG
 │   │   ├── resources.ts        # 47 種 RESOURCES 定義與重貨/輕貨/專倉分類集合
 │   │   ├── charters.ts         # 8 項領主典章與 3 項城鎮政令規格定義
 │   │   └── buildings/
 │   │       ├── civicAndRoad.ts     # 道路、民宅與民生公共設施
-│   │       ├── gatherAndIndustry.ts# 農林漁牧、礦場與重工產線
-│   │       ├── craftAndHub.ts      # 工藝加工坊、四大專倉與市政樞紐
-│   │       ├── military.ts         # 3 兵種規格（SOLDIER_SPECS）、軍糧序與 5 座軍事城防建築
+│   │       ├── gatherAndIndustry.ts# 農林漁牧、水車灌溉、礦場與重工產線
+│   │       ├── craftAndHub.ts      # 工藝加工坊、四大專倉、河岸碼頭與市政樞紐
+│   │       ├── military.ts         # 3 兵種規格（SOLDIER_SPECS）、軍糧序與 7 座軍事城防建築
 │   │       ├── decor.ts            # 6 座免工人裝飾造景建築（花圃/樹籬/路燈/旗門/噴泉/石像）
-│   │       └── catalog.ts          # 統整 76 建築與 9 大 UI 目錄分類（BUILDINGS / BUILD_UI_CATEGORIES）
+│   │       └── catalog.ts          # 統整 80 建築與 9 大 UI 目錄分類（BUILDINGS / BUILD_UI_CATEGORIES）
 │   ├── world/
 │   │   ├── IsoMath.ts          # 2:1 等角投影與逆變換（gridCenterToWorld / worldToGrid）
 │   │   ├── WorldMap.ts         # 五地形（含 borderlands）、64–160 格多階 fBm 生成、城門友敵差異化通行（isTileWalkableForRaider）與上限 48 野生動物
@@ -63,7 +63,7 @@ medieval-town/
 │   │   ├── BuildingSystem.ts   # 輕量 Re-export Barrel（轉接 building/*）
 │   │   ├── building/
 │   │   │   ├── BuildingRecipesAndStorage.ts # 配方切換、四大專倉、金庫上限與費用扣返
-│   │   │   ├── BuildingPlacement.ts         # 藍圖檢查、建置、築牆/道路批次、拆除與查詢
+│   │   │   ├── BuildingPlacement.ts         # 藍圖檢查（含臨水/礦脈/邊境帶）、建置、築牆/道路批次、拆除與查詢
 │   │   │   ├── BuildingUpgradeAndGrowth.ts  # 升級、人力調整、森林地塊快取成長推進與單項庫容
 │   │   │   ├── BuildingHazards.ts           # 消防望樓、火災延燒、建築老化與工匠修繕（豁免 decor）
 │   │   │   └── BuildingHotspots.ts          # 建築異常熱點掃描與季節慶典輪替（豁免 decor）
@@ -74,7 +74,7 @@ medieval-town/
 │   │   │   └── LogisticsHaul.ts      # 軍需自取、自家工坊自取、工地備料、驛站暫存與全域搬運規劃
 │   │   ├── TownieAI.ts         # 輕量調度門面（Re-export Barrel，接受共享 SimIndex 並委派 townie/*）
 │   │   ├── townie/
-│   │   │   ├── TownieCommon.ts          # 任務取消、路徑推進、疲勞消耗、礦脈枯竭釋出與作物加成
+│   │   │   ├── TownieCommon.ts          # 任務取消、路徑推進、疲勞消耗、礦脈枯竭釋出與作物／水車灌溉加成
 │   │   │   ├── TownieTasks.ts           # assignNextTask 優先級調度與來源失敗回退搬運（共用 FOOD_EAT_ORDER）
 │   │   │   ├── TownieLifeHandlers.ts    # 休息、娛樂、醫療、草藥、進食與避難狀態處理
 │   │   │   ├── TownieWorkHandlers.ts    # 營建、伐木、狩獵、生產、搬運、滅火與修繕處理
@@ -82,15 +82,16 @@ medieval-town/
 │   │   │   └── TownieShiftsAndDefense.ts # 錯班休假檢定、保護最後搬運工的替補防呆（pickReliefCoverBuilding）與警報疏散
 │   │   ├── DefenseSystem.ts    # 輕量 Re-export Barrel（轉接 defense/*）
 │   │   ├── defense/
-│   │   │   ├── DefenseState.ts    # 防衛狀態初始化、容積／設定、批次修牆與戰力摘要
-│   │   │   ├── DefenseGarrison.ts # 兵營三兵種訓練、孤兒兵重配與箭塔駐防調度
-│   │   │   ├── DefenseCombat.ts   # 士兵路徑推進、遠近戰開火、醫館療傷與巡邏集結 AI
-│   │   │   └── DefenseRaid.ts     # 山賊生成、破牆／劫掠／撤退 AI、日結威脅與每 tick 入口
+│   │   │   ├── DefenseState.ts    # 防衛狀態初始化、容積／設定、烽火台高地威懾、批次修牆與戰力摘要
+│   │   │   ├── DefenseGarrison.ts # 兵營三兵種訓練、孤兒兵重配與箭塔／邊境哨站駐防調度
+│   │   │   ├── DefenseCombat.ts   # 士兵路徑推進、遠近戰開火、哨站近戰主動出擊、醫館療傷與巡邏集結 AI
+│   │   │   └── DefenseRaid.ts     # 山賊生成、破牆／劫掠／撤退 AI、日結威脅／2 天預警與每 tick 入口
 │   │   ├── TradeSystem.ts      # tickTradeDaily 與 trade/* Re-export 門面
 │   │   ├── trade/
+│   │   │   ├── TradeDockHelpers.ts # 河岸碼頭水運協同計算（商隊上限、載量、護衛折扣與航程縮短）
 │   │   │   ├── TradeCaravanCore.ts # 外來商隊、許願清單、暫存、預覽成交與自動貿易規則
 │   │   │   └── TradeExpeditions.ts # 自家遠征、價格/護衛費與自動派遣策略
-│   │   ├── AlmanacSystem.ts    # 王國年鑑爵位評等、里程碑與城防／典章成就解鎖
+│   │   ├── AlmanacSystem.ts    # 王國年鑑爵位評等、里程碑與城防／典章／地貌成就解鎖
 │   │   └── EconomySystem.ts    # tickEconomy（10-tick 民心目標節流）、setTaxRatePct/setTaxLevel 與 economy/* Re-export 門面（零循環）
 │   │       └── economy/
 │   │           ├── EconomyWeatherAndTax.ts # FOOD_EAT_ORDER、糧食安全量、天候、工具效率與純狀態稅率計算
@@ -99,17 +100,18 @@ medieval-town/
 │   ├── render/
 │   │   ├── TerrainCache.ts     # 16×16 分塊離屏地表快取（整數鍵、36 塊 LRU 釋放上限；<=96 保留 2.8s 季節跨畫布漸層，>=128 關閉雙畫布防 OOM）
 │   │   ├── sprites/
-│   │   │   ├── SpritePrimitives.ts # 基礎等角方塊、人物、窗戶/煙囪與繪圖輔助原語（單一權威來源）
-│   │   │   ├── HousingSprites.ts   # 民宅與工地貼圖烘焙
-│   │   │   ├── GatherSprites.ts    # 農林漁牧、礦場與堆肥貼圖烘焙
-│   │   │   ├── IndustrySprites.ts  # 加工坊、冶煉與工藝貼圖烘焙
-│   │   │   ├── CivicSprites.ts     # 倉儲、宗教、慶典、市政與服務設施貼圖烘焙
-│   │   │   ├── DecorSprites.ts     # 花圃/樹籬/路燈/旗門/雙幀石雕噴泉/英雄石像貼圖烘焙
-│   │   │   ├── EntitySprites.ts    # 樹木、居民、礦脈、野生動物、貨物包與火焰貼圖烘焙
-│   │   │   └── MilitarySprites.ts  # 4-bit 自動連通木柵/石牆、城門/兵營/箭塔、3 兵種士兵與 3 階山賊精繪
-│   │   ├── SpriteBank.ts       # 76 種建築、16×2 城牆連通變體、47 種包裹與士兵／山賊貼圖快取門面
+│   │   │   ├── SpritePrimitives.ts       # 基礎等角方塊、人物、窗戶/煙囪與繪圖輔助原語（單一權威來源）
+│   │   │   ├── HousingSprites.ts         # 民宅與工地貼圖烘焙
+│   │   │   ├── GatherSprites.ts          # 農林漁牧、礦場與堆肥貼圖烘焙
+│   │   │   ├── IndustrySprites.ts        # 加工坊、冶煉與工藝貼圖烘焙
+│   │   │   ├── CivicSprites.ts           # 倉儲、宗教、慶典、市政與服務設施貼圖烘焙
+│   │   │   ├── DecorSprites.ts           # 花圃/樹籬/路燈/旗門/雙幀石雕噴泉/英雄石像貼圖烘焙
+│   │   │   ├── TerrainBuildingSprites.ts # 河岸碼頭/水車灌溉站/烽火台/邊境哨站貼圖烘焙
+│   │   │   ├── EntitySprites.ts          # 樹木、居民、礦脈、野生動物、貨物包與火焰貼圖烘焙
+│   │   │   └── MilitarySprites.ts        # 4-bit 自動連通木柵/石牆、城門/兵營/箭塔、3 兵種士兵與 3 階山賊精繪
+│   │   ├── SpriteBank.ts       # 80 種建築、16×2 城牆連通變體、47 種包裹與士兵／山賊貼圖快取門面
 │   │   ├── IsoParticles.ts     # 炊煙、季節氣候粒子、弓箭投射物與浮動回饋文字生命週期管理
-│   │   ├── IsoOverlays.ts      # 建築幽靈預覽、道路/牆線規劃疊層、保護半徑圈與地塊外框繪製
+│   │   ├── IsoOverlays.ts      # 建築幽靈預覽、道路/牆線規劃疊層、保護/灌溉半徑圈與地塊外框繪製
 │   │   ├── IsoRenderer.ts      # 3 段縮放 LOD 場景組裝（full / medium / overview）、快取 hitTest 與貼圖合成
 │   │   └── MiniMap.ts          # 等角螢幕對齊小地圖（含城牆藍圖線條、軍防藍點與敵襲脈衝紅點）
 │   ├── input/
@@ -121,13 +123,13 @@ medieval-town/
 │   └── ui/
 │       ├── escapeHtml.ts          # HTML 跳脫與頭像 URL 白名單防護（防 XSS）
 │       ├── DialogManager.ts       # 彈窗／對話框進出動畫、確認/輸入/說明/丟棄對話框
-│       ├── InspectorPanel.ts      # 建築／村民／地塊／造景魅力檢視面板與事件綁定
+│       ├── InspectorPanel.ts      # 建築／村民／地塊／造景魅力／水車灌溉／邊境哨站檢視面板與事件綁定
 │       ├── HomeScreenController.ts# 首頁開局設定、Google 雲端狀態列與競態防護「繼續城鎮」按鈕
 │       ├── ModalRouter.ts         # 13 座視窗路由與 6 大重型彈窗動態懶載（含 modalRenderSeq 防護與即時刷新）
 │       ├── HudController.ts       # 精簡 HUD 頂部列、底部快捷列與各子控制器協調門面
 │       └── modals/                # 固定高度可捲動視窗模組（TradeModal 下轄 trade/ 5 個子視圖模組）
 └── tests/
-    ├── simulation.test.ts               # 主整合測試入口（36 個測試套件 / 109 項測試）
+    ├── simulation.test.ts               # 主整合測試入口（37 個測試套件 / 114 項測試）
     ├── v3_defense_and_shifts.test.ts    # v3.0.0 軍防循環、雙人輪班、背景升級、160×160 地圖與舊檔和平遷移
     ├── v31_logistics_upgrade_sync.test.ts # v3.1.0 保留量對帳、軍事自取、IsoSort 與雲端同步
     ├── v32_fixes_and_refactor.test.ts   # v3.2.0 礦脈往返、併發序列化、異常清洗、XSS、敵襲戰果與 SimIndex
@@ -135,7 +137,8 @@ medieval-town/
     ├── v35_military_ux_and_fixes.test.ts# v3.5.0 軍務集結令、駐防模式、一鍵修牆與 16 項修復回歸
     ├── v36_charters_and_fixes.test.ts   # v3.6.0 8 典章、3 政令與 12 項經濟／貿易／衛生修復
     ├── v361_arch_and_perf.test.ts       # v3.6.1 MinHeap、EventBus、快取失效、存檔鎖、XSS 與 TerrainCache LRU
-    └── v362_phase_c_modular.test.ts     # v3.6.2 Phase C Barrel 完整度、IsoParticles 與 PointerViewportAdapter
+    ├── v362_phase_c_modular.test.ts     # v3.6.2 Phase C Barrel 完整度、IsoParticles 與 PointerViewportAdapter
+    └── v37_terrain_buildings.test.ts    # v3.7.0 河岸碼頭、水車灌溉、烽火台、邊境哨站與地貌成就測試
 ```
 
 ---
@@ -170,22 +173,21 @@ medieval-town/
 
 ---
 
-## 4. 76 種建築一覽表（`BUILDINGS` · 9 大 UI 分類）
+## 4. 80 種建築一覽表（`BUILDINGS` · 9 大 UI 分類）
 
 | 分類 | 建築清單（ID 與名稱） |
 | :--- | :--- |
 | **道路 (`road`)** | `road` 土路、`cobble_road` 石板路 |
 | **民生 (`civic`)** | `cottage` 巷弄小屋、`townhouse` 民宅、`manor_house` 莊園宅邸、`labor_camp` 工寮、`well` 水井、`fire_tower` 消防望樓、`repair_workshop` 修繕工坊、`compost_yard` 堆肥場、`bathhouse` 公共澡堂、`herbary` 草藥鋪、`infirmary` 藥劑醫館、`tavern` 酒館、`church` 教堂、`festival_pillar` 節慶柱、`grand_plaza` 大廣場、`arena` 競技場、`cathedral` 大教堂 |
-| **採集 (`gather`)** | `woodcutter` 伐木小屋、`hunter_lodge` 獵人小屋、`farm` 農田、`vineyard` 葡萄園、`herb_garden` 藥草園、`sheep_farm` 牧羊場、`pig_farm` 養豬場、`apiary` 養蜂場、`dairy_farm` 乳牛牧場、`fisherman` 漁夫小屋、`quarry` 採石場、`clay_pit` 黏土坑、`iron_mine` 鐵礦場、`gold_mine` 金礦坑 |
+| **採集 (`gather`)** | `woodcutter` 伐木小屋、`hunter_lodge` 獵人小屋、`farm` 農田、`vineyard` 葡萄園、`herb_garden` 藥草園、`wind_pump` 水車灌溉站、`sheep_farm` 牧羊場、`pig_farm` 養豬場、`apiary` 養蜂場、`dairy_farm` 乳牛牧場、`fisherman` 漁夫小屋、`quarry` 採石場、`clay_pit` 黏土坑、`iron_mine` 鐵礦場、`gold_mine` 金礦坑 |
 | **礦冶軍工 (`industry`)** | `sawmill` 鋸木廠、`charcoal_kiln` 木炭窯、`smelter` 熔煉爐、`pottery_kiln` 陶器窯、`blacksmith` 鍛造坊、`furniture_shop` 家具坊、`goldsmith` 金工坊、`fletcher` 製箭坊、`armory` 軍械坊 |
 | **民生加工 (`craft`)** | `windmill` 風車磨坊、`bakery` 麵包坊、`butcher` 肉舖、`smokehouse` 燻肉坊、`brewery` 釀酒廠、`winery` 釀酒坊、`chandler` 製蠟坊、`soap_works` 製皂坊、`basket_shop` 編織籃工坊、`wheelwright` 製車坊、`cheese_dairy` 乳酪坊、`weaver` 織布坊、`tailor` 裁縫鋪、`tannery` 製革廠、`cobbler` 鞋匠鋪 |
-| **樞紐 (`hub`)** | `warehouse` 倉庫、`granary` 穀倉、`cellar` 地窖、`treasury_vault` 皇家金庫、`market` 市集、`trading_post` 馬車驛站、`exchequer` 度支財政署、`town_hall` 市政廳 |
-| **城防 (`defense`)** | `palisade` 木柵牆、`stone_wall` 石城牆、`gatehouse` 城門、`barracks` 兵營、`watchtower` 箭塔哨所 |
+| **樞紐 (`hub`)** | `warehouse` 倉庫、`granary` 穀倉、`cellar` 地窖、`treasury_vault` 皇家金庫、`market` 市集、`trading_post` 馬車驛站、`river_dock` 河岸碼頭、`exchequer` 度支財政署、`town_hall` 市政廳 |
+| **城防 (`defense`)** | `palisade` 木柵牆、`stone_wall` 石城牆、`gatehouse` 城門、`barracks` 兵營、`watchtower` 箭塔哨所、`mountain_beacon` 烽火台、`border_outpost` 邊境哨站 |
 | **造景 (`decor`)** | `flower_bed` 花圃、`hedge` 修剪樹籬、`street_lamp` 鐵藝路燈、`banner_arch` 慶典旗門、`stone_fountain` 石雕噴泉、`statue` 英雄石像 |
 
-### 後續更新藍圖（v3.7.0+）
-- **v3.7.0**：地貌特色建築（河岸碼頭／水車灌溉／烽火台／邊境哨站）。
-- **v3.8.0**：城防敵種深化（攻城工兵）、外交買路、工匠熟練度與慶典互動。
+### 後續更新藍圖（v3.8.0+）
+- **v3.8.0**：城防敵種深化（攻城工兵）、外交買路、工匠熟練度、慶典互動與選配效能浮標。
 
 ---
 

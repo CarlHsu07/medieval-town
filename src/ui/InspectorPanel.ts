@@ -8,7 +8,12 @@ import { EventBus } from '../core/EventBus';
 import { SoundSynth } from '../audio/SoundSynth';
 import { BUILDINGS, RESOURCES } from '../simulation/ResourceDef';
 import { MILITARY_RATION_PRIORITY, SOLDIER_SPECS } from '../data/buildings/military';
-import { getBarracksSoldierCapacity, getWatchtowerGarrisonCapacity, getWatchtowerRange } from '../simulation/DefenseSystem';
+import {
+  getBarracksSoldierCapacity,
+  getWatchtowerGarrisonCapacity,
+  getWatchtowerRange,
+  isBeaconOnHighland,
+} from '../simulation/DefenseSystem';
 import {
   canAfford,
   getActiveRecipe,
@@ -25,6 +30,7 @@ import {
   getUpgradeCost,
   getUpgradeDurationSec,
   getWarehouseCapacity,
+  getWindPumpRadius,
   hasAllSiteMaterials,
   MAX_BUILDING_LEVEL,
   needsBuildingRepair,
@@ -40,8 +46,8 @@ import {
   getEffectiveTaxRatePct,
   getWeatherInfo,
 } from '../simulation/EconomySystem';
-import { getSingleTradingPostStagingCap } from '../simulation/TradeSystem';
-import { getTownieStateLabel } from '../simulation/TownieAI';
+import { getRiverDockStats, getSingleTradingPostStagingCap } from '../simulation/TradeSystem';
+import { getTownieStateLabel, hasWindPumpIrrigation } from '../simulation/TownieAI';
 import {
   getConnectedDepositCluster,
   getForestWoodSummary,
@@ -302,9 +308,32 @@ export class InspectorPanel {
           const wi = getWeatherInfo(state.weather);
           const pestDays = b.pestDaysLeft ?? 0;
           detailsHtml += `<div class="insp-row"><span>🌱 地力 / 當日天候</span><strong style="color:${fert >= 75 ? '#86efac' : fert < 50 ? '#fca5a5' : '#fde68a'}">${fert}% · ${wi.icon}${wi.name}</strong></div>`;
+          if (hasWindPumpIrrigation(state, b)) {
+            detailsHtml += `<div class="insp-row"><span>🎡 水車灌溉</span><strong style="color:#7dd3fc">產速 +15% · 免旱 · 地力緩衰</strong></div>`;
+          }
           if (pestDays > 0) {
             detailsHtml += `<div class="insp-row"><span>🐛 病蟲害侵襲</span><strong style="color:#fca5a5">產量減半（剩 ${pestDays} 天）</strong></div>`;
           }
+        } else if (b.type === 'wind_pump') {
+          const rad = getWindPumpRadius(b);
+          const cx = b.x + b.width * 0.5;
+          const cy = b.y + b.height * 0.5;
+          const covered = state.buildings.filter(
+            (x) =>
+              x.isConstructed &&
+              (x.type === 'farm' || x.type === 'vineyard' || x.type === 'herb_garden') &&
+              Math.hypot(x.x + x.width * 0.5 - cx, x.y + x.height * 0.5 - cy) <= rad
+          ).length;
+          detailsHtml += `<div class="insp-row"><span>🎡 灌溉半徑</span><strong style="color:#7dd3fc">${rad} 格（覆蓋 ${covered} 座農園）</strong></div>`;
+          detailsHtml += `<div class="insp-row"><span>灌溉增益</span><strong>免旱 1.0× · 產速 +15% · 地力耗損 -35%</strong></div>`;
+        } else if (b.type === 'river_dock') {
+          const dockStats = getRiverDockStats(state);
+          detailsHtml += `<div class="insp-row"><span>⚓ 水運協同</span><strong style="color:#7dd3fc">${dockStats.mannedCount > 0 ? '啟用中（商隊上限 +1 / 航程 -1 天）' : '待指派船務員'}</strong></div>`;
+          detailsHtml += `<div class="insp-row"><span>遠征加成</span><strong>載量 +${dockStats.extraCargoCap} 格 · 護衛費 -${Math.round(dockStats.escortDiscountRate * 100)}%</strong></div>`;
+        } else if (b.type === 'mountain_beacon') {
+          const highland = isBeaconOnHighland(state, b);
+          detailsHtml += `<div class="insp-row"><span>🔥 敵襲預警</span><strong style="color:#fde047">提前 2 天預警 · 戰時行軍 +10%</strong></div>`;
+          detailsHtml += `<div class="insp-row"><span>地形視野威懾</span><strong>${highland ? '⛰️ 高地石脈視野（+8 威懾）' : '平地視野（+4 威懾）'}</strong></div>`;
         } else if (b.type === 'compost_yard' || b.type === 'bathhouse') {
           const san = computeSanitationSummary(state);
           detailsHtml += `<div class="insp-row"><span>🧼 全鎮衛生潔淨度</span><strong style="color:${san.sanitationPct >= 75 ? '#86efac' : '#fde68a'}">${san.sanitationPct}%（${san.cleaningCapacity}/${san.pollutionLoad}）</strong></div>`;
@@ -387,7 +416,8 @@ export class InspectorPanel {
               </div>
             `;
           }
-        } else if (b.type === 'watchtower') {
+        } else if (b.type === 'watchtower' || b.type === 'border_outpost') {
+          const isOutpost = b.type === 'border_outpost';
           const cap = getWatchtowerGarrisonCapacity(b);
           const garrison = (b.assignedSoldierIds ?? []).length;
           const range = getWatchtowerRange(b);
@@ -396,11 +426,11 @@ export class InspectorPanel {
             0
           );
           const milCap = def.inputMax + (lvl - 1) * 8;
-          const mode = b.garrisonMode ?? 'archer_first';
+          const mode = b.garrisonMode ?? (isOutpost ? 'balanced' : 'archer_first');
           detailsHtml += `
-            <div class="insp-row"><span>🗼 哨塔駐防士兵</span><strong>${garrison} / ${cap} 名</strong></div>
-            <div class="insp-row"><span>🎯 守禦射程（${milCap}格軍需倉）</span><strong>${range} 格</strong></div>
-            <div class="insp-row"><span>塔內軍需儲備</span><strong>🍞${rationSum} 🏹${getBufferAmount(b.inputBuffer, 'arrows')} ⚔️${getBufferAmount(b.inputBuffer, 'sword')} 🛡️${getBufferAmount(b.inputBuffer, 'armor')}</strong></div>
+            <div class="insp-row"><span>${isOutpost ? '🚩 哨站駐防士兵' : '🗼 哨塔駐防士兵'}</span><strong>${garrison} / ${cap} 名</strong></div>
+            <div class="insp-row"><span>🎯 守禦射程（${milCap}格軍需倉）</span><strong>${range} 格${isOutpost ? '（近戰主動出擊）' : ''}</strong></div>
+            <div class="insp-row"><span>駐點軍需儲備</span><strong>🍞${rationSum} 🏹${getBufferAmount(b.inputBuffer, 'arrows')} ⚔️${getBufferAmount(b.inputBuffer, 'sword')} 🛡️${getBufferAmount(b.inputBuffer, 'armor')}</strong></div>
             <div class="insp-row">
               <span>駐防策略</span>
               <span style="display:flex;gap:3px">
@@ -514,8 +544,8 @@ export class InspectorPanel {
         <div class="insp-actions">
           ${b.isConstructed && (b.pestDaysLeft ?? 0) > 0 ? `<button class="btn-small btn-primary" id="insp-cure-pest-btn" ${(state.resources.herbs ?? 0) < 1 ? 'disabled style="opacity:0.5"' : ''}>🌿 藥草驅蟲 (-1🌿)</button>` : ''}
           ${(def.storageCapacity ?? 0) > 0 && b.isConstructed ? `<button class="btn-small btn-primary" id="insp-all-res-btn">📦 物資明細</button>` : ''}
-          ${b.type === 'trading_post' && b.isConstructed ? `<button class="btn-small btn-primary" id="insp-open-trade-btn">🐎 開啟貿易</button>` : ''}
-          ${(b.type === 'barracks' || b.type === 'watchtower') && b.isConstructed ? `<button class="btn-small btn-primary" id="insp-open-defense-btn">🛡️ 軍防總覽</button>` : ''}
+          ${(b.type === 'trading_post' || b.type === 'river_dock') && b.isConstructed ? `<button class="btn-small btn-primary" id="insp-open-trade-btn">🐎 開啟貿易</button>` : ''}
+          ${(b.type === 'barracks' || b.type === 'watchtower' || b.type === 'mountain_beacon' || b.type === 'border_outpost') && b.isConstructed ? `<button class="btn-small btn-primary" id="insp-open-defense-btn">🛡️ 軍防總覽</button>` : ''}
           ${b.type === 'exchequer' && b.isConstructed ? `<button class="btn-small btn-primary" id="insp-open-tax-btn">⚖️ 國庫鑄條</button>` : ''}
           ${canManualRepair ? `<button class="btn-small btn-primary" id="insp-repair-btn" ${repairAffordable ? '' : 'disabled style="opacity:0.5"'}>🛠️ ${b.isDamaged ? '急修' : '修繕'} (${repairCostText})</button>` : ''}
           ${b.isUpgrading ? `<button class="btn-small btn-danger" id="insp-cancel-upg-btn">❌ 取消升級</button>` : ''}

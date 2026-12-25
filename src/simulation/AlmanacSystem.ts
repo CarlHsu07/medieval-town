@@ -171,6 +171,24 @@ export const TOWN_ACHIEVEMENTS: AchievementDef[] = [
     desc: '累計成功擊退 5 波山賊敵襲',
     check: (s) => Math.max(s.almanac?.raidsDefended ?? 0, s.defense?.raidsDefended ?? 0) >= 5,
   },
+  {
+    id: 'frontier_warden',
+    icon: '🚩',
+    title: '邊境守望',
+    desc: '同時擁有已竣工的烽火台與邊境哨站',
+    check: (s) =>
+      s.buildings.some((b) => b.type === 'mountain_beacon' && b.isConstructed) &&
+      s.buildings.some((b) => b.type === 'border_outpost' && b.isConstructed),
+  },
+  {
+    id: 'river_baron',
+    icon: '⚓',
+    title: '河谷商王',
+    desc: '同時擁有已竣工的河岸碼頭與水車灌溉站',
+    check: (s) =>
+      s.buildings.some((b) => b.type === 'river_dock' && b.isConstructed) &&
+      s.buildings.some((b) => b.type === 'wind_pump' && b.isConstructed),
+  },
 ];
 
 export function getCurrentTownTitle(state: GameState): MilestoneDef {

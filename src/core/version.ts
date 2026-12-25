@@ -1,8 +1,8 @@
-export const APP_VERSION = '3.6.2';
+export const APP_VERSION = '3.7.0';
 
 export const APP_RELEASE_HIGHLIGHTS = [
-  '🧩 Phase C 大型模組全面解耦（全專案 102 支 TS 檔無任何單檔超過 900 行）：將 `DefenseSystem` 拆分為 `defense/` 4 層子模組、`LogisticsManager` 拆分為 `logistics/` 3 層子模組，保留完整向下相容 Barrel 匯出，維持 0 循環相依與 0 `any`。',
-  '🎨 渲染、UI 與樣式分層模組化：`IsoRenderer` 抽出 `IsoParticles`（煙霧／季節粒子／投射物／浮字）與 `IsoOverlays`（放置預覽／道路牆線／保護半徑）；`TradeModal` 拆為 `trade/` 5 個視圖子模組；`HudController` 抽出 `HomeScreenController` 與 `ModalRouter`；`style.css` 拆為 `styles/{tokens,hud,modals,responsive}.css`。',
-  '🔌 零分層越界：`PointerManager` 改以 `PointerViewportAdapter` 介面注入座標轉換與攝影機控制，徹底消除 `input → render/world` 的跨層直接依賴，讓輸入層可獨立無頭單元測試。',
-  '✅ 完整相容與回歸驗證：109/109 無頭整合測試（36 套件）穩定通過，PWA 多包與單檔離線版 `dist-single/index.html` 雙視口實機零錯誤。',
+  '🗺️ 新增 4 座地貌特色建築（全目錄達 80 座建築 / 9 大分類）：強化臨水農業、河運貿易與 128–160 大圖邊境前線防禦。',
+  '⚓ 河岸碼頭 & 🎡 水車灌溉站：河岸碼頭須臨水建造，與驛站協同提供商隊上限 +1（至多 5）、遠征載量 +40~80、護衛費 -20% 與航程縮短 1 天；水車灌溉站免工人且升級擴大半徑（10/13/16 格），使覆蓋農園免受旱災減速、產速 +15%、地力耗損 -35%。',
+  '🔥 烽火台 & 🚩 邊境哨站：烽火台可將敵襲預警提前至 2 天、鄰近石礦脈享有高地雙倍威懾並於戰時加速守軍行軍 +10%；邊境哨站建於地圖邊帶，進駐 3/4/5 名近遠程混合守軍，弓手遠射且近戰主動出擊攔截山賊。',
+  '🏆 新增王國年鑑成就「🚩 邊境守望」與「⚓ 河谷商王」，完整相容既有存檔與 114/114 無頭整合測試。',
 ];

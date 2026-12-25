@@ -11,6 +11,12 @@ import {
   bakeWatchtower,
 } from './sprites/MilitarySprites';
 import {
+  bakeBorderOutpost,
+  bakeMountainBeacon,
+  bakeRiverDock,
+  bakeWindPump,
+} from './sprites/TerrainBuildingSprites';
+import {
   bakeConstructionSite,
   bakeCottage,
   bakeManorHouse,
@@ -187,6 +193,8 @@ export class SpriteBank {
     this.buildings.set('tavern', bakeTavern());
     this.buildings.set('market', bakeMarket());
     this.buildings.set('trading_post', bakeTradingPost());
+    this.buildings.set('river_dock', bakeRiverDock());
+    this.buildings.set('wind_pump', bakeWindPump());
     this.buildings.set('church', bakeChurch());
     this.buildings.set('festival_pillar', bakeFestivalPillar());
     this.buildings.set('grand_plaza', bakeGrandPlaza());
@@ -202,6 +210,8 @@ export class SpriteBank {
     this.buildings.set('gatehouse', bakeGatehouse());
     this.buildings.set('barracks', bakeBarracks());
     this.buildings.set('watchtower', bakeWatchtower());
+    this.buildings.set('mountain_beacon', bakeMountainBeacon());
+    this.buildings.set('border_outpost', bakeBorderOutpost());
     this.buildings.set('flower_bed', bakeFlowerBed());
     this.buildings.set('hedge', bakeHedge());
     this.buildings.set('street_lamp', bakeStreetLamp());

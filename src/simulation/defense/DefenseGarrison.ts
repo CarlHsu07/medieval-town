@@ -4,6 +4,7 @@ import {
   ResourceType,
   SoldierClass,
   SoldierUnit,
+  isGarrisonStationType,
 } from '../../core/types';
 import { SOLDIER_SPECS } from '../../data/buildings/military';
 import { RESOURCES } from '../ResourceDef';
@@ -28,14 +29,15 @@ export function setWatchtowerGarrisonMode(
   towerId: string,
   mode: 'archer_first' | 'balanced' | 'paused'
 ): boolean {
-  const tower = state.buildings.find((b) => b.id === towerId && b.type === 'watchtower');
+  const tower = state.buildings.find((b) => b.id === towerId && isGarrisonStationType(b.type));
   if (!tower) return false;
   tower.garrisonMode = mode;
   rebalanceSoldierGarrisons(state);
   const label =
     mode === 'archer_first' ? '弓手優先' : mode === 'balanced' ? '均衡駐防' : '暫停駐防';
+  const nameLabel = tower.type === 'border_outpost' ? '🚩 邊境哨站' : '🗼 箭塔';
   bus.emit('log:message', {
-    message: `🗼 箭塔駐防模式已切換為「${label}」。`,
+    message: `${nameLabel}駐防模式已切換為「${label}」。`,
     category: 'info',
   });
   bus.emit('sound:play', 'click');
@@ -217,13 +219,13 @@ export function rebalanceSoldierGarrisons(state: GameState): void {
 
   const buildingMap = new Map(state.buildings.map((b) => [b.id, b]));
 
-  // Release invalid, damaged, burning, or paused watchtower assignments (including wounded soldiers)
+  // Release invalid, damaged, burning, or paused garrison station assignments (including wounded soldiers)
   for (const s of def.soldiers) {
     if (!s.stationBuildingId) continue;
     const tower = buildingMap.get(s.stationBuildingId);
     if (
       !tower ||
-      tower.type !== 'watchtower' ||
+      !isGarrisonStationType(tower.type) ||
       !tower.isConstructed ||
       tower.isDamaged ||
       tower.isOnFire ||
@@ -234,8 +236,10 @@ export function rebalanceSoldierGarrisons(state: GameState): void {
     }
   }
 
-  const allTowers = state.buildings.filter((b) => b.type === 'watchtower' && b.isConstructed);
-  for (const tower of allTowers) {
+  const allStations = state.buildings.filter((b) => isGarrisonStationType(b.type) && b.isConstructed);
+  for (const tower of allStations) {
+    const isOutpost = tower.type === 'border_outpost';
+    const icon = isOutpost ? '🚩' : '🗼';
     if (tower.isDamaged || tower.isOnFire) {
       tower.assignedSoldierIds = [];
       continue;
@@ -252,11 +256,11 @@ export function rebalanceSoldierGarrisons(state: GameState): void {
     );
     tower.assignedSoldierIds = cur.map((s) => s.id);
     if (cur.length >= cap) {
-      tower.statusText = `🗼 滿編守備（${cur.length}/${cap} 兵）`;
+      tower.statusText = `${icon} 滿編守備（${cur.length}/${cap} 兵）`;
       continue;
     }
 
-    const mode = tower.garrisonMode ?? 'archer_first';
+    const mode = tower.garrisonMode ?? (isOutpost ? 'balanced' : 'archer_first');
     const freePool = def.soldiers
       .filter((s) => !s.stationBuildingId && s.state === 'PATROL')
       .sort((a, b) => {
@@ -278,7 +282,9 @@ export function rebalanceSoldierGarrisons(state: GameState): void {
 
     tower.statusText =
       tower.assignedSoldierIds.length > 0
-        ? `🗼 哨塔駐軍（${tower.assignedSoldierIds.length}/${cap} 兵）`
-        : '🗼 待兵營調派完訓士兵';
+        ? `${icon} ${isOutpost ? '哨站駐軍' : '哨塔駐軍'}（${tower.assignedSoldierIds.length}/${cap} 兵）`
+        : isOutpost
+          ? '🚩 待兵營調派邊境駐軍'
+          : '🗼 待兵營調派完訓士兵';
   }
 }

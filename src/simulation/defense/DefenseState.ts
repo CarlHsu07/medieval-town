@@ -18,6 +18,26 @@ import {
   isWallNeedingRepair,
   spendCost,
 } from '../BuildingSystem';
+import { isNearDeposit } from '../../world/WorldMap';
+
+export function isBeaconOnHighland(state: GameState, b: BuildingInstance): boolean {
+  return isNearDeposit(state, b.x, b.y, b.width, b.height, 'stone', 3);
+}
+
+export function hasActiveBeacon(state: GameState): boolean {
+  return state.buildings.some(
+    (b) => b.type === 'mountain_beacon' && b.isConstructed && !b.isDamaged && !b.isOnFire
+  );
+}
+
+export function getBeaconDeterrenceBonus(state: GameState): number {
+  let total = 0;
+  for (const b of state.buildings) {
+    if (b.type !== 'mountain_beacon' || !b.isConstructed || b.isDamaged || b.isOnFire) continue;
+    total += isBeaconOnHighland(state, b) ? 8 : 4;
+  }
+  return Math.min(16, total);
+}
 
 export function hashStringId(id: string): number {
   let h = 2166136261;
@@ -264,6 +284,9 @@ export function getDefenseSummary(state: GameState) {
   let barracksCount = 0;
   let watchtowerCount = 0;
   let mannedTowerCount = 0;
+  let outpostCount = 0;
+  let mannedOutpostCount = 0;
+  let beaconCount = 0;
   let damagedWalls = 0;
 
   for (const b of state.buildings) {
@@ -277,12 +300,21 @@ export function getDefenseSummary(state: GameState) {
     } else if (b.type === 'watchtower') {
       watchtowerCount += 1;
       if ((b.assignedSoldierIds?.length ?? 0) > 0) mannedTowerCount += 1;
+    } else if (b.type === 'border_outpost') {
+      outpostCount += 1;
+      if ((b.assignedSoldierIds?.length ?? 0) > 0) mannedOutpostCount += 1;
+    } else if (b.type === 'mountain_beacon' && !b.isDamaged && !b.isOnFire) {
+      beaconCount += 1;
     }
   }
 
   const securityMoraleBonus = Math.min(
     6,
-    Math.floor(def.soldiers.length * 0.65 + mannedTowerCount * 0.8 + Math.min(2, wallCount * 0.1))
+    Math.floor(
+      def.soldiers.length * 0.65 +
+        (mannedTowerCount + mannedOutpostCount) * 0.8 +
+        Math.min(2, wallCount * 0.1)
+    )
   );
 
   return {
@@ -308,6 +340,9 @@ export function getDefenseSummary(state: GameState) {
     barracksCount,
     watchtowerCount,
     mannedTowerCount,
+    outpostCount,
+    mannedOutpostCount,
+    beaconCount,
     totalDeterrence,
     securityMoraleBonus,
   };

@@ -142,13 +142,17 @@ export type BuildingType =
   | 'treasury_vault'
   | 'market'
   | 'trading_post'
+  | 'river_dock'
   | 'exchequer'
   | 'town_hall'
+  | 'wind_pump'
   | 'palisade'
   | 'stone_wall'
   | 'gatehouse'
   | 'barracks'
   | 'watchtower'
+  | 'mountain_beacon'
+  | 'border_outpost'
   | 'flower_bed'
   | 'hedge'
   | 'street_lamp'
@@ -168,13 +172,19 @@ export function isWallLineBuildingType(type: BuildingType): boolean {
   return type === 'palisade' || type === 'stone_wall';
 }
 
+export function isGarrisonStationType(type: BuildingType): boolean {
+  return type === 'watchtower' || type === 'border_outpost';
+}
+
 export function isMilitaryBuildingType(type: BuildingType): boolean {
   return (
     type === 'palisade' ||
     type === 'stone_wall' ||
     type === 'gatehouse' ||
     type === 'barracks' ||
-    type === 'watchtower'
+    type === 'watchtower' ||
+    type === 'mountain_beacon' ||
+    type === 'border_outpost'
   );
 }
 
@@ -296,6 +306,8 @@ export interface BuildingDef {
   isPassiveProducer?: boolean;
   requiresWaterAdjacent?: boolean;
   requiresDeposit?: DepositType | DepositType[];
+  requiresBorderZone?: boolean;
+  irrigationRadius?: number;
   happinessBonus?: number;
   happinessCap?: number;
   sanitationPower?: number;

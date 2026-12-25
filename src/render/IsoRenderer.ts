@@ -362,13 +362,19 @@ export class IsoRenderer {
           b.y + b.height * 0.5,
           getFireProtectionRadius(b)
         );
-      } else if (selected && (b.type === 'watchtower' || b.type === 'barracks')) {
+      } else if (
+        selected &&
+        (b.type === 'watchtower' || b.type === 'barracks' || b.type === 'border_outpost')
+      ) {
         drawProtectionRadius(
           ctx,
           b.x + b.width * 0.5,
           b.y + b.height * 0.5,
-          b.type === 'watchtower' ? getWatchtowerRange(b) : 10
+          b.type === 'barracks' ? 10 : getWatchtowerRange(b)
         );
+      } else if (selected && b.type === 'wind_pump') {
+        const pumpRad = (bDef.irrigationRadius ?? 10) + Math.max(0, (b.level ?? 1) - 1) * 3;
+        drawProtectionRadius(ctx, b.x + b.width * 0.5, b.y + b.height * 0.5, pumpRad);
       } else if (selected && bDef.appealRadius) {
         drawProtectionRadius(
           ctx,

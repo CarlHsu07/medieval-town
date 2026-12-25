@@ -50,7 +50,7 @@ function clearGrass(state: ReturnType<typeof createInitialGameState>, x: number,
 
 describe('v3.0.0 Staffing Audit, Shift Rotation, Relief Cover & Background Upgrades', () => {
   it('sets base workersNeeded >= 2 on all staffed buildings (including church/herbary/market) while allowing reduction to 1', () => {
-    assert.equal(BUILD_MENU_ORDER.length, 76);
+    assert.equal(BUILD_MENU_ORDER.length, 80);
     assert.equal(BUILD_UI_CATEGORIES.length, 9);
     assert.equal(RESOURCE_LIST.length, 47);
 

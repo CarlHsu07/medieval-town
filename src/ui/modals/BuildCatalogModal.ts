@@ -117,11 +117,14 @@ export function buildBuildingDetailHtml(def: BuildingDef): string {
     placementRules.push(`須靠近 ${depNames.join(' / ')} 3 格內（有有限蘊藏量）`);
   }
   if (def.isGatherer) placementRules.push('周邊 12 格內有森林即可伐木（樹木隨季節再生）');
+  if (def.requiresBorderZone) placementRules.push('須建於地圖外圍邊境地帶（距任一邊界 ≤ 22%）');
 
   const metaParts: string[] = [];
   if (def.workersNeeded > 0) metaParts.push(`基礎崗位 ${def.workersNeeded} 人（可調降為 1 人）`);
   else if (def.type === 'watchtower') metaParts.push('進駐兵營完訓士兵 (2/3/4 名)');
+  else if (def.type === 'border_outpost') metaParts.push('進駐混合守軍 (3/4/5 名 · 近戰出擊)');
   else metaParts.push('免派常駐工人');
+  if (def.irrigationRadius) metaParts.push(`灌溉半徑 ${def.irrigationRadius}/13/16 格`);
   if (def.housingCapacity > 0) metaParts.push(`容納 ${def.housingCapacity} 人口`);
   if (def.storageCapacity) metaParts.push(`倉儲 +${def.storageCapacity} 格`);
   if (def.inputMax >= 24) metaParts.push(`軍需專倉 ${def.inputMax} 格`);

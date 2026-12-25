@@ -2200,11 +2200,11 @@ describe('v2.9.0 Handcart System (Wheelwright/Carts) & Auto-Expedition Dispatch'
     }
   };
 
-  it('registers wheelwright (76 total buildings) & carts (47 resources) with heavy haul 3x and +50 expedition capacity', () => {
+  it('registers wheelwright (80 total buildings) & carts (47 resources) with heavy haul 3x and +50 expedition capacity', () => {
     const state = makeTestState();
     const bus = new EventBus();
     assert.equal(BUILD_MENU_ORDER.length, Object.keys(BUILDINGS).length);
-    assert.equal(BUILD_MENU_ORDER.length, 76);
+    assert.equal(BUILD_MENU_ORDER.length, 80);
     assert.equal(RESOURCE_LIST.length, 47);
     assert.ok(BUILDINGS.wheelwright.recipes && BUILDINGS.wheelwright.recipes.length >= 2);
     assert.ok(HEAVY_CART_RESOURCES.has('iron_ore'));
@@ -2294,6 +2294,7 @@ import './v35_military_ux_and_fixes.test';
 import './v36_charters_and_fixes.test';
 import './v361_arch_and_perf.test';
 import './v362_phase_c_modular.test';
+import './v37_terrain_buildings.test';
 
 
 

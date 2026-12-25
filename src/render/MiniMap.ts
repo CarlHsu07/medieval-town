@@ -152,17 +152,28 @@ export class MiniMap {
       } else if (b.type === 'stone_fountain' || b.type === 'statue') {
         ctx.fillStyle = '#6ee7b7';
         ctx.fillRect(p.x - sz * 0.45, p.y - sz * 0.45, sz * 0.9, sz * 0.9);
-      } else if (b.type === 'barracks' || b.type === 'watchtower') {
+      } else if (
+        b.type === 'barracks' ||
+        b.type === 'watchtower' ||
+        b.type === 'mountain_beacon' ||
+        b.type === 'border_outpost'
+      ) {
         ctx.fillStyle = '#3b82f6';
         ctx.fillRect(p.x - sz * 0.65, p.y - sz * 0.65, sz * 1.3, sz * 1.3);
-      } else if (b.type === 'fire_tower' || b.type === 'repair_workshop' || b.type === 'infirmary') {
+      } else if (
+        b.type === 'fire_tower' ||
+        b.type === 'repair_workshop' ||
+        b.type === 'infirmary' ||
+        b.type === 'wind_pump'
+      ) {
         ctx.fillStyle = '#38bdf8';
         ctx.fillRect(p.x - sz * 0.6, p.y - sz * 0.6, sz * 1.2, sz * 1.2);
       } else if (
         b.type === 'town_hall' ||
         b.type === 'warehouse' ||
         b.type === 'market' ||
-        b.type === 'trading_post'
+        b.type === 'trading_post' ||
+        b.type === 'river_dock'
       ) {
         ctx.fillStyle = '#facc15';
         ctx.fillRect(p.x - sz * 0.6, p.y - sz * 0.6, sz * 1.2, sz * 1.2);

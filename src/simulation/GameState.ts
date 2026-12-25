@@ -181,7 +181,8 @@ export function createBuildingInstance(
         : undefined,
     trainingProgress: type === 'barracks' ? 0 : undefined,
     assignedSoldierIds:
-      type === 'barracks' || type === 'watchtower' ? [] : undefined,
+      type === 'barracks' || type === 'watchtower' || type === 'border_outpost' ? [] : undefined,
+    garrisonMode: type === 'border_outpost' ? 'balanced' : undefined,
     statusText: !isConstructed
       ? '等待搬運建材'
       : type === 'warehouse' || type === 'town_hall'
@@ -194,11 +195,19 @@ export function createBuildingInstance(
               : '🛡️ 防線穩固'
             : type === 'watchtower'
               ? '🗼 待兵營調派完訓士兵'
-              : type === 'barracks'
-                ? '⚔️ 準備訓練士兵'
-                : type === 'labor_camp'
-                  ? '工寮待命（就近歇息）'
-                  : '待機中',
+              : type === 'border_outpost'
+                ? '🚩 待兵營調派邊境駐軍'
+                : type === 'mountain_beacon'
+                  ? '🔥 烽火警戒中（敵襲預警提前至 2 天）'
+                  : type === 'wind_pump'
+                    ? '🎡 水車灌溉中（半徑 10 格）'
+                    : type === 'river_dock'
+                      ? '⚓ 河運碼頭啟用（商隊與遠征加成）'
+                      : type === 'barracks'
+                        ? '⚔️ 準備訓練士兵'
+                        : type === 'labor_camp'
+                          ? '工寮待命（就近歇息）'
+                          : '待機中',
     unreachableCooldown: 0,
   };
 }

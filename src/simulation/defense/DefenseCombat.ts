@@ -16,6 +16,7 @@ import {
   consumeSupplyItem,
   ensureDefenseState,
   getWatchtowerRange,
+  hasActiveBeacon,
   hashStringId,
 } from './DefenseState';
 
@@ -129,6 +130,7 @@ function getRallyAnchor(state: GameState, dir: RaidDirection): GridPoint {
 
 export function tickSoldiers(state: GameState, bus: EventBus, dt: number, index: SimIndex): void {
   const def = ensureDefenseState(state, false);
+  const beaconSpeedMult = hasActiveBeacon(state) && (def.raidActive || def.rallyDir) ? 1.1 : 1.0;
 
   for (const s of def.soldiers) {
     s.prevX = s.x;
@@ -170,7 +172,7 @@ export function tickSoldiers(state: GameState, bus: EventBus, dt: number, index:
       continue;
     }
 
-    // Stationed on watchtower
+    // Stationed on watchtower or border_outpost
     if (s.state === 'GARRISON' && s.stationBuildingId) {
       const tower = lookupBuilding(state, s.stationBuildingId, index);
       if (!tower || !tower.isConstructed || tower.isDamaged || tower.isOnFire || tower.garrisonMode === 'paused') {
@@ -180,20 +182,59 @@ export function tickSoldiers(state: GameState, bus: EventBus, dt: number, index:
       }
       const postX = tower.x + tower.width * 0.5 - 0.5;
       const postY = tower.y + tower.height * 0.5 - 0.5;
+      const towerRange = getWatchtowerRange(tower);
+
+      // Border outpost melee soldiers actively sally out to intercept raiders within defenseRadius + 4
+      if (tower.type === 'border_outpost' && s.soldierClass !== 'archer' && def.raiders.length > 0) {
+        const sallyRange = towerRange + 4;
+        let sallyTarget: RaiderUnit | null = null;
+        let sallyDist = Infinity;
+        for (const r of def.raiders) {
+          if (r.hp <= 0) continue;
+          const dFromPost = Math.hypot(r.x - postX, r.y - postY);
+          const dFromSelf = Math.hypot(r.x - s.x, r.y - s.y);
+          if (dFromPost <= sallyRange && dFromSelf < sallyDist) {
+            sallyDist = dFromSelf;
+            sallyTarget = r;
+          }
+        }
+        if (sallyTarget) {
+          if (sallyDist <= spec.attackRange) {
+            s.path = [];
+            if (s.attackCooldown <= 0) {
+              fireShot(state, bus, s, sallyTarget, Math.round(spec.attackDamage * 1.1), '#f8fafc', index);
+              s.attackCooldown = spec.attackCooldownSec;
+            }
+          } else {
+            if (s.path.length === 0 || state.tick % 10 === 0) {
+              s.path =
+                findPathToAny(
+                  state,
+                  { x: Math.round(s.x), y: Math.round(s.y) },
+                  [{ x: Math.round(sallyTarget.x), y: Math.round(sallyTarget.y) }],
+                  undefined,
+                  isTileWalkable
+                ) ?? [];
+            }
+            stepEntityAlongPath(s, spec.moveSpeed * 1.1 * beaconSpeedMult, dt);
+          }
+          continue;
+        }
+      }
+
       const distTower = Math.hypot(s.x - postX, s.y - postY);
       if (distTower > 1.2) {
         if (s.path.length === 0) {
           const acc = getBuildingAccessTiles(state, tower);
           s.path = findPathToAny(state, { x: Math.round(s.x), y: Math.round(s.y) }, acc.length ? acc.slice(0, 3) : [{ x: Math.round(postX), y: Math.round(postY) }]) ?? [];
         }
-        stepEntityAlongPath(s, spec.moveSpeed, dt);
+        stepEntityAlongPath(s, spec.moveSpeed * beaconSpeedMult, dt);
       } else {
         s.x = postX;
         s.y = postY;
       }
 
       if (def.raiders.length > 0 && s.attackCooldown <= 0) {
-        const towerRange = getWatchtowerRange(tower);
         let best: RaiderUnit | null = null;
         let bestDist = Infinity;
         for (const r of def.raiders) {
@@ -250,7 +291,7 @@ export function tickSoldiers(state: GameState, bus: EventBus, dt: number, index:
             isTileWalkable
           ) ?? [];
         }
-        stepEntityAlongPath(s, spec.moveSpeed * 1.1, dt);
+        stepEntityAlongPath(s, spec.moveSpeed * 1.1 * beaconSpeedMult, dt);
       }
       continue;
     }
@@ -276,6 +317,6 @@ export function tickSoldiers(state: GameState, bus: EventBus, dt: number, index:
         }
       }
     }
-    stepEntityAlongPath(s, spec.moveSpeed * 0.72, dt);
+    stepEntityAlongPath(s, spec.moveSpeed * 0.72 * beaconSpeedMult, dt);
   }
 }

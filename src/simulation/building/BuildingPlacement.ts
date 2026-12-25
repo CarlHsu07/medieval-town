@@ -153,7 +153,35 @@ export function checkPlacement(
     return { ok: false, reason: depositPromptReason(def.requiresDeposit) };
   }
 
+  if (def.requiresBorderZone && !isInBorderZone(state.mapSize, gx, gy, def.width, def.height)) {
+    const depth = getBorderZoneDepth(state.mapSize);
+    return { ok: false, reason: `須建於地圖邊境地帶（距邊界 ≤ ${depth} 格）` };
+  }
+
   return { ok: true };
+}
+
+export function getBorderZoneDepth(mapSize: number): number {
+  return Math.max(10, Math.floor(mapSize * 0.22));
+}
+
+export function isInBorderZone(
+  mapSize: number,
+  gx: number,
+  gy: number,
+  width = 1,
+  height = 1
+): boolean {
+  const depth = getBorderZoneDepth(mapSize);
+  const cx = gx + width * 0.5;
+  const cy = gy + height * 0.5;
+  const distEdge = Math.min(cx, cy, mapSize - cx, mapSize - cy);
+  return distEdge <= depth;
+}
+
+export function getWindPumpRadius(b: BuildingInstance): number {
+  const base = BUILDINGS[b.type]?.irrigationRadius ?? 10;
+  return base + Math.max(0, (b.level ?? 1) - 1) * 3;
 }
 
 export function completeBuildingConstruction(
@@ -179,6 +207,14 @@ export function completeBuildingConstruction(
     building.type === 'town_hall'
   ) {
     building.statusText = def.isPassiveProducer ? '汲水運作中' : '正常運作中';
+  } else if (building.type === 'wind_pump') {
+    building.statusText = `🎡 水車灌溉中（半徑 ${getWindPumpRadius(building)} 格）`;
+  } else if (building.type === 'river_dock') {
+    building.statusText = '⚓ 河運碼頭啟用（商隊與遠征加成）';
+  } else if (building.type === 'mountain_beacon') {
+    building.statusText = '🔥 烽火警戒中（敵襲預警提前至 2 天）';
+  } else if (building.type === 'border_outpost') {
+    building.statusText = '🚩 待兵營調派邊境駐軍';
   } else if (building.type === 'grand_plaza' || building.type === 'arena' || building.type === 'cathedral') {
     building.statusText = '待備慶典物資';
   } else if (building.type === 'labor_camp') {
@@ -619,8 +655,13 @@ export function demolishAt(
     }
   }
 
-  if (state.defense && (building.type === 'barracks' || building.type === 'watchtower')) {
-    if (building.type === 'watchtower') {
+  if (
+    state.defense &&
+    (building.type === 'barracks' ||
+      building.type === 'watchtower' ||
+      building.type === 'border_outpost')
+  ) {
+    if (building.type === 'watchtower' || building.type === 'border_outpost') {
       for (const s of state.defense.soldiers) {
         if (s.stationBuildingId === building.id) {
           s.stationBuildingId = null;

@@ -20,6 +20,7 @@ import {
 import { hasActiveExchequer } from '../economy/EconomyTreasury';
 import { getCharterMerchantSellMult, getCharterWishlistBonus } from '../CharterSystem';
 import { createDefaultTradeState } from '../GameState';
+import { getRiverDockStats } from './TradeDockHelpers';
 
 interface MerchantArchetypeSpec {
   id: MerchantArchetypeId;
@@ -242,15 +243,17 @@ export function getTradingPostStats(state: GameState): TradingPostStats {
   }
 
   const sellBonusMult = maxLevel >= 3 ? 1.16 : maxLevel === 2 ? 1.08 : 1.0;
+  const dock = getRiverDockStats(state);
+  const baseMaxMerchants = posts.length > 0 ? getMaxSimultaneousMerchants(maxLevel, posts.length) : 0;
   return {
     builtCount: posts.length,
     mannedCount: manned.length,
     maxLevel,
     dailyQuota,
     sellBonusMult,
-    stagingCapacity,
+    stagingCapacity: stagingCapacity + (posts.length > 0 ? dock.extraStagingCap : 0),
     stagedTotal: getTradingPostStagedTotal(state),
-    maxMerchants: posts.length > 0 ? getMaxSimultaneousMerchants(maxLevel, posts.length) : 0,
+    maxMerchants: posts.length > 0 ? Math.min(5, baseMaxMerchants + dock.extraMerchantCap) : 0,
     autoTradeUnlocked: maxLevel >= 2,
   };
 }

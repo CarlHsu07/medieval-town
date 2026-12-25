@@ -1,5 +1,17 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v3.7.0 (地貌特色建築與大圖作戰／灌溉支援 · 76 → 80 建築)
+- **4 New Terrain-Aware Buildings (`types.ts` / `gatherAndIndustry.ts` / `craftAndHub.ts` / `military.ts` / `catalog.ts` / `BuildingPlacement.ts`)**:
+  - `river_dock`（`⚓ 河岸碼頭`，`2×2` 臨水建造、`commerce_fest` 分類、2 船務員輪值）：新增獨立純模組 `src/simulation/trade/TradeDockHelpers.ts`（零循環、維持 `TradeCaravanCore.ts < 900` 行），與 `trading_post` 協同提供同時駐留商隊上限 `+1`（至多 `5`）、待運容積 `+40/70/100`、自家遠征單程載量 `+40`（升級與多座疊加至 `+80`）、護衛費 `-20%` 與往返天數 `-1`（下限 `1` 天）。
+  - `wind_pump`（`🎡 水車灌溉站`，`2×2` 臨水建造、`gather` 分類、免工人）：升級擴大灌溉半徑（`10 / 13 / 16` 格），透過 `hasWindPumpIrrigation()` 與 `getCropSiteModifiers()` 賦予覆蓋範圍內農田／葡萄園／藥草園旱災免疫（`1.0×`）、產速 `+15%` 與收成地力耗損 `-35%`。
+  - `mountain_beacon`（`🔥 烽火台`，`2×2` 陸地可建、`defense` 分類、免人力、`emitsWarmGlow: true`）：敵襲預警由 `1` 天提前至 `2` 天、提供全圖威懾（一般 `+4`，鄰近 3 格內有石礦脈享高地視野 `+8`，總上限 `+16`），並於敵襲或集結時提升守軍行軍速度 `+10%`。
+  - `border_outpost`（`🚩 邊境哨站`，`3×3` `requiresBorderZone: true`、`defense` 分類、大儲倉 `28` 格）：限定建於地圖外圍邊境地帶（`distToEdge <= max(10, floor(mapSize * 0.22))`）；透過 `isGarrisonStationType()` 支援 `3/4/5` 名駐防（預設 `balanced` 均衡模式）與軍需補貨，弓手遠程射擊且近戰守軍於山賊接近 `defenseRadius + 4` 格時主動出擊攔截，每座駐軍哨站提供 `+5` 威懾。
+- **Sprites, Overlays, UI & Achievements**:
+  - 新增 `src/render/sprites/TerrainBuildingSprites.ts` 繪製 4 座等角像素建築貼圖並註冊至 `SpriteBank.ts`；`IsoOverlays.ts` 與 `IsoRenderer.ts` 補齊水車灌溉半徑圈與邊境哨站防禦圈；`MiniMap.ts` 標記 4 座新建築。
+  - `InspectorPanel.ts` 顯示農園水車灌溉徽章、水車覆蓋農園數、河岸碼頭水運協同、烽火台高地視野威懾與邊境哨站駐防策略鈕；`DefenseModal.ts` 納入邊境哨站駐防管理與烽火台計數；`TradeExpeditionView.ts` 顯示河岸碼頭護衛折扣徽章；`BuildCatalogModal.ts` 補齊邊境地帶擺放說明。
+  - `AlmanacSystem.ts` 新增 `frontier_warden`（`🚩 邊境守望`）與 `river_baron`（`⚓ 河谷商王`）兩項成就。
+- **Tests**: 新增 `tests/v37_terrain_buildings.test.ts` 並校準既有計數不變式至 `80` 建築（全套 `114` 項測試 / `37` 套件）。
+
 ## v3.6.2 (Phase C — 大型單檔全面模組化、樣式分檔與零分層越界)
 - **Simulation Domain Splits (Zero-Cycle DAGs + Full Backward-Compatible Barrels)**:
   - `DefenseSystem.ts`（`1,465` 行 → `5` 行 barrel）：拆為 `src/simulation/defense/` 4 層無環子模組 — `DefenseState.ts`（狀態、容量、批次修牆與摘要）、`DefenseGarrison.ts`（訓練、孤兒兵重配與駐防調度）、`DefenseCombat.ts`（士兵尋路、開火、療傷與集結）、`DefenseRaid.ts`（山賊生成、圍城劫掠、日結威脅與每 tick 總控）。

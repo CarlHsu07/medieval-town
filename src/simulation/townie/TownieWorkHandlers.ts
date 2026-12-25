@@ -391,7 +391,8 @@ export function handleTownieWorkState(
                 });
               } else {
                 const rawWear = (wb.pestDaysLeft ?? 0) > 0 ? 9 : state.weather === 'rain' ? 3 : 5;
-                const wear = Math.max(1, Math.round(rawWear * getCharterCropWearMult(state)));
+                const pumpWearMult = cropMod.hasWindPumpIrrigation ? 0.65 : 1.0;
+                const wear = Math.max(1, Math.round(rawWear * getCharterCropWearMult(state) * pumpWearMult));
                 wb.soilFertility = Math.max(0, curFert - wear);
               }
             }

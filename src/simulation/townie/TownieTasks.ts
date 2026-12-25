@@ -498,6 +498,8 @@ export function assignNextTask(state: GameState, townie: TownieInstance, bus?: E
             ? '🚒 消防員出勤滅火中'
             : `🚒 警戒守望中（蓄水 ${waterBuckets} 桶）`;
         }
+      } else if (wb.type === 'river_dock') {
+        wb.statusText = '⚓ 船務員執勤中（河運加成生效）';
       } else if (wb.type === 'trading_post') {
         const tpJob = findTradingPostStagingJob(state, townie, wb);
         if (tpJob && tpJob.sourceBuildingId) {

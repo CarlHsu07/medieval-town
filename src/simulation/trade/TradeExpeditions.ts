@@ -24,6 +24,7 @@ import {
   getTradingPostStats,
   deductStagedFromTradingPosts,
 } from './TradeCaravanCore';
+import { getRiverDockStats } from './TradeDockHelpers';
 
 export const EXPEDITION_IMPORT_POOL: ResourceType[] = [
   'stone',
@@ -53,13 +54,16 @@ export interface ExpeditionStats {
   baseEscortFee: number;
   hasBasketBonus: boolean;
   hasCartBonus: boolean;
+  hasRiverDockBonus: boolean;
 }
 
 export function getExpeditionStats(state: GameState): ExpeditionStats {
   const stats = getTradingPostStats(state);
+  const dock = getRiverDockStats(state);
   const trade = ensureTradeState(state);
   const hasBasketBonus = (state.resources.baskets ?? 0) > 0;
   const hasCartBonus = (state.resources.carts ?? 0) > 0;
+  const hasRiverDockBonus = dock.mannedCount > 0;
   const cargoCapacity =
     stats.builtCount <= 0
       ? 0
@@ -68,30 +72,34 @@ export function getExpeditionStats(state: GameState): ExpeditionStats {
         Math.max(0, stats.mannedCount - 1) * 30 +
         (hasBasketBonus ? 25 : 0) +
         (hasCartBonus ? 50 : 0) +
+        dock.extraCargoCap +
         getCharterExpeditionCargoBonus(state);
   const maxConcurrent = stats.mannedCount > 0 ? Math.min(3, stats.mannedCount) : 0;
+  const tripDays = Math.max(1, getCharterExpeditionDays(state) - dock.tripDaysReduction);
   return {
     builtCount: stats.builtCount,
     mannedCount: stats.mannedCount,
     maxConcurrent,
     activeCount: (trade.activeExpeditions ?? []).length,
     cargoCapacity,
-    tripDays: getCharterExpeditionDays(state),
+    tripDays,
     baseEscortFee: 25,
     hasBasketBonus,
     hasCartBonus,
+    hasRiverDockBonus,
   };
 }
 
 export function calcExpeditionEscortFee(state: GameState, totalUnits: number): number {
   if (totalUnits <= 0) return 0;
   const expStats = getExpeditionStats(state);
+  const dock = getRiverDockStats(state);
   const activeSoldiers = (state.defense?.soldiers ?? []).filter(
     (s) => s.state !== 'WOUNDED' && s.state !== 'HEALING'
   ).length;
   const escortDiscount = Math.min(0.65, activeSoldiers * 0.12);
   const rawEscortFee = expStats.baseEscortFee + Math.floor(totalUnits * 0.4);
-  return Math.round(rawEscortFee * (1 - escortDiscount));
+  return Math.round(rawEscortFee * (1 - escortDiscount) * (1 - dock.escortDiscountRate));
 }
 
 export function getExpeditionPrice(

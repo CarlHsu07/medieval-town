@@ -183,6 +183,19 @@ export function isSoilCropBuilding(type: BuildingInstance['type']): boolean {
   return type === 'farm' || type === 'herb_garden' || type === 'vineyard';
 }
 
+export function hasWindPumpIrrigation(state: GameState, wb: BuildingInstance): boolean {
+  const cx = wb.x + wb.width * 0.5;
+  const cy = wb.y + wb.height * 0.5;
+  for (const b of state.buildings) {
+    if (b.type !== 'wind_pump' || !b.isConstructed || b.isDamaged || b.isOnFire) continue;
+    const rad = (BUILDINGS.wind_pump.irrigationRadius ?? 10) + Math.max(0, (b.level ?? 1) - 1) * 3;
+    if (Math.hypot(b.x + b.width * 0.5 - cx, b.y + b.height * 0.5 - cy) <= rad) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function getCropSiteModifiers(
   state: GameState,
   wb: BuildingInstance
@@ -193,16 +206,33 @@ export function getCropSiteModifiers(
   speedMult: number;
   yieldMult: number;
   hasWellIrrigation: boolean;
+  hasWindPumpIrrigation: boolean;
 } {
   const isSoil = isSoilCropBuilding(wb.type);
   const isCrop = isSoil || wb.type === 'apiary';
   if (!isCrop) {
-    return { isCrop: false, isSoilCrop: false, seasonRate: 1, speedMult: 1, yieldMult: 1, hasWellIrrigation: false };
+    return {
+      isCrop: false,
+      isSoilCrop: false,
+      seasonRate: 1,
+      speedMult: 1,
+      yieldMult: 1,
+      hasWellIrrigation: false,
+      hasWindPumpIrrigation: false,
+    };
   }
   const baseSeasonRate = getSeasonModifiers(state.season).cropRateMult;
   const bloomMult = state.almanac?.activeEvent?.id === 'spring_bloom' ? 1.15 : 1.0;
   if (baseSeasonRate <= 0) {
-    return { isCrop: true, isSoilCrop: isSoil, seasonRate: 0, speedMult: 0, yieldMult: 1, hasWellIrrigation: false };
+    return {
+      isCrop: true,
+      isSoilCrop: isSoil,
+      seasonRate: 0,
+      speedMult: 0,
+      yieldMult: 1,
+      hasWellIrrigation: false,
+      hasWindPumpIrrigation: false,
+    };
   }
   if (!isSoil) {
     return {
@@ -212,6 +242,7 @@ export function getCropSiteModifiers(
       speedMult: baseSeasonRate * bloomMult,
       yieldMult: 1,
       hasWellIrrigation: false,
+      hasWindPumpIrrigation: false,
     };
   }
 
@@ -224,27 +255,35 @@ export function getCropSiteModifiers(
 
   const weather = getWeatherInfo(state.weather);
   let weatherMult = weather.cropSpeedMult;
+  const hasPump = hasWindPumpIrrigation(state, wb);
   let hasWellIrrigation = false;
   if (state.weather === 'drought') {
-    const cx = wb.x + wb.width * 0.5;
-    const cy = wb.y + wb.height * 0.5;
-    hasWellIrrigation = state.buildings.some(
-      (b) =>
-        b.type === 'well' &&
-        b.isConstructed &&
-        !b.isDamaged &&
-        Math.hypot(b.x + 0.5 - cx, b.y + 0.5 - cy) <= 6.5
-    );
-    if (hasWellIrrigation) weatherMult = 0.92;
+    if (hasPump) {
+      weatherMult = 1.0;
+    } else {
+      const cx = wb.x + wb.width * 0.5;
+      const cy = wb.y + wb.height * 0.5;
+      hasWellIrrigation = state.buildings.some(
+        (b) =>
+          b.type === 'well' &&
+          b.isConstructed &&
+          !b.isDamaged &&
+          Math.hypot(b.x + 0.5 - cx, b.y + 0.5 - cy) <= 6.5
+      );
+      if (hasWellIrrigation) weatherMult = 0.92;
+    }
   }
+
+  const pumpSpeedMult = hasPump ? 1.15 : 1.0;
 
   return {
     isCrop: true,
     isSoilCrop: true,
     seasonRate: baseSeasonRate * bloomMult,
-    speedMult: baseSeasonRate * bloomMult * weatherMult * soilSpeedMult,
+    speedMult: baseSeasonRate * bloomMult * weatherMult * soilSpeedMult * pumpSpeedMult,
     yieldMult,
     hasWellIrrigation,
+    hasWindPumpIrrigation: hasPump,
   };
 }
 

@@ -240,12 +240,24 @@ export function drawBuildingPlacementPreview(
       anchorPt.y + def.height * 0.5,
       def.fireProtectionRadius
     );
-  } else if ((toolMode.buildingType === 'watchtower' || toolMode.buildingType === 'barracks') && def.defenseRadius) {
+  } else if (
+    (toolMode.buildingType === 'watchtower' ||
+      toolMode.buildingType === 'barracks' ||
+      toolMode.buildingType === 'border_outpost') &&
+    def.defenseRadius
+  ) {
     drawProtectionRadius(
       ctx,
       anchorPt.x + def.width * 0.5,
       anchorPt.y + def.height * 0.5,
       def.defenseRadius
+    );
+  } else if (toolMode.buildingType === 'wind_pump' && def.irrigationRadius) {
+    drawProtectionRadius(
+      ctx,
+      anchorPt.x + def.width * 0.5,
+      anchorPt.y + def.height * 0.5,
+      def.irrigationRadius
     );
   } else if (def.appealRadius) {
     drawProtectionRadius(

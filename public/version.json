@@ -1,5 +1,5 @@
 {
-  "version": "3.6.2",
+  "version": "3.7.0",
   "releasedAt": "2026-12-25",
-  "notes": "Phase C 大型單檔全面模組化與零分層越界：拆解 DefenseSystem、LogisticsManager、TradeModal、HudController、IsoRenderer 與 style.css 為精簡子模組，並以 PointerViewportAdapter 解除 input 層跨層依賴，全專案達成 0 循環、0 any、0 越界且所有 TS 檔低於 900 行"
+  "notes": "地貌特色建築與大圖作戰／灌溉支援（76→80 建築）：新增河岸碼頭、水車灌溉站、烽火台與邊境哨站，強化臨水農業、水運貿易協同、提前 2 天敵襲預警與大圖前線近戰主動出擊駐防"
 }

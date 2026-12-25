@@ -35,9 +35,9 @@ function clearGrassArea(state: GameState, x0: number, y0: number, w: number, h: 
 }
 
 describe('v3.4.0 Decor Appeal Aura, Fire/Aging Immunity & Wall Save Compatibility', () => {
-  it('registers all 6 decor buildings under decor category (76 buildings / 9 UI categories / 47 resources)', () => {
+  it('registers all 6 decor buildings under decor category (80 buildings / 9 UI categories / 47 resources)', () => {
     assert.equal(BUILD_MENU_ORDER.length, Object.keys(BUILDINGS).length);
-    assert.equal(BUILD_MENU_ORDER.length, 76);
+    assert.equal(BUILD_MENU_ORDER.length, 80);
     assert.equal(BUILD_UI_CATEGORIES.length, 9);
     assert.equal(RESOURCE_LIST.length, 47);
 

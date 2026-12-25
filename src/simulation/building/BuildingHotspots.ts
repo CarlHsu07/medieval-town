@@ -101,12 +101,21 @@ export function scanBuildingHotspots(state: GameState): BuildingHotspot[] {
       });
       continue;
     }
-    if (b.isConstructed && b.type === 'watchtower' && (b.assignedSoldierIds?.length ?? 0) === 0 && !state.defense?.peaceMode) {
+    if (
+      b.isConstructed &&
+      (b.type === 'watchtower' || b.type === 'border_outpost') &&
+      b.garrisonMode !== 'paused' &&
+      (b.assignedSoldierIds?.length ?? 0) === 0 &&
+      !state.defense?.peaceMode
+    ) {
       list.push({
         ...base,
         kind: 'missing_input',
         priority: 5,
-        detail: '🗼 哨塔尚無駐軍（請至兵營訓練士兵）',
+        detail:
+          b.type === 'border_outpost'
+            ? '🚩 邊境哨站尚無駐軍（請至兵營訓練士兵）'
+            : '🗼 哨塔尚無駐軍（請至兵營訓練士兵）',
       });
       continue;
     }

@@ -153,6 +153,7 @@ export function getToolsEfficiencyInfo(state: GameState): {
     if (
       b.type === 'fire_tower' ||
       b.type === 'trading_post' ||
+      b.type === 'river_dock' ||
       b.type === 'infirmary' ||
       b.type === 'tavern' ||
       b.type === 'bathhouse' ||

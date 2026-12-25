@@ -67,6 +67,7 @@ export function buildExpeditionTabHtml(
     const bonusTags = [
       expStats.hasBasketBonus ? '🧺+25' : '',
       expStats.hasCartBonus ? '🛞+50' : '',
+      expStats.hasRiverDockBonus ? '⚓河運-20%護衛' : '',
     ]
       .filter(Boolean)
       .join(' ');

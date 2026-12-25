@@ -117,7 +117,9 @@ export function renderDefenseModal(
     .join('');
 
   const barracksList = state.buildings.filter((b) => b.type === 'barracks' && b.isConstructed);
-  const towersList = state.buildings.filter((b) => b.type === 'watchtower' && b.isConstructed);
+  const towersList = state.buildings.filter(
+    (b) => (b.type === 'watchtower' || b.type === 'border_outpost') && b.isConstructed
+  );
 
   const barracksHtml =
     barracksList.length === 0
@@ -160,23 +162,26 @@ export function renderDefenseModal(
 
   const towersHtml =
     towersList.length === 0
-      ? '<div class="setting-sub">尚未興建「🗼 箭塔哨所」。完訓士兵會自動分派駐守箭塔並遠程狙擊來犯山賊。</div>'
+      ? '<div class="setting-sub">尚未興建「🗼 箭塔哨所」或「🚩 邊境哨站」。完訓士兵會自動分派進駐守禦來犯山賊。</div>'
       : towersList
           .map((b, idx) => {
+            const isOutpost = b.type === 'border_outpost';
             const cap = getWatchtowerGarrisonCapacity(b);
             const cur = b.assignedSoldierIds?.length ?? 0;
             const range = getWatchtowerRange(b);
             const rations = sumRations(b.inputBuffer);
-            const mode = b.garrisonMode ?? 'archer_first';
+            const mode = b.garrisonMode ?? (isOutpost ? 'balanced' : 'archer_first');
+            const titleLabel = isOutpost ? `🚩 第 ${idx + 1} 邊境哨站` : `🗼 第 ${idx + 1} 箭塔`;
+            const jOff = b.width * 0.5;
             return `
               <div class="setting-row" style="flex-direction:column;align-items:stretch;gap:5px">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
                   <div>
-                    <div class="setting-title">🗼 第 ${idx + 1} 箭塔 (Lv.${b.level}) · 駐軍 ${cur}/${cap}</div>
-                    <div class="setting-sub">射程 ${range} 格 · 🍞${rations} · 🏹${b.inputBuffer.arrows ?? 0} · ⚔️${b.inputBuffer.sword ?? 0} · 🛡️${b.inputBuffer.armor ?? 0}</div>
+                    <div class="setting-title">${titleLabel} (Lv.${b.level}) · 駐軍 ${cur}/${cap}</div>
+                    <div class="setting-sub">射程 ${range} 格${isOutpost ? '（近戰主動出擊）' : ''} · 🍞${rations} · 🏹${b.inputBuffer.arrows ?? 0} · ⚔️${b.inputBuffer.sword ?? 0} · 🛡️${b.inputBuffer.armor ?? 0}</div>
                     <div class="setting-sub">${escapeHtml(b.statusText)}</div>
                   </div>
-                  <button class="btn-small" data-jump-bld="${b.id}" data-jx="${b.x + 1}" data-jy="${b.y + 1}">定位</button>
+                  <button class="btn-small" data-jump-bld="${b.id}" data-jx="${b.x + jOff}" data-jy="${b.y + jOff}">定位</button>
                 </div>
                 <div style="display:flex;gap:4px;flex-wrap:wrap">
                   <button class="btn-small ${mode === 'archer_first' ? 'btn-primary' : ''}" data-tw-id="${b.id}" data-tw-mode="archer_first">🏹 弓手優先</button>
@@ -221,8 +226,8 @@ export function renderDefenseModal(
     <div class="modal-scroll-body">
       <div class="tax-kpi-row" style="margin-bottom:8px">
         <div class="tax-kpi"><span>現役總兵力</span><strong>${sum.totalSoldiers} 名</strong></div>
-        <div class="tax-kpi"><span>哨塔駐軍</span><strong>${sum.mannedTowerCount}/${sum.watchtowerCount} 座</strong></div>
-        <div class="tax-kpi"><span>城牆／城門</span><strong>${sum.wallCount - sum.gateCount} / ${sum.gateCount}</strong></div>
+        <div class="tax-kpi"><span>哨塔／哨站駐軍</span><strong>${sum.mannedTowerCount + sum.mannedOutpostCount}/${sum.watchtowerCount + sum.outpostCount} 座</strong></div>
+        <div class="tax-kpi"><span>城牆／烽火台</span><strong>${sum.wallCount} 段 / 🔥${sum.beaconCount}</strong></div>
         <div class="tax-kpi"><span>治安民心加成</span><strong>+${sum.securityMoraleBonus} 😊</strong></div>
       </div>
 

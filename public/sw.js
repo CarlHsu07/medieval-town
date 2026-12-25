@@ -1,4 +1,4 @@
-const CACHE_NAME = 'medieval-town-cache-v3.6.2';
+const CACHE_NAME = 'medieval-town-cache-v3.7.0';
 const CORE_ASSETS = ['./', './index.html', './manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
