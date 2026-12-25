@@ -1,11 +1,12 @@
-# 《中世紀小鎮 Medieval Town》— HTML5 / Canvas 2D 等角城鎮經營遊戲 (v3.6.1)
+# 《中世紀小鎮 Medieval Town》— HTML5 / Canvas 2D 等角城鎮經營遊戲 (v3.6.2)
 
 受經典中世紀模擬遊戲啟發，使用原生 TypeScript + HTML5 Canvas 2D 打造的行動端優先（`390×844` Mobile-First）並兼顧電腦寬螢幕體驗的等角城鎮經營網頁遊戲。包含 **76 種中世紀建築（9 大分類目錄 ＋ 方案 A 快捷列，含 6 種免老化裝飾造景）、47 種物資（軍需／推車／肥皂／有機肥料／編織籃與葡萄釀酒、養蜂乳業鏈）、領主典章（8 項永久解鎖、金條消耗出口）與城鎮政令（3 項互斥切換、2 天冷卻）、完整軍事城防與邊境敵襲體系（四向自動連通且可升級加血的木柵牆／石城牆／城門、兵營三兵種訓練、箭塔駐防策略與四向集結令）、64–160 格 2× 擴展地圖與分塊 LRU LOD 渲染、軍事／工坊自取優先物流、雙崗位輪班＆替補制度、1×1 巷弄小屋／2×2 民宅／3×3 莊園宅邸、自家遠征商隊與自動派遣、六大維度民心明細（含造景魅力光環）、衛生堆肥與公共澡堂、0%–180% 連續稅率滑桿與倍增金庫容量**，無須後端即可離線運行或部署為 PWA。
 
 ---
 
-## 核心特色 (v3.6.1)
+## 核心特色 (v3.6.2)
 
+- **🧩 Phase C 大型單檔全面模組化與零分層越界（v3.6.2）**：將 `DefenseSystem` 拆為 `defense/` 4 層子模組、`LogisticsManager` 拆為 `logistics/` 3 層子模組（保留完整 Barrel 匯出）、`IsoRenderer` 抽出 `IsoParticles` 與 `IsoOverlays`、`TradeModal` 拆為 `trade/` 5 個視圖子模組、`HudController` 抽出 `HomeScreenController` 與 `ModalRouter`、`style.css` 拆為 `styles/{tokens,hud,modals,responsive}.css`，並以 `PointerViewportAdapter` 徹底解除 `input → render/world` 越界；全專案 `102` 支 TS 檔達成 **`0` 循環 / `0` `any` / `0` 越界 / 全檔 `< 900` 行**，`109/109` 測試全過。
 - **🚀 全專案架構健檢、大圖效能躍升與 PWA 主包瘦身（v3.6.1）**：打破 `EconomyMorale ⇄ EconomyWeatherAndTax` 唯一循環相依並消除 `EventBus` 最後一處 `<any>`（達 `0` 循環 / `0` `any`），統一共用 `MinHeap`、`FOOD_EAT_ORDER` 與 `absorbSelfUpgradeMaterials`；修復 `SettingsModal` Google 名稱 XSS 與 `InspectorPanel`/`WorkforceModal`/`HotspotModal` 跳脫；強化 `LocalStore` IDB 一致性、`SaveManager` 清除全槽位鎖＋15 秒雲端快取、`SaveModal` 單次批次列刷新與 `UpdateManager`/`CloudSync` 競態；加入道路與森林地塊快取、單幀共享 `SimIndex`、`TerrainCache` 整數鍵＋36 塊 LRU 上限（`≥128` 格停用雙畫布漸層防 OOM），並將貿易／城防／存檔／建築總覽改為動態懶載，主包體積大幅縮減且 `106/106` 無頭測試穩定全過。
 - **👑 領主典章、城鎮政令與 12 項深層系統修復（v3.6.0）**：新增 **8 項永久領主典章**（耗費金幣與重鑄金條解鎖：石砌工法、輪耕農政、行會特許、遠洋護照、清潔法令、常備軍制、雙馬驛政、御用營造）與 **3 項互斥切換政令**（賑濟安民／趕工徵調／節儉整軍，具 2 天冷卻），視窗採動態 `import()` 懶載並置於 `⚙️ 設定` 與 `🏆 王國年鑑`（頂部維持精簡 4 按鈕）；新增 `典章名城`、`百戰不殆` 成就與年鑑擊退敵襲／造景統計；同步修復 `san.sickRateMult` 未生效、欠薪／寒冬扣分回彈、`TaxModal` 稅收預估脫鉤、貿易專倉跨池超容、藥草鋪金庫上限、自動遠征折扣與傷兵折抵、工具耗損誤計機構、進食備援漏 5 種食物、`renderLogModal` XSS 跳脫、遠征 ID 撞號與推車增益徽章。
 - **🛡️ 軍務操作升級與 16 項健檢缺陷全清（v3.5.0）**：`🛡️ 軍防總覽` 支援兵營內聯兵種 `±` 調整與軍糧／武備總數、箭塔駐防策略切換（弓手優先／均衡／暫停）、四向巡邏集結令與「一鍵修補受損城牆」預估耗材；修復山賊破城／撤退穿牆跨水傳送、牆體僅扣 HP 時無法修繕、城牆／城門升級未放大 `wallMaxHp`（現 `+50%/級`）、孤兒兵重配與受損箭塔釋放、重甲衛士優先耗用防具、教官／替補統一 `isWorkerActiveOnDuty` 判斷、傷兵就近赴醫館、軍需補貨動態縮放、小造景設定真實工時（`2–3s`）與新增 `⛲ 園林領主` 成就、預覽補齊造景魅力圈與城門合法提示、避難走路動畫、小地圖降噪、`escapeHtml` 補齊及移除死碼。

@@ -1,0 +1,117 @@
+@media (max-width: 640px) {
+  #top-bar {
+    padding: 4px 6px;
+    gap: 4px;
+  }
+  .res-pill {
+    font-size: 11px;
+    padding: 1px 5px;
+  }
+  .ctrl-strip {
+    width: 100%;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 3px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .ctrl-strip::-webkit-scrollbar {
+    display: none;
+  }
+  .day-box {
+    min-width: 50px;
+    font-size: 10px;
+  }
+  .speed-group .icon-btn {
+    padding: 4px 5px;
+    font-size: 11px;
+  }
+  .action-btn {
+    padding: 4px 6px;
+    font-size: 12px;
+  }
+  #msg-row {
+    top: 66px;
+    height: 26px;
+  }
+  .msg-bar {
+    font-size: 11px;
+    padding: 0 8px;
+  }
+  #right-hud-dock,
+  #inspector-panel {
+    top: 100px;
+  }
+  .build-btn {
+    min-width: 64px;
+    padding: 5px 5px;
+  }
+}
+
+@media (max-width: 480px) {
+  .cf-numbers {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .trade-step-btn {
+    min-width: 34px;
+    height: 34px;
+    font-size: 11px;
+  }
+  .trade-step-val {
+    min-width: 26px;
+  }
+}
+
+/* v2.9.0 Desktop & Large-Screen Responsive Modals */
+@media (min-width: 768px) {
+  #modal-content {
+    width: min(640px, 90vw);
+    padding: 14px 18px;
+  }
+  #modal-content.modal-wide {
+    width: min(780px, 92vw);
+    max-height: 90vh;
+  }
+  .pool-pills-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .trade-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    align-items: start;
+  }
+  .res-grid-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    align-items: start;
+  }
+  .morale-pillar-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .wf-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    align-items: start;
+  }
+  .setup-grid-2 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 768px) and (min-height: 700px) {
+  #modal-content.modal-fixed-height {
+    height: min(740px, 86vh);
+  }
+}
+
+@media (min-width: 1120px) {
+  #modal-content.modal-wide {
+    width: min(940px, 90vw);
+  }
+}

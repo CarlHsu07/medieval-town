@@ -2293,6 +2293,7 @@ import './v34_decor_and_walls.test';
 import './v35_military_ux_and_fixes.test';
 import './v36_charters_and_fixes.test';
 import './v361_arch_and_perf.test';
+import './v362_phase_c_modular.test';
 
 
 

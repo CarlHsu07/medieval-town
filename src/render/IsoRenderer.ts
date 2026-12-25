@@ -1,20 +1,13 @@
 import {
   BuildingInstance,
-  DAYS_PER_SEASON,
-  FloatingText,
   GameState,
   GridPoint,
-  isHousingBuildingType,
   isWallBuildingType,
   isWallLineBuildingType,
-  ProjectileFx,
-  SmokeParticle,
-  TILE_H,
-  TILE_W,
   ToolMode,
   TownieInstance,
 } from '../core/types';
-import { getFootprintDiamond, gridCenterToWorld, gridToWorld, worldToGrid } from '../world/IsoMath';
+import { gridCenterToWorld, gridToWorld, worldToGrid } from '../world/IsoMath';
 import {
   getTile,
   getTileDepositType,
@@ -22,11 +15,9 @@ import {
   isAdjacentToWater,
   isInBounds,
 } from '../world/WorldMap';
-import { RoadPlanResult } from '../world/Pathfinder';
 import { IsoSortable, sortIsometricItems } from '../world/IsoSort';
 import { BUILDINGS } from '../simulation/ResourceDef';
 import {
-  checkPlacement,
   getFireProtectionRadius,
   hasAllSiteMaterials,
   isRoadBuildingType,
@@ -35,39 +26,26 @@ import { getWatchtowerRange } from '../simulation/DefenseSystem';
 import { Camera2D } from './Camera2D';
 import { TerrainCache } from './TerrainCache';
 import { SpriteBank } from './SpriteBank';
+import { IsoParticles } from './IsoParticles';
+import {
+  BuildPreviewState,
+  drawBuildingPlacementPreview,
+  drawFootprintBorder,
+  drawProtectionRadius,
+  drawRoadPlanOverlay,
+  drawTileOutline,
+} from './IsoOverlays';
+
+export type { BuildPreviewState };
 
 interface RenderableItem extends IsoSortable {
   draw: (ctx: CanvasRenderingContext2D) => void;
 }
 
-interface WeatherParticle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  size: number;
-  alpha: number;
-  phase: number;
-  color: string;
-}
-
-export interface BuildPreviewState {
-  buildingAnchor: GridPoint | null;
-  roadCursor: GridPoint | null;
-  roadStart: GridPoint | null;
-  roadEnd: GridPoint | null;
-  roadPlan: RoadPlanResult | null;
-}
-
 export class IsoRenderer {
   private terrainCache = new TerrainCache();
   private sprites = new SpriteBank();
-  private floatingTexts: FloatingText[] = [];
-  private smokeParticles: SmokeParticle[] = [];
-  private weatherParticles: WeatherParticle[] = [];
-  private projectiles: ProjectileFx[] = [];
-  private nextFloatId = 1;
-  private nextProjId = 1;
+  private particles = new IsoParticles();
   private timeSec = 0;
   private powerSaver = false;
   private seasonFxEnabled = true;
@@ -84,15 +62,14 @@ export class IsoRenderer {
   setPowerSaver(enabled: boolean): void {
     this.powerSaver = enabled;
     if (enabled) {
-      this.smokeParticles = [];
-      this.weatherParticles = [];
+      this.particles.clearSmokeAndWeather();
     }
   }
 
   setSeasonFxEnabled(enabled: boolean): void {
     this.seasonFxEnabled = enabled;
     if (!enabled) {
-      this.weatherParticles = [];
+      this.particles.clearWeather();
     }
   }
 
@@ -101,23 +78,11 @@ export class IsoRenderer {
   }
 
   spawnProjectile(fromGx: number, fromGy: number, toGx: number, toGy: number, color = '#fde047'): void {
-    if (this.powerSaver && this.projectiles.length >= 16) return;
-    this.projectiles.push({
-      id: this.nextProjId++,
-      fromGx,
-      fromGy,
-      toGx,
-      toGy,
-      progress: 0,
-      color,
-    });
+    this.particles.spawnProjectile(fromGx, fromGy, toGx, toGy, color, this.powerSaver);
   }
 
   clearFrameResources(): void {
-    this.floatingTexts = [];
-    this.smokeParticles = [];
-    this.weatherParticles = [];
-    this.projectiles = [];
+    this.particles.clearAll();
     this.cachedBgGrad = null;
     this.cachedBgW = -1;
     this.cachedBgH = -1;
@@ -143,15 +108,7 @@ export class IsoRenderer {
   }
 
   spawnFloatingText(gx: number, gy: number, text: string, color: string): void {
-    this.floatingTexts.push({
-      id: this.nextFloatId++,
-      gx,
-      gy,
-      text,
-      color,
-      age: 0,
-      maxAge: 2.0,
-    });
+    this.particles.spawnFloatingText(gx, gy, text, color);
   }
 
   render(
@@ -172,7 +129,15 @@ export class IsoRenderer {
       camera.zoom >= 0.52 ? 'full' : camera.zoom >= 0.32 ? 'medium' : 'overview';
 
     this.timeSec += realDt;
-    this.updateParticles(state, realDt, canvasW, canvasH, lod);
+    this.particles.update(
+      state,
+      realDt,
+      canvasW,
+      canvasH,
+      lod,
+      this.powerSaver,
+      this.seasonFxEnabled
+    );
 
     // Enforce crisp micro-pixel rendering (no bilinear blur)
     ctx.imageSmoothingEnabled = false;
@@ -242,7 +207,7 @@ export class IsoRenderer {
             if (def.requiresDeposit) {
               const dep = getTileDepositType(t);
               if (dep && deps.includes(dep) && (t.depositAmount ?? 1) > 0) {
-                this.drawTileOutline(
+                drawTileOutline(
                   ctx,
                   t.x,
                   t.y,
@@ -258,7 +223,7 @@ export class IsoRenderer {
               t.buildingId === null &&
               isAdjacentToWater(state, t.x, t.y, 1, 1)
             ) {
-              this.drawTileOutline(
+              drawTileOutline(
                 ctx,
                 t.x,
                 t.y,
@@ -276,7 +241,7 @@ export class IsoRenderer {
       toolMode.kind === 'build' &&
       (isRoadBuildingType(toolMode.buildingType) || isWallLineBuildingType(toolMode.buildingType))
     ) {
-      this.drawRoadPlanOverlay(
+      drawRoadPlanOverlay(
         ctx,
         state,
         preview,
@@ -289,9 +254,9 @@ export class IsoRenderer {
       toolMode.kind !== 'build'
     ) {
       if (toolMode.kind === 'demolish') {
-        this.drawTileOutline(ctx, hoverTile.x, hoverTile.y, 'rgba(248, 113, 113, 0.45)', '#ef4444');
+        drawTileOutline(ctx, hoverTile.x, hoverTile.y, 'rgba(248, 113, 113, 0.45)', '#ef4444');
       } else {
-        this.drawTileOutline(
+        drawTileOutline(
           ctx,
           hoverTile.x,
           hoverTile.y,
@@ -391,21 +356,21 @@ export class IsoRenderer {
       const bDef = BUILDINGS[b.type];
 
       if (selected && b.type === 'fire_tower') {
-        this.drawProtectionRadius(
+        drawProtectionRadius(
           ctx,
           b.x + b.width * 0.5,
           b.y + b.height * 0.5,
           getFireProtectionRadius(b)
         );
       } else if (selected && (b.type === 'watchtower' || b.type === 'barracks')) {
-        this.drawProtectionRadius(
+        drawProtectionRadius(
           ctx,
           b.x + b.width * 0.5,
           b.y + b.height * 0.5,
           b.type === 'watchtower' ? getWatchtowerRange(b) : 10
         );
       } else if (selected && bDef.appealRadius) {
-        this.drawProtectionRadius(
+        drawProtectionRadius(
           ctx,
           b.x + b.width * 0.5,
           b.y + b.height * 0.5,
@@ -421,7 +386,7 @@ export class IsoRenderer {
         depth: b.x + b.width + b.y + b.height - 0.5,
         draw: (ctx2) => {
           if (selected) {
-            this.drawFootprintBorder(ctx2, b.x, b.y, b.width, b.height, '#fde047');
+            drawFootprintBorder(ctx2, b.x, b.y, b.width, b.height, '#fde047');
           }
           if (b.isConstructed && bDef.emitsWarmGlow && lod === 'full' && !this.powerSaver) {
             const gCenter = gridCenterToWorld(b.x + b.width * 0.5 - 0.5, b.y + b.height * 0.5 - 0.5);
@@ -793,334 +758,16 @@ export class IsoRenderer {
       item.draw(ctx);
     }
 
-    // 5. Building Placement Ghost Preview (with per-tile validity grid + center crosshair + pre-baked sprite)
-    if (
-      toolMode.kind === 'build' &&
-      !isRoadBuildingType(toolMode.buildingType) &&
-      !isWallLineBuildingType(toolMode.buildingType)
-    ) {
-      const def = BUILDINGS[toolMode.buildingType];
-      const anchorPt =
-        preview.buildingAnchor ??
-        (hoverTile
-          ? {
-              x: Math.max(0, Math.min(state.mapSize - def.width, hoverTile.x - Math.floor((def.width - 1) / 2))),
-              y: Math.max(0, Math.min(state.mapSize - def.height, hoverTile.y - Math.floor((def.height - 1) / 2))),
-            }
-          : null);
-      if (anchorPt && isInBounds(anchorPt.x, anchorPt.y, state.mapSize)) {
-        const check = checkPlacement(state, toolMode.buildingType, anchorPt.x, anchorPt.y);
+    // 5. Building Placement Ghost Preview (delegated to IsoOverlays)
+    drawBuildingPlacementPreview(ctx, state, toolMode, hoverTile, preview, this.sprites);
 
-        if (toolMode.buildingType === 'fire_tower' && def.fireProtectionRadius) {
-          this.drawProtectionRadius(
-            ctx,
-            anchorPt.x + def.width * 0.5,
-            anchorPt.y + def.height * 0.5,
-            def.fireProtectionRadius
-          );
-        } else if ((toolMode.buildingType === 'watchtower' || toolMode.buildingType === 'barracks') && def.defenseRadius) {
-          this.drawProtectionRadius(
-            ctx,
-            anchorPt.x + def.width * 0.5,
-            anchorPt.y + def.height * 0.5,
-            def.defenseRadius
-          );
-        } else if (def.appealRadius) {
-          this.drawProtectionRadius(
-            ctx,
-            anchorPt.x + def.width * 0.5,
-            anchorPt.y + def.height * 0.5,
-            def.appealRadius
-          );
-        }
-
-        const buildingById = new Map<string, BuildingInstance>();
-        for (const wb of state.buildings) buildingById.set(wb.id, wb);
-
-        for (let dy = 0; dy < def.height; dy++) {
-          for (let dx = 0; dx < def.width; dx++) {
-            const tx = anchorPt.x + dx;
-            const ty = anchorPt.y + dy;
-            const t = getTile(state, tx, ty);
-            const existingB = t?.buildingId ? (buildingById.get(t.buildingId) ?? null) : null;
-            const allowReplaceWall =
-              (toolMode.buildingType === 'gatehouse' &&
-                existingB !== undefined &&
-                existingB !== null &&
-                isWallBuildingType(existingB.type) &&
-                existingB.type !== 'gatehouse') ||
-              (toolMode.buildingType === 'stone_wall' && existingB?.type === 'palisade');
-            const allowRoadUnder = toolMode.buildingType === 'gatehouse';
-            const cellOk =
-              t !== null &&
-              t.terrain !== 'water' &&
-              (t.buildingId === null || allowReplaceWall) &&
-              (getTileRoadTier(t) === 0 || allowRoadUnder);
-            this.drawTileOutline(
-              ctx,
-              tx,
-              ty,
-              cellOk ? 'rgba(74, 222, 128, 0.44)' : 'rgba(248, 113, 113, 0.54)',
-              cellOk ? '#86efac' : '#fca5a5'
-            );
-          }
-        }
-        this.drawFootprintBorder(
-          ctx,
-          anchorPt.x,
-          anchorPt.y,
-          def.width,
-          def.height,
-          check.ok ? '#fde047' : '#ef4444'
-        );
-
-        const ghostSprite = this.sprites.getBuilding(toolMode.buildingType, false);
-        if (ghostSprite) {
-          const wPos = gridToWorld(anchorPt.x, anchorPt.y);
-          ctx.save();
-          ctx.globalAlpha = 0.72;
-          ctx.drawImage(
-            ghostSprite.canvas,
-            Math.round(wPos.x - ghostSprite.anchorX),
-            Math.round(wPos.y - ghostSprite.anchorY)
-          );
-          ctx.restore();
-        }
-
-        // Crisp footprint center marker so ground position is unmistakable beneath tall roofs
-        const centerWorld = gridCenterToWorld(
-          anchorPt.x + (def.width - 1) * 0.5,
-          anchorPt.y + (def.height - 1) * 0.5
-        );
-        const cx = Math.round(centerWorld.x);
-        const cy = Math.round(centerWorld.y);
-        ctx.fillStyle = '#24140a';
-        ctx.fillRect(cx - 3, cy - 3, 6, 6);
-        ctx.fillStyle = check.ok ? '#fde047' : '#f87171';
-        ctx.fillRect(cx - 2, cy - 2, 4, 4);
-      }
-    }
-
-    // 6. Micro-pixel square smoke puffs (Bakery & Townhouse chimneys - full LOD only)
-    if (lod === 'full') {
-      for (const p of this.smokeParticles) {
-        const pos = gridCenterToWorld(p.gx, p.gy);
-        const life = 1 - p.age / p.maxAge;
-        const sz = Math.max(2, Math.round(p.size * (1 + p.age * 0.5)));
-        ctx.fillStyle = `rgba(240, 236, 228, ${life * 0.5})`;
-        ctx.fillRect(
-          Math.round(pos.x + p.offsetX - sz * 0.5),
-          Math.round(pos.y + p.offsetY - sz * 0.5),
-          sz,
-          sz
-        );
-      }
-    }
-
-    // 6.5 Combat projectiles (arrows & bolts)
-    for (const pr of this.projectiles) {
-      const p0 = gridCenterToWorld(pr.fromGx - 0.5, pr.fromGy - 0.5);
-      const p1 = gridCenterToWorld(pr.toGx - 0.5, pr.toGy - 0.5);
-      const t = pr.progress;
-      const arc = Math.sin(t * Math.PI) * 18;
-      const cx = p0.x + (p1.x - p0.x) * t;
-      const cy = p0.y - 14 + (p1.y - 10 - (p0.y - 14)) * t - arc;
-      ctx.save();
-      ctx.fillStyle = pr.color;
-      ctx.fillRect(Math.round(cx) - 2, Math.round(cy) - 2, 4, 4);
-      ctx.restore();
-    }
-
-    // 7. Floating feedback texts
-    ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
-    ctx.textAlign = 'center';
-    for (const ft of this.floatingTexts) {
-      const pos = gridCenterToWorld(ft.gx, ft.gy);
-      const progress = ft.age / ft.maxAge;
-      const rise = Math.round(progress * 32);
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, 1 - progress * progress);
-      ctx.fillStyle = 'rgba(20, 12, 6, 0.85)';
-      ctx.fillText(ft.text, Math.round(pos.x) + 1, Math.round(pos.y) - 26 - rise + 1);
-      ctx.fillStyle = ft.color;
-      ctx.fillText(ft.text, Math.round(pos.x), Math.round(pos.y) - 26 - rise);
-      ctx.restore();
-    }
+    // 6. World-space particles (smoke, combat projectiles, floating texts)
+    this.particles.drawWorldSpace(ctx, lod);
 
     ctx.restore();
 
-    // 8. Seasonal atmosphere micro-particles (screen-space, off in powerSaver / seasonFxEnabled=false)
-    if (!this.powerSaver && this.seasonFxEnabled && this.weatherParticles.length > 0) {
-      for (const wp of this.weatherParticles) {
-        ctx.save();
-        ctx.globalAlpha = wp.alpha;
-        ctx.fillStyle = wp.color;
-        ctx.fillRect(Math.round(wp.x), Math.round(wp.y), wp.size, wp.size);
-        ctx.restore();
-      }
-    }
-  }
-
-  private drawProtectionRadius(
-    ctx: CanvasRenderingContext2D,
-    centerGx: number,
-    centerGy: number,
-    radiusTiles: number
-  ): void {
-    const c = gridCenterToWorld(centerGx - 0.5, centerGy - 0.5);
-    const rx = radiusTiles * (TILE_W * 0.5);
-    const ry = radiusTiles * (TILE_H * 0.5);
-    ctx.save();
-    ctx.beginPath();
-    ctx.ellipse(c.x, c.y, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
-    ctx.fill();
-    ctx.setLineDash([5, 4]);
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  private drawFootprintBorder(
-    ctx: CanvasRenderingContext2D,
-    gx: number,
-    gy: number,
-    w: number,
-    h: number,
-    color: string
-  ): void {
-    const [top, right, bottom, left] = getFootprintDiamond(gx, gy, w, h);
-    ctx.beginPath();
-    ctx.moveTo(top.x, top.y);
-    ctx.lineTo(right.x, right.y);
-    ctx.lineTo(bottom.x, bottom.y);
-    ctx.lineTo(left.x, left.y);
-    ctx.closePath();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-  }
-
-  private drawRoadPlanOverlay(
-    ctx: CanvasRenderingContext2D,
-    state: GameState,
-    preview: BuildPreviewState,
-    hoverTile: GridPoint | null,
-    targetTier: 1 | 2
-  ): void {
-    const plan = preview.roadPlan;
-    if (plan && plan.tiles.length > 0) {
-      const affordable =
-        state.resources.gold >= plan.totalCost &&
-        state.resources.log >= plan.logCost &&
-        state.resources.stone >= plan.stoneCost;
-      for (const pt of plan.tiles) {
-        const tile = getTile(state, pt.x, pt.y);
-        const alreadyDone = getTileRoadTier(tile) >= targetTier;
-        const isBridge = tile?.terrain === 'water';
-        if (!plan.reachable) {
-          this.drawTileOutline(ctx, pt.x, pt.y, 'rgba(248, 113, 113, 0.5)', '#ef4444');
-        } else if (alreadyDone) {
-          this.drawTileOutline(ctx, pt.x, pt.y, 'rgba(148, 163, 184, 0.35)', '#cbd5e1');
-        } else if (affordable) {
-          if (isBridge) {
-            this.drawTileOutline(ctx, pt.x, pt.y, 'rgba(56, 189, 248, 0.48)', '#38bdf8');
-          } else {
-            this.drawTileOutline(ctx, pt.x, pt.y, 'rgba(74, 222, 128, 0.45)', '#4ade80');
-          }
-        } else {
-          this.drawTileOutline(ctx, pt.x, pt.y, 'rgba(251, 146, 60, 0.45)', '#fb923c');
-        }
-      }
-    } else if (hoverTile && isInBounds(hoverTile.x, hoverTile.y, state.mapSize)) {
-      const tile = getTile(state, hoverTile.x, hoverTile.y);
-      const ok = tile !== null && tile.buildingId === null;
-      this.drawTileOutline(
-        ctx,
-        hoverTile.x,
-        hoverTile.y,
-        ok ? 'rgba(74, 222, 128, 0.38)' : 'rgba(248, 113, 113, 0.48)',
-        ok ? '#4ade80' : '#ef4444'
-      );
-    }
-
-    if (preview.roadStart) {
-      this.drawRoadPin(ctx, preview.roadStart, '起', '#facc15');
-    }
-    if (preview.roadEnd) {
-      this.drawRoadPin(ctx, preview.roadEnd, '終', '#4ade80');
-    }
-    if (preview.roadCursor && (!preview.roadStart || !preview.roadEnd)) {
-      const label = !preview.roadStart ? '起?' : '終?';
-      // Isometric axis guide crosshairs so player can align roads cleanly along grid axes
-      const cx0 = gridCenterToWorld(Math.max(0, preview.roadCursor.x - 1.8), preview.roadCursor.y);
-      const cx1 = gridCenterToWorld(Math.min(state.mapSize - 1, preview.roadCursor.x + 1.8), preview.roadCursor.y);
-      const cy0 = gridCenterToWorld(preview.roadCursor.x, Math.max(0, preview.roadCursor.y - 1.8));
-      const cy1 = gridCenterToWorld(preview.roadCursor.x, Math.min(state.mapSize - 1, preview.roadCursor.y + 1.8));
-      ctx.save();
-      ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)';
-      ctx.lineWidth = 1.4;
-      ctx.setLineDash([4, 3]);
-      ctx.beginPath();
-      ctx.moveTo(cx0.x, cx0.y);
-      ctx.lineTo(cx1.x, cx1.y);
-      ctx.moveTo(cy0.x, cy0.y);
-      ctx.lineTo(cy1.x, cy1.y);
-      ctx.stroke();
-      ctx.restore();
-
-      this.drawTileOutline(ctx, preview.roadCursor.x, preview.roadCursor.y, 'rgba(250, 204, 21, 0.3)', '#fde047');
-      this.drawRoadPin(ctx, preview.roadCursor, label, '#fef08a');
-
-      // Offset lower aiming drag handle so fingers never obscure the target tile
-      const cc = gridCenterToWorld(preview.roadCursor.x, preview.roadCursor.y);
-      ctx.save();
-      ctx.strokeStyle = 'rgba(253, 224, 71, 0.85)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(Math.round(cc.x), Math.round(cc.y) + 2);
-      ctx.lineTo(Math.round(cc.x), Math.round(cc.y) + 19);
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(36, 22, 10, 0.92)';
-      ctx.strokeStyle = '#facc15';
-      ctx.beginPath();
-      ctx.roundRect(Math.round(cc.x) - 18, Math.round(cc.y) + 17, 36, 13, 6);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#fef08a';
-      ctx.font = 'bold 8px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('✥ 瞄準', Math.round(cc.x), Math.round(cc.y) + 23.5);
-      ctx.restore();
-    }
-  }
-
-  private drawRoadPin(
-    ctx: CanvasRenderingContext2D,
-    pt: GridPoint,
-    label: string,
-    color: string
-  ): void {
-    const c = gridCenterToWorld(pt.x, pt.y);
-    const x = Math.round(c.x);
-    const y = Math.round(c.y) - 12;
-    ctx.save();
-    ctx.fillStyle = '#24160a';
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(x, y, 10, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = color;
-    ctx.font = 'bold 11px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, x, y + 0.5);
-    ctx.restore();
+    // 7. Screen-space seasonal atmosphere particles
+    this.particles.drawScreenSpace(ctx, this.powerSaver, this.seasonFxEnabled);
   }
 
   pickEntityAt(
@@ -1176,128 +823,5 @@ export class IsoRenderer {
     }
 
     return { building: null, townie: null };
-  }
-
-  private drawTileOutline(
-    ctx: CanvasRenderingContext2D,
-    gx: number,
-    gy: number,
-    fill: string,
-    stroke: string
-  ): void {
-    const [top, right, bottom, left] = getFootprintDiamond(gx, gy, 1, 1);
-    ctx.beginPath();
-    ctx.moveTo(top.x, top.y);
-    ctx.lineTo(right.x, right.y);
-    ctx.lineTo(bottom.x, bottom.y);
-    ctx.lineTo(left.x, left.y);
-    ctx.closePath();
-    ctx.fillStyle = fill;
-    ctx.fill();
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-  }
-
-  private updateParticles(
-    state: GameState,
-    dt: number,
-    canvasW: number,
-    canvasH: number,
-    lod: 'full' | 'medium' | 'overview'
-  ): void {
-    for (let i = this.projectiles.length - 1; i >= 0; i--) {
-      this.projectiles[i].progress += dt * 4.5;
-      if (this.projectiles[i].progress >= 1) {
-        this.projectiles.splice(i, 1);
-      }
-    }
-    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
-      this.floatingTexts[i].age += dt;
-      if (this.floatingTexts[i].age >= this.floatingTexts[i].maxAge) {
-        this.floatingTexts.splice(i, 1);
-      }
-    }
-
-    if (lod === 'full' && !this.powerSaver && Math.random() < dt * 4.5 && this.smokeParticles.length < 40 && state.buildings.length > 0) {
-      for (let probe = 0; probe < 5; probe++) {
-        const b = state.buildings[Math.floor(Math.random() * state.buildings.length)];
-        if ((b.type === 'bakery' && b.isWorking) || isHousingBuildingType(b.type)) {
-          this.smokeParticles.push({
-            gx: b.x + 0.7,
-            gy: b.y + 0.5,
-            offsetX: (Math.random() - 0.5) * 3,
-            offsetY: -42,
-            vx: 4 + Math.random() * 4,
-            vy: -15 - Math.random() * 5,
-            age: 0,
-            maxAge: 1.8 + Math.random() * 0.6,
-            size: 3,
-          });
-          break;
-        }
-      }
-    }
-
-    for (let i = this.smokeParticles.length - 1; i >= 0; i--) {
-      const p = this.smokeParticles[i];
-      p.age += dt;
-      p.offsetX += p.vx * dt;
-      p.offsetY += p.vy * dt;
-      if (p.age >= p.maxAge) {
-        this.smokeParticles.splice(i, 1);
-      }
-    }
-
-    if (!this.powerSaver && this.seasonFxEnabled && canvasW > 0 && canvasH > 0) {
-      const dayInSeason = ((Math.max(1, state.day) - 1) % DAYS_PER_SEASON) + 1;
-      const isLateTransition = dayInSeason >= DAYS_PER_SEASON;
-      const effectiveSeason = isLateTransition
-        ? state.season === 'spring'
-          ? 'summer'
-          : state.season === 'summer'
-            ? 'autumn'
-            : state.season === 'autumn'
-              ? 'winter'
-              : 'spring'
-        : state.season;
-
-      const targetCount = effectiveSeason === 'winter' ? 32 : 18;
-      if (this.weatherParticles.length < targetCount && Math.random() < dt * 10) {
-        const palette =
-          effectiveSeason === 'spring'
-            ? ['#fbcfe8', '#fda4af', '#f9a8d4']
-            : effectiveSeason === 'summer'
-              ? ['#fef08a', '#fde047', '#fef9c3']
-              : effectiveSeason === 'autumn'
-                ? ['#fb923c', '#f59e0b', '#dc2626']
-                : ['#f8fafc', '#e2e8f0', '#dbeafe'];
-        const isFloatUp = effectiveSeason === 'summer';
-        this.weatherParticles.push({
-          x: Math.random() * canvasW,
-          y: isFloatUp ? canvasH * (0.25 + Math.random() * 0.7) : -8,
-          vx: (Math.random() - 0.35) * (effectiveSeason === 'autumn' ? 28 : 16),
-          vy: isFloatUp
-            ? -(6 + Math.random() * 10)
-            : effectiveSeason === 'winter'
-              ? 24 + Math.random() * 18
-              : 18 + Math.random() * 14,
-          size: effectiveSeason === 'winter' ? (Math.random() < 0.5 ? 2 : 3) : 3,
-          alpha: effectiveSeason === 'summer' ? 0.55 : 0.68,
-          phase: Math.random() * Math.PI * 2,
-          color: palette[Math.floor(Math.random() * palette.length)],
-        });
-      }
-
-      for (let i = this.weatherParticles.length - 1; i >= 0; i--) {
-        const wp = this.weatherParticles[i];
-        wp.phase += dt * 2.4;
-        wp.x += (wp.vx + Math.sin(wp.phase) * 8) * dt;
-        wp.y += wp.vy * dt;
-        if (wp.y > canvasH + 10 || wp.y < -20 || wp.x < -20 || wp.x > canvasW + 20) {
-          this.weatherParticles.splice(i, 1);
-        }
-      }
-    }
   }
 }

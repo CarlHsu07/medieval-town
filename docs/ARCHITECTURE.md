@@ -1,6 +1,6 @@
 # 《中世紀小鎮 Medieval Town》完整技術架構與開發指南 (Architecture & Developer Spec)
 
-> 本文件整併原設計文件與 `v1.0–v3.6.1` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
+> 本文件整併原設計文件與 `v1.0–v3.6.2` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
 
 ---
 
@@ -9,10 +9,10 @@
 | 項目 | 說明 |
 | :--- | :--- |
 | **遊戲類型** | 2D 等角（2:1 Isometric）中世紀城鎮模擬經營與防衛遊戲 |
-| **技術架構** | Zero-Framework Vanilla **TypeScript**（全專案 `0` 循環相依、零 `any`、嚴格 `noUnusedLocals/Parameters`）+ **HTML5 Canvas 2D** + **Vite 5**（PWA 多 chunk 分包 ＋ 6 大重型彈窗動態按需載入：`TradeModal` / `DefenseModal` / `SaveModal` / `BuildCatalogModal` / `ManualModal` / `ChartersModal`） |
+| **技術架構** | Zero-Framework Vanilla **TypeScript**（`102` 檔全數 `< 900` 行、`0` 循環相依、`0` `any`、`0` 分層越界、嚴格 `noUnusedLocals/Parameters`）+ **HTML5 Canvas 2D** + **Vite 5**（PWA 多 chunk 分包 ＋ 6 大重型彈窗動態按需載入：`TradeModal` / `DefenseModal` / `SaveModal` / `BuildCatalogModal` / `ManualModal` / `ChartersModal`） |
 | **核心規模** | **76 種建築（9 大目錄分類，含 6 種免老化裝飾造景）**、**47 種物資**、**領主典章（8 項永久解鎖、金條消耗出口）與城鎮政令（3 項互斥切換、2 天冷卻）**、**軍事城防系統（4-bit 自動連通可升級木柵/石牆/城門、兵營3兵種內聯調整、箭塔駐防模式、四向集結令與一鍵修牆）**、**64–160 格 2× 擴展地形與分塊 LRU（`36` 塊上限）3 段 LOD 渲染**、軍事／工坊自取優先物流與雙崗位輪班、自家遠征商隊與自動派遣、六大民心維度（含造景魅力光環）、衛生堆肥與公共澡堂、4 大專屬倉儲池、倍增金庫容量與公職薪俸制度 |
-| **部署模式** | 1) PWA 靜態站台（`dist/` + `sw.js` + `version.json`，含 `vendor-firestore` / `vendor-firebase-core` / `game-sprites` ＋ 6 大懶載彈窗分包，主包降至 `422.2 kB`／磁碟 `452.9 kB`）<br/>2) 單檔離線版（`dist-single/index.html` via `vite-plugin-singlefile`） |
-| **品質把關** | `106` 項無頭模擬整合測試（`35` 測試套件 `node:test`）、嚴格型別檢查（`tsc --noEmit` 含 `noUnusedLocals/Parameters` ＋ `npm run typecheck:tests`）、`0` 循環相依 / `0` `any` 靜態檢核、`390×844` 行動端＋`1440×900` 電腦端雙視口 Playwright E2E 驗證 |
+| **部署模式** | 1) PWA 靜態站台（`dist/` + `sw.js` + `version.json`，含 `vendor-firestore` / `vendor-firebase-core` / `game-sprites` ＋ 6 大懶載彈窗分包，主包降至 `~423 kB`／磁碟 `< 460 kB`）<br/>2) 單檔離線版（`dist-single/index.html` via `vite-plugin-singlefile`） |
+| **品質把關** | `109` 項無頭模擬整合測試（`36` 測試套件 `node:test`）、嚴格型別檢查（`tsc --noEmit` 含 `noUnusedLocals/Parameters` ＋ `npm run typecheck:tests`）、`0` 循環 / `0` `any` / `0` 分層越界靜態檢核、`390×844` 行動端＋`1440×900` 電腦端雙視口 Playwright E2E 驗證 |
 
 ---
 
@@ -26,16 +26,17 @@ medieval-town/
 │   ├── sw.js                   # Service Worker（Cache-Control / version.json no-store / 非導航離線回傳 503）
 │   └── version.json            # 線上版本檢查端點（須與 src/core/version.ts 同步）
 ├── src/
-│   ├── main.ts                 # 進入點：初始化 Engine、Canvas、MiniMap、HUD、單幀共享 SimIndex 調度與地塊快取失效掛勾
-│   ├── style.css               # 中世紀木質/羊皮紙 UI、電腦版寬螢幕自適應雙三欄彈窗與固定標題捲動視窗
+│   ├── main.ts                 # 進入點：初始化 Engine、Canvas、MiniMap、HUD、PointerViewportAdapter、單幀共享 SimIndex 調度與地塊快取失效掛勾
+│   ├── style.css               # 樣式匯入入口（@import ./styles/{tokens,hud,modals,responsive}.css）
+│   ├── styles/                 # 模組化 CSS 樣式（tokens.css / hud.css / modals.css / responsive.css）
 │   ├── core/
 │   │   ├── types.ts            # 全域核心型別（76 建築、47 物資、SoldierUnit/RaiderUnit/DefenseState、shiftSlot/coverBuildingId、MapSize 64..160）
 │   │   ├── MinHeap.ts          # 泛型二元最小堆（供 Pathfinder A* 與 IsoSort 拓樸深度排序共用）
 │   │   ├── GameLoop.ts         # 定時步長（dt）模擬循環、倍速控制（0×/1×/2×/3×）與省電模式節流
-│   │   ├── EventBus.ts         # 零 any 發布訂閱總線（快照迭代防回呼中途退訂跳漏）
+│   │   ├── EventBus.ts         # 零 any 發布訂閱總線（快照迭代防回呼中途退訂漏發）
 │   │   ├── MessageLog.ts       # 歷史日誌佇列與分類篩選（alert/economy/production/info）
 │   │   ├── UpdateManager.ts    # /version.json 自動與手動版本比對、SW SKIP_WAITING + controllerchange 同步重載
-│   │   └── version.ts          # APP_VERSION (3.6.1) 與玩家向更新亮點（APP_RELEASE_HIGHLIGHTS）
+│   │   └── version.ts          # APP_VERSION (3.6.2) 與玩家向更新亮點（APP_RELEASE_HIGHLIGHTS）
 │   ├── data/                   # 模組化靜態定義表（自 ResourceDef.ts 拆出）
 │   │   ├── svgIcons.ts         # 17 組內嵌微像素物資圖示 SVG
 │   │   ├── resources.ts        # 47 種 RESOURCES 定義與重貨/輕貨/專倉分類集合
@@ -66,7 +67,11 @@ medieval-town/
 │   │   │   ├── BuildingUpgradeAndGrowth.ts  # 升級、人力調整、森林地塊快取成長推進與單項庫容
 │   │   │   ├── BuildingHazards.ts           # 消防望樓、火災延燒、建築老化與工匠修繕（豁免 decor）
 │   │   │   └── BuildingHotspots.ts          # 建築異常熱點掃描與季節慶典輪替（豁免 decor）
-│   │   ├── LogisticsManager.ts # 軍需自取優先（findMilitarySupplyJob）、自家原料自取（findOwnBuildingSupplyJob）、保留量對帳（reconcileLogisticsReservations）與倉庫整批供料優先
+│   │   ├── LogisticsManager.ts # 輕量 Re-export Barrel（轉接 logistics/*）
+│   │   ├── logistics/
+│   │   │   ├── LogisticsCarry.ts     # 緩衝區工具、編織籃／推車批量上限、最近倉庫與糧食樞紐
+│   │   │   ├── LogisticsReconcile.ts # 工人輪班重分配、保留量自動對帳、任務釋放與工地選擇
+│   │   │   └── LogisticsHaul.ts      # 軍需自取、自家工坊自取、工地備料、驛站暫存與全域搬運規劃
 │   │   ├── TownieAI.ts         # 輕量調度門面（Re-export Barrel，接受共享 SimIndex 並委派 townie/*）
 │   │   ├── townie/
 │   │   │   ├── TownieCommon.ts          # 任務取消、路徑推進、疲勞消耗、礦脈枯竭釋出與作物加成
@@ -75,7 +80,12 @@ medieval-town/
 │   │   │   ├── TownieWorkHandlers.ts    # 營建、伐木、狩獵、生產、搬運、滅火與修繕處理
 │   │   │   ├── TownieLabels.ts          # 居民狀態顯示標籤
 │   │   │   └── TownieShiftsAndDefense.ts # 錯班休假檢定、保護最後搬運工的替補防呆（pickReliefCoverBuilding）與警報疏散
-│   │   ├── DefenseSystem.ts    # 軍事總控（接受共享 SimIndex，管理兵營訓練、箭塔駐防調度、城牆攻防、威脅度預警與戰報）
+│   │   ├── DefenseSystem.ts    # 輕量 Re-export Barrel（轉接 defense/*）
+│   │   ├── defense/
+│   │   │   ├── DefenseState.ts    # 防衛狀態初始化、容積／設定、批次修牆與戰力摘要
+│   │   │   ├── DefenseGarrison.ts # 兵營三兵種訓練、孤兒兵重配與箭塔駐防調度
+│   │   │   ├── DefenseCombat.ts   # 士兵路徑推進、遠近戰開火、醫館療傷與巡邏集結 AI
+│   │   │   └── DefenseRaid.ts     # 山賊生成、破牆／劫掠／撤退 AI、日結威脅與每 tick 入口
 │   │   ├── TradeSystem.ts      # tickTradeDaily 與 trade/* Re-export 門面
 │   │   ├── trade/
 │   │   │   ├── TradeCaravanCore.ts # 外來商隊、許願清單、暫存、預覽成交與自動貿易規則
@@ -98,26 +108,34 @@ medieval-town/
 │   │   │   ├── EntitySprites.ts    # 樹木、居民、礦脈、野生動物、貨物包與火焰貼圖烘焙
 │   │   │   └── MilitarySprites.ts  # 4-bit 自動連通木柵/石牆、城門/兵營/箭塔、3 兵種士兵與 3 階山賊精繪
 │   │   ├── SpriteBank.ts       # 76 種建築、16×2 城牆連通變體、47 種包裹與士兵／山賊貼圖快取門面
-│   │   ├── IsoRenderer.ts      # 3 段縮放 LOD 渲染（full / medium / overview）、暖光路燈光暈、噴泉動畫、4-bit 牆體連線與彈道預覽
+│   │   ├── IsoParticles.ts     # 炊煙、季節氣候粒子、弓箭投射物與浮動回饋文字生命週期管理
+│   │   ├── IsoOverlays.ts      # 建築幽靈預覽、道路/牆線規劃疊層、保護半徑圈與地塊外框繪製
+│   │   ├── IsoRenderer.ts      # 3 段縮放 LOD 場景組裝（full / medium / overview）、快取 hitTest 與貼圖合成
 │   │   └── MiniMap.ts          # 等角螢幕對齊小地圖（含城牆藍圖線條、軍防藍點與敵襲脈衝紅點）
 │   ├── input/
-│   │   └── PointerManager.ts   # 觸控/滑鼠手勢（平移、捏合縮放、兩點連線拖曳與準星手把）
+│   │   └── PointerManager.ts   # 觸控/滑鼠手勢（透過 PointerViewportAdapter 介面注入，零跨層依賴 render/world）
 │   ├── storage/
-│   │   └── SaveManager.ts      # v3 packedTiles 無損礦脈 4 元組壓縮存檔、同槽位序列化佇列、時鐘偏移防線與異常清洗
+│   │   └── SaveManager.ts      # v3 packedTiles 無損礦脈 4 元組壓縮存檔、全槽位鎖定、15s 雲端快取與異常清洗
 │   ├── audio/
 │   │   └── SoundSynth.ts       # Web Audio API 程式合成中世紀音效
 │   └── ui/
-│       ├── escapeHtml.ts       # HTML 跳脫與頭像 URL 白名單防護（防 XSS）
-│       ├── DialogManager.ts    # 彈窗／對話框進出動畫、確認/輸入/說明/丟棄對話框
-│       ├── InspectorPanel.ts   # 建築／村民／地塊／造景魅力檢視面板與事件綁定
-│       ├── HudController.ts    # HUD 頂部列、開局敵襲設定與 12 個視窗調度（ManualModal 懶載）
-│       └── modals/             # 固定高度可捲動視窗模組（TradeModal 改用 WeakMap 管理狀態）
+│       ├── escapeHtml.ts          # HTML 跳脫與頭像 URL 白名單防護（防 XSS）
+│       ├── DialogManager.ts       # 彈窗／對話框進出動畫、確認/輸入/說明/丟棄對話框
+│       ├── InspectorPanel.ts      # 建築／村民／地塊／造景魅力檢視面板與事件綁定
+│       ├── HomeScreenController.ts# 首頁開局設定、Google 雲端狀態列與競態防護「繼續城鎮」按鈕
+│       ├── ModalRouter.ts         # 13 座視窗路由與 6 大重型彈窗動態懶載（含 modalRenderSeq 防護與即時刷新）
+│       ├── HudController.ts       # 精簡 HUD 頂部列、底部快捷列與各子控制器協調門面
+│       └── modals/                # 固定高度可捲動視窗模組（TradeModal 下轄 trade/ 5 個子視圖模組）
 └── tests/
-    ├── simulation.test.ts      # 主整合測試入口（含 32 個測試套件）
-    ├── v3_defense_and_shifts.test.ts # v3.0.0 軍防循環、雙人輪班、背景升級、160×160 地圖與舊檔和平遷移
+    ├── simulation.test.ts               # 主整合測試入口（36 個測試套件 / 109 項測試）
+    ├── v3_defense_and_shifts.test.ts    # v3.0.0 軍防循環、雙人輪班、背景升級、160×160 地圖與舊檔和平遷移
     ├── v31_logistics_upgrade_sync.test.ts # v3.1.0 保留量對帳、軍事自取、IsoSort 與雲端同步
-    ├── v32_fixes_and_refactor.test.ts # v3.2.0 礦脈往返、併發序列化、異常清洗、XSS、敵襲戰果與 SimIndex
-    └── v34_decor_and_walls.test.ts # v3.4.0 造景魅力、防失火老化、石像榮耀與城牆/造景存檔相容
+    ├── v32_fixes_and_refactor.test.ts   # v3.2.0 礦脈往返、併發序列化、異常清洗、XSS、敵襲戰果與 SimIndex
+    ├── v34_decor_and_walls.test.ts      # v3.4.0 造景魅力、防失火老化、石像榮耀與城牆/造景存檔相容
+    ├── v35_military_ux_and_fixes.test.ts# v3.5.0 軍務集結令、駐防模式、一鍵修牆與 16 項修復回歸
+    ├── v36_charters_and_fixes.test.ts   # v3.6.0 8 典章、3 政令與 12 項經濟／貿易／衛生修復
+    ├── v361_arch_and_perf.test.ts       # v3.6.1 MinHeap、EventBus、快取失效、存檔鎖、XSS 與 TerrainCache LRU
+    └── v362_phase_c_modular.test.ts     # v3.6.2 Phase C Barrel 完整度、IsoParticles 與 PointerViewportAdapter
 ```
 
 ---

@@ -1,5 +1,5 @@
 {
-  "version": "3.6.1",
+  "version": "3.6.2",
   "releasedAt": "2026-12-25",
-  "notes": "全專案架構健檢與大圖效能調優：打破唯一循環相依、消除最後一處 any、修復設定面板 XSS 與存檔/雲端併發競態；加入道路與森林地塊快取、TerrainCache 36 塊 LRU 上限與 ≥128 格記憶體防護，並將貿易／城防／存檔／建築總覽升級動態懶載，大幅縮小 PWA 首屏主包"
+  "notes": "Phase C 大型單檔全面模組化與零分層越界：拆解 DefenseSystem、LogisticsManager、TradeModal、HudController、IsoRenderer 與 style.css 為精簡子模組，並以 PointerViewportAdapter 解除 input 層跨層依賴，全專案達成 0 循環、0 any、0 越界且所有 TS 檔低於 900 行"
 }

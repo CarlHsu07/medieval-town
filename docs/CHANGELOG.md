@@ -1,5 +1,18 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v3.6.2 (Phase C — 大型單檔全面模組化、樣式分檔與零分層越界)
+- **Simulation Domain Splits (Zero-Cycle DAGs + Full Backward-Compatible Barrels)**:
+  - `DefenseSystem.ts`（`1,465` 行 → `5` 行 barrel）：拆為 `src/simulation/defense/` 4 層無環子模組 — `DefenseState.ts`（狀態、容量、批次修牆與摘要）、`DefenseGarrison.ts`（訓練、孤兒兵重配與駐防調度）、`DefenseCombat.ts`（士兵尋路、開火、療傷與集結）、`DefenseRaid.ts`（山賊生成、圍城劫掠、日結威脅與每 tick 總控）。
+  - `LogisticsManager.ts`（`1,021` 行 → `5` 行 barrel）：拆為 `src/simulation/logistics/` 3 層無環子模組 — `LogisticsCarry.ts`（緩衝區與搬運上限）、`LogisticsReconcile.ts`（輪班重分配、保留量對帳與工地指派）、`LogisticsHaul.ts`（軍需／工坊自取、工地備料、驛站暫存與全域搬運規劃）。
+- **Rendering, UI & CSS Modularization**:
+  - `IsoRenderer.ts`（`1,304` 行 → `827` 行）：抽出 `src/render/IsoParticles.ts`（炊煙／季節粒子／弓箭彈道／浮動回饋文字）與 `src/render/IsoOverlays.ts`（幽靈預覽／道路牆線規劃／保護半徑圈／地塊框）。
+  - `TradeModal.ts`（`1,414` 行 → `256` 行）：拆為 `src/ui/modals/trade/` 5 個子模組（`TradeShared.ts`、`TradeMarketView.ts`、`TradeExpeditionView.ts`、`TradeAutoView.ts`、`TradeWishlistView.ts`），維持單一動態懶載分包。
+  - `HudController.ts`（`1,328` 行 → `717` 行）：抽出 `src/ui/HomeScreenController.ts`（首頁設定、雲端狀態列、繼續城鎮）與 `src/ui/ModalRouter.ts`（13 視窗路由與 6 大懶載分包調度）。
+  - `style.css`（`2,778` 行 → `4` 行 `@import` 入口）：拆為 `src/styles/{tokens.css, hud.css, modals.css, responsive.css}`，完整維持級聯順序與雙端響應式樣式。
+- **Zero Layer Violations & Tests**:
+  - `PointerManager.ts` 導入 `PointerViewportAdapter` 介面並由 `main.ts` 注入轉接，徹底消除 `src/input/` 對 `src/render/Camera2D` 與 `src/world/IsoMath` 的直接跨層依賴（全專案達成 `0` 循環 / `0` `any` / `0` 分層越界，且 `102` 支 TS 檔全數 `< 900` 行）。
+  - 新增 `tests/v362_phase_c_modular.test.ts` 驗證 Barrel 完整性、`IsoParticles` 與無頭 `PointerManager` 適配器（全套達 `109` 項測試 / `36` 套件）。
+
 ## v3.6.1 (全專案架構健檢、大圖效能躍升、併發/資安加固與 PWA 主包瘦身)
 - **Phase A — 資安、型別、併發與架構整併**:
   - **XSS 修復與防禦縱深**：`SettingsModal.ts` 補上 `escapeHtml(cloudUser.displayName)`；`InspectorPanel.ts`、`WorkforceModal.ts`、`HotspotModal.ts` 對 `statusText`、居民名稱與熱點字串統一補齊 `escapeHtml()`。

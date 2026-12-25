@@ -62,7 +62,7 @@ import {
   recalculateTargetHappiness,
   tickEconomy,
 } from './simulation/EconomySystem';
-import { gridCenterToWorld, worldToGridFloat } from './world/IsoMath';
+import { gridCenterToWorld, worldToGrid, worldToGridFloat } from './world/IsoMath';
 import { getTile, getTileDepositType, isInBounds } from './world/WorldMap';
 import { planRoadPath, planWallPath } from './world/Pathfinder';
 import { Camera2D } from './render/Camera2D';
@@ -320,7 +320,16 @@ function bootstrap(): void {
   );
   loop.setPowerSaver(powerSaver);
 
-  const pointerMgr = new PointerManager(canvas, camera, {
+  const pointerMgr = new PointerManager(
+    canvas,
+    {
+      screenToWorld: (sx, sy) => camera.screenToWorld(sx, sy),
+      worldToGrid,
+      pan: (dx, dy) => camera.pan(dx, dy),
+      zoomAt: (sx, sy, factor) => camera.zoomAt(sx, sy, factor),
+      setVelocity: (vx, vy) => camera.setVelocity(vx, vy),
+    },
+    {
     onHoverTile: (tile) => {
       hoverTile = tile;
       if (

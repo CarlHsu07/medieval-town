@@ -1,6 +1,12 @@
 import { GridPoint } from '../core/types';
-import { Camera2D } from '../render/Camera2D';
-import { worldToGrid } from '../world/IsoMath';
+
+export interface PointerViewportAdapter {
+  screenToWorld(screenX: number, screenY: number): { x: number; y: number };
+  worldToGrid(worldX: number, worldY: number): GridPoint;
+  pan(dx: number, dy: number): void;
+  zoomAt(screenX: number, screenY: number, factor: number): void;
+  setVelocity(vx: number, vy: number): void;
+}
 
 interface ActivePointer {
   id: number;
@@ -36,7 +42,7 @@ export class PointerManager {
 
   constructor(
     private canvas: HTMLCanvasElement,
-    private camera: Camera2D,
+    private viewport: PointerViewportAdapter,
     private callbacks: PointerCallbacks
   ) {
     this.bind();
@@ -72,7 +78,7 @@ export class PointerManager {
         lastTime: now,
       });
 
-      this.camera.setVelocity(0, 0);
+      this.viewport.setVelocity(0, 0);
       this.velX = 0;
       this.velY = 0;
 
@@ -87,7 +93,7 @@ export class PointerManager {
       } else if (this.pointers.size === 1) {
         this.isDragging = false;
         this.isPinching = false;
-        const world = this.camera.screenToWorld(x, y);
+        const world = this.viewport.screenToWorld(x, y);
         this.isDraggingPreview =
           e.button !== 2 && Boolean(this.callbacks.shouldDragPreview?.(world.x, world.y));
       }
@@ -95,8 +101,8 @@ export class PointerManager {
 
     this.canvas.addEventListener('pointermove', (e) => {
       const { x, y } = this.getLocalCoords(e);
-      const world = this.camera.screenToWorld(x, y);
-      this.callbacks.onHoverTile(worldToGrid(world.x, world.y));
+      const world = this.viewport.screenToWorld(x, y);
+      this.callbacks.onHoverTile(this.viewport.worldToGrid(world.x, world.y));
 
       const p = this.pointers.get(e.pointerId);
       if (!p) return;
@@ -118,9 +124,9 @@ export class PointerManager {
 
         if (this.lastPinchDist > 10 && dist > 10) {
           const factor = dist / this.lastPinchDist;
-          this.camera.zoomAt(midX, midY, factor);
+          this.viewport.zoomAt(midX, midY, factor);
         }
-        this.camera.pan(midX - this.lastPinchMidX, midY - this.lastPinchMidY);
+        this.viewport.pan(midX - this.lastPinchMidX, midY - this.lastPinchMidY);
         this.lastPinchDist = dist;
         this.lastPinchMidX = midX;
         this.lastPinchMidY = midY;
@@ -138,7 +144,7 @@ export class PointerManager {
           } else {
             const dx = x - p.lastX;
             const dy = y - p.lastY;
-            this.camera.pan(dx, dy);
+            this.viewport.pan(dx, dy);
             this.velX = dx / dt;
             this.velY = dy / dt;
           }
@@ -154,14 +160,14 @@ export class PointerManager {
 
       if (this.pointers.size === 0) {
         if (!this.isDragging && !this.isPinching && e.button !== 2) {
-          const world = this.camera.screenToWorld(p.x, p.y);
-          const tile = worldToGrid(world.x, world.y);
+          const world = this.viewport.screenToWorld(p.x, p.y);
+          const tile = this.viewport.worldToGrid(world.x, world.y);
           this.callbacks.onTapWorld(world.x, world.y, tile);
         } else if (this.isDragging && !this.isPinching && !this.isDraggingPreview) {
           const maxVel = 1200;
           const vx = Math.max(-maxVel, Math.min(maxVel, this.velX * 0.45));
           const vy = Math.max(-maxVel, Math.min(maxVel, this.velY * 0.45));
-          this.camera.setVelocity(vx, vy);
+          this.viewport.setVelocity(vx, vy);
         }
         this.isDragging = false;
         this.isDraggingPreview = false;
@@ -188,7 +194,7 @@ export class PointerManager {
         e.preventDefault();
         const { x, y } = this.getLocalCoords(e);
         const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-        this.camera.zoomAt(x, y, factor);
+        this.viewport.zoomAt(x, y, factor);
       },
       { passive: false }
     );
@@ -202,7 +208,7 @@ export class PointerManager {
     this.lastPinchDist = 0;
     this.velX = 0;
     this.velY = 0;
-    this.camera.setVelocity(0, 0);
+    this.viewport.setVelocity(0, 0);
     this.callbacks.onHoverTile(null);
   }
 }
