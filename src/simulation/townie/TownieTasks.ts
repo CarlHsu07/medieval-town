@@ -42,6 +42,7 @@ import {
 } from '../../world/WorldMap';
 import { findPathToAny } from '../../world/Pathfinder';
 import { findNearestBuildingOfTypes, getCropSiteModifiers, isBuildingIsolated, releaseDepletedMineWorkers } from './TownieCommon';
+import { FOOD_EAT_ORDER } from '../economy/EconomyWeatherAndTax';
 
 export function tryDispatchHaulWithFallback(
   state: GameState,
@@ -94,24 +95,11 @@ export function assignNextTask(state: GameState, townie: TownieInstance, bus?: E
   }
   const isWorker = (townie.roleType ?? 'worker') === 'worker';
 
-  // 1. Hunger check: eat most perishable food first across all 11 FOOD_RESOURCE_KEYS
+  // 1. Hunger check: eat most perishable food first across all 11 FOOD_EAT_ORDER keys
   if (townie.hunger >= 80) {
     const hub = getNearestFoodHub(state, townie.x, townie.y);
-    const eatOrder: ResourceType[] = [
-      'milk',
-      'grapes',
-      'raw_meat',
-      'fish',
-      'grape_juice',
-      'bread',
-      'sausage',
-      'cheese',
-      'cured_meat',
-      'smoked_fish',
-      'honey',
-    ];
     const resMap = state.resources as Record<ResourceType, number>;
-    const foodRes = eatOrder.find((r) => (resMap[r] ?? 0) > 0);
+    const foodRes = FOOD_EAT_ORDER.find((r) => (resMap[r] ?? 0) > 0);
     if (hub && foodRes) {
       const access = getBuildingAccessTiles(state, hub);
       const path = findPathToAny(state, { x: townie.x, y: townie.y }, access);

@@ -1,5 +1,6 @@
 import {
   User,
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
   signInWithRedirect,
@@ -15,7 +16,7 @@ import {
 } from 'firebase/firestore';
 import { getFirebaseClients, isCloudSyncAvailable } from './FirebaseConfig';
 import { SaveSlotMeta, StoredSaveRecord } from './LocalStore';
-import { registerCloudSyncAdapter } from './SaveManager';
+import { invalidateCloudMetaCache, registerCloudSyncAdapter } from './SaveManager';
 
 export interface CloudUserSummary {
   uid: string;
@@ -54,11 +55,19 @@ export function subscribeCloudAuth(cb: (user: CloudUserSummary | null) => void):
     return () => {};
   }
   return onAuthStateChanged(clients.auth, (u) => {
+    invalidateCloudMetaCache();
     const summary = toUserSummary(u);
+    cb(summary);
     if (summary && onAuthSyncHandler) {
-      void onAuthSyncHandler().then(() => cb(summary)).catch(() => cb(summary));
-    } else {
-      cb(summary);
+      void onAuthSyncHandler()
+        .then(() => {
+          invalidateCloudMetaCache();
+          cb(summary);
+        })
+        .catch((err) => {
+          console.warn('Background cloud sync after auth failed:', err);
+          cb(summary);
+        });
     }
   });
 }
@@ -68,6 +77,7 @@ export async function signInWithGoogle(): Promise<CloudUserSummary | null> {
   if (!clients) return null;
   try {
     const res = await signInWithPopup(clients.auth, clients.googleProvider);
+    invalidateCloudMetaCache();
     return toUserSummary(res.user);
   } catch (err: unknown) {
     const code =
@@ -88,6 +98,7 @@ export async function signInWithGoogle(): Promise<CloudUserSummary | null> {
 export async function signOutGoogle(): Promise<void> {
   const clients = getFirebaseClients();
   if (!clients) return;
+  invalidateCloudMetaCache();
   await signOut(clients.auth);
 }
 
@@ -170,4 +181,10 @@ export function initCloudSyncAdapter(onSignedInSync?: () => Promise<unknown>): v
     pullSave: pullSaveFromCloud,
     deleteSave: deleteCloudSave,
   });
+  const clients = getFirebaseClients();
+  if (clients && isCloudSyncAvailable()) {
+    void getRedirectResult(clients.auth).catch((err) => {
+      console.warn('Google redirect sign-in result error:', err);
+    });
+  }
 }

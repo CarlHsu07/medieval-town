@@ -3,7 +3,7 @@ import { EventBus } from '../core/EventBus';
 import { syncSeasonalFestivalRotation } from './BuildingSystem';
 import { getProductivityMultiplier, getToolsEfficiencyInfo } from './EconomySystem';
 import { rebalanceWorkers, reconcileLogisticsReservations } from './LogisticsManager';
-import { buildSimIndex } from './SimIndex';
+import { buildSimIndex, SimIndex } from './SimIndex';
 import {
   cancelTownieJob,
   getCropSiteModifiers,
@@ -16,7 +16,12 @@ import { getTownieStateLabel } from './townie/TownieLabels';
 export { cancelTownieJob, getCropSiteModifiers, getTownieStateLabel };
 export type { GridPoint };
 
-export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
+export function tickTownies(
+  state: GameState,
+  bus: EventBus,
+  dt: number,
+  prebuiltIndex?: SimIndex
+): void {
   rebalanceWorkers(state);
   if (state.tick % 25 === 0) {
     reconcileLogisticsReservations(state);
@@ -24,7 +29,7 @@ export function tickTownies(state: GameState, bus: EventBus, dt: number): void {
   if (state.tick % 30 === 0) {
     syncSeasonalFestivalRotation(state, false);
   }
-  const index = buildSimIndex(state);
+  const index = prebuiltIndex ?? buildSimIndex(state);
   const moodMult = getProductivityMultiplier(state);
   const hasHerbary = state.buildings.some((b) => b.type === 'herbary' && b.isConstructed);
   const toolsMult = getToolsEfficiencyInfo(state).mult;

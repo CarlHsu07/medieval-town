@@ -33,9 +33,16 @@ export interface CloudSyncAdapter {
 }
 
 let cloudAdapter: CloudSyncAdapter | null = null;
+const CLOUD_META_CACHE_TTL_MS = 15_000;
+let cloudMetasCache: { ts: number; data: Record<string, SaveSlotMeta> } | null = null;
+
+export function invalidateCloudMetaCache(): void {
+  cloudMetasCache = null;
+}
 
 export function registerCloudSyncAdapter(adapter: CloudSyncAdapter | null): void {
   cloudAdapter = adapter;
+  invalidateCloudMetaCache();
 }
 
 function isCloudSignedIn(): boolean {
@@ -326,6 +333,7 @@ export async function saveToSlot(
           console.warn('Cloud push deferred (offline or error):', cloudErr);
         }
       }
+      invalidateCloudMetaCache();
       return true;
     } catch (err) {
       console.error('Failed to save slot:', err);
@@ -358,6 +366,7 @@ export async function loadFromCloudSlot(slotId: string): Promise<GameState | nul
     const record = await cloudAdapter.pullSave(slotId);
     if (!record) return null;
     await putSaveRecord(record);
+    invalidateCloudMetaCache();
     return await decodeStoredRecord(record);
   } catch (err) {
     console.error('Failed to load cloud slot:', err);
@@ -374,6 +383,7 @@ export async function pushLocalSlotToCloud(slotId: string): Promise<boolean> {
     if (pushed) {
       record.meta.syncStatus = 'synced';
       await putSaveRecord(record);
+      invalidateCloudMetaCache();
     }
     return pushed;
   });
@@ -400,10 +410,12 @@ export async function syncAllPendingSlots(): Promise<{ uploaded: number; failed:
         return pushed;
       });
       if (ok) uploaded++;
-    } catch {
+    } catch (err) {
+      console.warn(`Failed to sync slot ${slotId} to cloud:`, err);
       failed++;
     }
   }
+  if (uploaded > 0) invalidateCloudMetaCache();
   return { uploaded, failed };
 }
 
@@ -439,23 +451,31 @@ export async function deleteSlot(slotId: string): Promise<void> {
         console.warn('Cloud delete failed:', err);
       }
     }
+    invalidateCloudMetaCache();
   });
 }
 
 export async function clearAllSaves(): Promise<void> {
+  const allSlots = [AUTOSAVE_SLOT, ...MANUAL_SLOTS];
+  await Promise.all(
+    allSlots.map((id) =>
+      runWithSlotLock(id, async () => {
+        await deleteSaveRecord(id);
+        if (isCloudSignedIn() && cloudAdapter) {
+          try {
+            await cloudAdapter.deleteSave(id);
+          } catch (err) {
+            console.warn(`Cloud delete failed for ${id} during clearAllSaves:`, err);
+          }
+        }
+      })
+    )
+  );
   await clearAllSaveRecords();
-  if (isCloudSignedIn() && cloudAdapter) {
-    for (const id of [AUTOSAVE_SLOT, ...MANUAL_SLOTS]) {
-      try {
-        await cloudAdapter.deleteSave(id);
-      } catch {
-        // ignore
-      }
-    }
-  }
+  invalidateCloudMetaCache();
 }
 
-export async function listAllSlotMeta(): Promise<Record<string, MergedSlotMeta | null>> {
+export async function listAllSlotMeta(forceRefreshCloud = false): Promise<Record<string, MergedSlotMeta | null>> {
   await migrateLegacyLocalStorage();
   const localRecords = await getAllSaveRecords();
   const localMap = new Map<string, StoredSaveRecord>();
@@ -465,10 +485,16 @@ export async function listAllSlotMeta(): Promise<Record<string, MergedSlotMeta |
 
   let cloudMap: Record<string, SaveSlotMeta> = {};
   if (isCloudSignedIn() && cloudAdapter) {
-    try {
-      cloudMap = await cloudAdapter.fetchMetas();
-    } catch (err) {
-      console.warn('Failed to fetch cloud metas:', err);
+    const now = Date.now();
+    if (!forceRefreshCloud && cloudMetasCache && now - cloudMetasCache.ts < CLOUD_META_CACHE_TTL_MS) {
+      cloudMap = cloudMetasCache.data;
+    } else {
+      try {
+        cloudMap = await cloudAdapter.fetchMetas();
+        cloudMetasCache = { ts: now, data: cloudMap };
+      } catch (err) {
+        console.warn('Failed to fetch cloud metas:', err);
+      }
     }
   }
 

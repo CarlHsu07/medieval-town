@@ -8,24 +8,28 @@ import {
 } from '../../core/types';
 import { EventBus } from '../../core/EventBus';
 import { BUILDINGS } from '../ResourceDef';
-import { recalculateTargetHappiness } from './EconomyMorale';
 
 export const BASE_TAX_PER_RESIDENT = 3;
 export const COIN_RECAST_COST = 80;
 
-export const FOOD_RESOURCE_KEYS: readonly ResourceType[] = [
-  'bread',
-  'fish',
+/**
+ * Perishable-first consumption order shared by TownieTasks pre-deduction and TownieLifeHandlers fallback.
+ */
+export const FOOD_EAT_ORDER: readonly ResourceType[] = [
+  'milk',
+  'grapes',
   'raw_meat',
+  'fish',
+  'grape_juice',
+  'bread',
   'sausage',
+  'cheese',
   'cured_meat',
   'smoked_fish',
-  'grapes',
-  'grape_juice',
   'honey',
-  'milk',
-  'cheese',
 ] as const;
+
+export const FOOD_RESOURCE_KEYS: readonly ResourceType[] = FOOD_EAT_ORDER;
 
 export function getTotalFoodCount(state: GameState): number {
   let total = 0;
@@ -223,7 +227,7 @@ export function getTaxRateLabel(taxRatePct: number): string {
   return `${taxRatePct}% 苛捐重稅`;
 }
 
-export function setTaxRatePct(state: GameState, bus: EventBus, pct: number): void {
+export function applyTaxRatePct(state: GameState, pct: number): void {
   const clamped = Math.max(0, Math.min(180, Math.round(pct / 5) * 5));
   state.economy.taxRatePct = clamped;
   if (clamped <= 55) state.economy.taxLevel = 'very_low';
@@ -231,16 +235,11 @@ export function setTaxRatePct(state: GameState, bus: EventBus, pct: number): voi
   else if (clamped <= 115) state.economy.taxLevel = 'normal';
   else if (clamped <= 145) state.economy.taxLevel = 'high';
   else state.economy.taxLevel = 'very_high';
-
-  recalculateTargetHappiness(state);
-  bus.emit('hud:update');
 }
 
-export function setTaxLevel(state: GameState, bus: EventBus, id: TaxLevelId): void {
+export function applyTaxLevel(state: GameState, id: TaxLevelId): void {
   state.economy.taxLevel = id;
   state.economy.taxRatePct = TAX_LEVEL_PCT_MAP[id] ?? 100;
-  recalculateTargetHappiness(state);
-  bus.emit('hud:update');
 }
 
 export function getProductivityMultiplier(state: GameState): number {

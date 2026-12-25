@@ -2,6 +2,7 @@ import { GameState } from '../../core/types';
 import { BUILDINGS } from '../../simulation/ResourceDef';
 import { getBuildingMaxWorkers, getRecipeForSlot } from '../../simulation/BuildingSystem';
 import { getTownieStateLabel } from '../../simulation/TownieAI';
+import { escapeHtml } from '../escapeHtml';
 import { preserveModalScroll } from './modalUtils';
 
 export interface WorkforceModalDeps {
@@ -48,7 +49,7 @@ export function renderWorkforceModal(
                 const curId = curRec && 'id' in curRec ? curRec.id : def.recipes![0].id;
                 const workerId = b.assignedWorkerIds[idx];
                 const workerObj = workerId ? townieMap.get(workerId) : undefined;
-                const workerLabel = workerObj ? workerObj.name : '待補';
+                const workerLabel = workerObj ? escapeHtml(workerObj.name) : '待補';
                 const opts = def.recipes!
                   .map(
                     (rec) =>
@@ -72,7 +73,7 @@ export function renderWorkforceModal(
                 <div class="wf-row">
                   <div>
                     <strong>${def.icon} ${def.name} <small style="color:var(--parchment-dim)">Lv.${b.level ?? 1}</small></strong>
-                    <div style="font-size:10px;color:var(--parchment-dim)">${b.statusText}</div>
+                    <div style="font-size:10px;color:var(--parchment-dim)">${escapeHtml(b.statusText)}</div>
                   </div>
                   <span class="worker-ctrl">
                     <button class="worker-btn" data-wf-minus="${b.id}">−</button>
@@ -102,9 +103,9 @@ export function renderWorkforceModal(
       return `
         <div class="wf-row">
           <div>
-            <strong>${t.name}</strong> <span style="font-size:10px;color:${isHome ? '#86efac' : 'var(--gold)'}">${roleLabel}</span>
+            <strong>${escapeHtml(t.name)}</strong> <span style="font-size:10px;color:${isHome ? '#86efac' : 'var(--gold)'}">${roleLabel}</span>
             ${t.isSick ? '<span class="perish-badge" style="background:rgba(185,28,28,0.45);border-color:#f87171;color:#fecaca">🤒生病</span>' : ''}
-            <div style="font-size:10px;color:var(--parchment-dim)">${getTownieStateLabel(t)}</div>
+            <div style="font-size:10px;color:var(--parchment-dim)">${escapeHtml(getTownieStateLabel(t))}</div>
           </div>
           <div class="wf-bars">
             <span title="體力" style="color:${energyPct <= 25 ? '#fbbf24' : '#86efac'}">⚡${energyPct}%</span>

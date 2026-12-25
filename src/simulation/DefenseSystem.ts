@@ -1445,9 +1445,14 @@ export function tickDefenseDaily(state: GameState, bus: EventBus): void {
   }
 }
 
-export function tickDefense(state: GameState, bus: EventBus, dt: number): void {
+export function tickDefense(
+  state: GameState,
+  bus: EventBus,
+  dt: number,
+  prebuiltIndex?: SimIndex
+): void {
   const def = ensureDefenseState(state, false);
-  const index = buildSimIndex(state);
+  const index = prebuiltIndex ?? buildSimIndex(state);
   tickBarracksTraining(state, bus, dt, index);
   if (state.tick % 10 === 0) {
     rebalanceSoldierGarrisons(state);

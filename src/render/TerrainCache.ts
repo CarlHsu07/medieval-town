@@ -66,6 +66,8 @@ function tileHash(x: number, y: number, salt: number): number {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
 }
 
+const MAX_CACHED_CHUNKS = 36;
+
 interface TerrainChunk {
   cx: number;
   cy: number;
@@ -76,18 +78,28 @@ interface TerrainChunk {
   width: number;
   height: number;
   dirty: boolean;
+  lastUsedFrame: number;
 }
 
 export class TerrainCache {
-  private chunks = new Map<string, TerrainChunk>();
-  private prevChunks = new Map<string, TerrainChunk>();
+  private chunks = new Map<number, TerrainChunk>();
+  private prevChunks = new Map<number, TerrainChunk>();
   private lastMapSize = -1;
   private lastSeason: SeasonType | null = null;
   private transitionTimer = 0;
   private readonly transitionDuration = 2.8;
+  private frameCounter = 0;
 
-  private chunkKey(cx: number, cy: number): string {
-    return `${cx},${cy}`;
+  private chunkKey(cx: number, cy: number): number {
+    return cy * 64 + cx;
+  }
+
+  getCachedChunkCount(): number {
+    return this.chunks.size;
+  }
+
+  getPrevChunkCount(): number {
+    return this.prevChunks.size;
   }
 
   markDirty(gx?: number, gy?: number): void {
@@ -100,7 +112,10 @@ export class TerrainCache {
     const cy = Math.floor(gy / CHUNK_TILES);
     for (let dy = -1; dy <= 1; dy++) {
       for (let dx = -1; dx <= 1; dx++) {
-        const ch = this.chunks.get(this.chunkKey(cx + dx, cy + dy));
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx < 0 || ny < 0) continue;
+        const ch = this.chunks.get(this.chunkKey(nx, ny));
         if (ch) ch.dirty = true;
       }
     }
@@ -120,6 +135,7 @@ export class TerrainCache {
     this.lastMapSize = -1;
     this.lastSeason = null;
     this.transitionTimer = 0;
+    this.frameCounter = 0;
   }
 
   private clearPrevChunks(): void {
@@ -128,6 +144,26 @@ export class TerrainCache {
       ch.canvas.height = 0;
     }
     this.prevChunks.clear();
+  }
+
+  private evictStaleChunks(currentFrame: number): void {
+    while (this.chunks.size > MAX_CACHED_CHUNKS) {
+      let oldestKey: number | null = null;
+      let oldestFrame = currentFrame;
+      for (const [key, ch] of this.chunks.entries()) {
+        if (ch.lastUsedFrame < oldestFrame) {
+          oldestFrame = ch.lastUsedFrame;
+          oldestKey = key;
+        }
+      }
+      if (oldestKey === null) break;
+      const victim = this.chunks.get(oldestKey);
+      if (victim) {
+        victim.canvas.width = 0;
+        victim.canvas.height = 0;
+      }
+      this.chunks.delete(oldestKey);
+    }
   }
 
   private createOrResizeChunk(cx: number, cy: number, mapSize: number): TerrainChunk {
@@ -151,7 +187,18 @@ export class TerrainCache {
       canvas.height = h;
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('2D context unavailable for TerrainCache chunk');
-      chunk = { cx, cy, canvas, ctx, originX: minWX, originY: minWY, width: w, height: h, dirty: true };
+      chunk = {
+        cx,
+        cy,
+        canvas,
+        ctx,
+        originX: minWX,
+        originY: minWY,
+        width: w,
+        height: h,
+        dirty: true,
+        lastUsedFrame: this.frameCounter,
+      };
       this.chunks.set(key, chunk);
     } else if (chunk.width !== w || chunk.height !== h || chunk.originX !== minWX || chunk.originY !== minWY) {
       chunk.canvas.width = w;
@@ -162,6 +209,7 @@ export class TerrainCache {
       chunk.height = h;
       chunk.dirty = true;
     }
+    chunk.lastUsedFrame = this.frameCounter;
     return chunk;
   }
 
@@ -182,8 +230,9 @@ export class TerrainCache {
 
     if (this.lastSeason !== null && this.lastSeason !== season) {
       this.clearPrevChunks();
-      if (smoothTransition && this.chunks.size > 0) {
-        // Move current baked chunks into prevChunks for smooth seasonal crossfade
+      const allowCrossfade = smoothTransition && state.mapSize < 128 && this.chunks.size > 0;
+      if (allowCrossfade) {
+        // Move current baked chunks into prevChunks for smooth seasonal crossfade on <= 96 maps
         for (const [key, ch] of this.chunks.entries()) {
           if (!ch.dirty && ch.canvas.width > 0 && ch.canvas.height > 0) {
             this.prevChunks.set(key, ch);
@@ -209,8 +258,10 @@ export class TerrainCache {
     smoothTransition: boolean,
     viewBounds?: { minWX: number; maxWX: number; minWY: number; maxWY: number }
   ): void {
-    this.syncMetadata(state, smoothTransition);
-    if (!smoothTransition) {
+    this.frameCounter += 1;
+    const effectiveSmooth = smoothTransition && state.mapSize < 128;
+    this.syncMetadata(state, effectiveSmooth);
+    if (!effectiveSmooth) {
       this.transitionTimer = 0;
       this.clearPrevChunks();
     }
@@ -263,6 +314,8 @@ export class TerrainCache {
         }
       }
     }
+
+    this.evictStaleChunks(this.frameCounter);
 
     if (hasTransition) {
       this.transitionTimer = Math.max(0, this.transitionTimer - Math.max(0, realDt));

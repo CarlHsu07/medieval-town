@@ -1,3 +1,5 @@
+import { MinHeap } from '../core/MinHeap';
+
 export interface IsoSortable {
   minX: number;
   maxX: number;
@@ -31,42 +33,6 @@ export function isStrictlyBehind(a: IsoSortable, b: IsoSortable): boolean {
   if (aBehindY && b.maxX <= a.minX) return false;
 
   return true;
-}
-
-function heapPush(heap: number[], val: number): void {
-  heap.push(val);
-  let idx = heap.length - 1;
-  while (idx > 0) {
-    const parent = (idx - 1) >> 1;
-    if (heap[parent] <= heap[idx]) break;
-    const tmp = heap[parent];
-    heap[parent] = heap[idx];
-    heap[idx] = tmp;
-    idx = parent;
-  }
-}
-
-function heapPop(heap: number[]): number {
-  const top = heap[0];
-  const last = heap.pop()!;
-  if (heap.length > 0) {
-    heap[0] = last;
-    let idx = 0;
-    const len = heap.length;
-    while (true) {
-      const left = idx * 2 + 1;
-      const right = left + 1;
-      let smallest = idx;
-      if (left < len && heap[left] < heap[smallest]) smallest = left;
-      if (right < len && heap[right] < heap[smallest]) smallest = right;
-      if (smallest === idx) break;
-      const tmp = heap[idx];
-      heap[idx] = heap[smallest];
-      heap[smallest] = tmp;
-      idx = smallest;
-    }
-  }
-  return top;
 }
 
 /**
@@ -114,15 +80,15 @@ export function sortIsometricItems<T extends IsoSortable>(items: T[]): T[] {
   }
 
   // Min-heap preserves depth ordering among independent items
-  const ready: number[] = [];
+  const ready = new MinHeap<number>((a, b) => a - b);
   for (let i = 0; i < n; i++) {
-    if (inDegree[i] === 0) heapPush(ready, i);
+    if (inDegree[i] === 0) ready.push(i);
   }
 
   const result: T[] = new Array(n);
   let outIdx = 0;
   while (ready.length > 0) {
-    const u = heapPop(ready);
+    const u = ready.pop();
     result[outIdx++] = items[u];
 
     const neighbors = adj[u];
@@ -130,7 +96,7 @@ export function sortIsometricItems<T extends IsoSortable>(items: T[]): T[] {
       const v = neighbors[k];
       inDegree[v]--;
       if (inDegree[v] === 0) {
-        heapPush(ready, v);
+        ready.push(v);
       }
     }
   }

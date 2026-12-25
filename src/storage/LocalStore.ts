@@ -34,7 +34,7 @@ const LEGACY_SLOTS = ['autosave', 'slot_1', 'slot_2', 'slot_3', 'slot_4', 'slot_
 // In-memory fallback when IndexedDB is unavailable (e.g. Node.js unit tests)
 const memoryStore = new Map<string, StoredSaveRecord>();
 let dbPromise: Promise<IDBDatabase | null> | null = null;
-let migrationDone = false;
+let migrationPromise: Promise<void> | null = null;
 
 function hasIndexedDB(): boolean {
   return typeof indexedDB !== 'undefined';
@@ -55,10 +55,13 @@ function openDb(): Promise<IDBDatabase | null> {
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => {
-        console.warn('IndexedDB open failed, falling back to memory/localStorage:', req.error);
+        console.warn('IndexedDB open failed, falling back to in-memory store:', req.error);
+        dbPromise = null;
         resolve(null);
       };
-    } catch {
+    } catch (err) {
+      console.warn('IndexedDB open threw, falling back to in-memory store:', err);
+      dbPromise = null;
       resolve(null);
     }
   });
@@ -66,13 +69,18 @@ function openDb(): Promise<IDBDatabase | null> {
 }
 
 export async function putSaveRecord(record: StoredSaveRecord): Promise<void> {
-  memoryStore.set(record.slotId, record);
   const db = await openDb();
-  if (!db) return;
+  if (!db) {
+    memoryStore.set(record.slotId, record);
+    return;
+  }
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     tx.objectStore(STORE_NAME).put(record);
-    tx.oncomplete = () => resolve();
+    tx.oncomplete = () => {
+      memoryStore.set(record.slotId, record);
+      resolve();
+    };
     tx.onerror = () => reject(tx.error);
   });
 }
@@ -154,56 +162,58 @@ export async function clearAllSaveRecords(): Promise<void> {
 /**
  * Migrates any legacy localStorage saves into compressed IndexedDB records once.
  */
-export async function migrateLegacyLocalStorage(): Promise<void> {
-  if (migrationDone) return;
-  migrationDone = true;
-  if (typeof localStorage === 'undefined') return;
+export function migrateLegacyLocalStorage(): Promise<void> {
+  if (migrationPromise) return migrationPromise;
+  migrationPromise = (async () => {
+    if (typeof localStorage === 'undefined') return;
 
-  for (const slotId of LEGACY_SLOTS) {
-    try {
-      const key = `${LEGACY_PREFIX}${slotId}`;
-      const raw = localStorage.getItem(key);
-      if (!raw) continue;
+    for (const slotId of LEGACY_SLOTS) {
+      try {
+        const key = `${LEGACY_PREFIX}${slotId}`;
+        const raw = localStorage.getItem(key);
+        if (!raw) continue;
 
-      const existing = await getSaveRecord(slotId);
-      if (existing) {
+        const existing = await getSaveRecord(slotId);
+        if (existing) {
+          localStorage.removeItem(key);
+          continue;
+        }
+
+        interface LegacySaveState {
+          townName?: string;
+          mapSize?: number;
+          difficulty?: SaveSlotMeta['difficulty'];
+          day?: number;
+          townies?: unknown[];
+          resources?: { gold?: number };
+          economy?: { happiness?: number };
+        }
+        const parsed = JSON.parse(raw) as { meta?: Partial<SaveSlotMeta>; state?: LegacySaveState };
+        if (!parsed?.state) continue;
+
+        const stateJson = JSON.stringify(parsed.state);
+        const payloadGz = await compressStringToBase64(stateJson);
+        const meta: SaveSlotMeta = {
+          slotId,
+          label: parsed.meta?.label ?? (slotId === 'autosave' ? '自動存檔' : slotId),
+          townName: parsed.meta?.townName?.trim() || parsed.state?.townName?.trim() || undefined,
+          mapSize: Number(parsed.meta?.mapSize ?? parsed.state?.mapSize ?? 48),
+          difficulty: parsed.meta?.difficulty ?? parsed.state?.difficulty ?? 'normal',
+          savedAt: parsed.meta?.savedAt ?? new Date().toLocaleString('zh-TW', { hour12: false }),
+          updatedAt: parsed.meta?.updatedAt ?? Date.now(),
+          day: Number(parsed.meta?.day ?? parsed.state?.day ?? 1),
+          population: Number(parsed.meta?.population ?? parsed.state?.townies?.length ?? 0),
+          gold: Number(parsed.meta?.gold ?? Math.floor(parsed.state?.resources?.gold ?? 0)),
+          happiness: Number(parsed.meta?.happiness ?? Math.round(parsed.state?.economy?.happiness ?? 75)),
+          syncStatus: 'local',
+          byteSize: payloadGz.length,
+        };
+        await putSaveRecord({ slotId, meta, payloadGz });
         localStorage.removeItem(key);
-        continue;
+      } catch (err) {
+        console.warn(`Failed to migrate legacy save ${slotId}:`, err);
       }
-
-      interface LegacySaveState {
-        townName?: string;
-        mapSize?: number;
-        difficulty?: SaveSlotMeta['difficulty'];
-        day?: number;
-        townies?: unknown[];
-        resources?: { gold?: number };
-        economy?: { happiness?: number };
-      }
-      const parsed = JSON.parse(raw) as { meta?: Partial<SaveSlotMeta>; state?: LegacySaveState };
-      if (!parsed?.state) continue;
-
-      const stateJson = JSON.stringify(parsed.state);
-      const payloadGz = await compressStringToBase64(stateJson);
-      const meta: SaveSlotMeta = {
-        slotId,
-        label: parsed.meta?.label ?? (slotId === 'autosave' ? '自動存檔' : slotId),
-        townName: parsed.meta?.townName?.trim() || parsed.state?.townName?.trim() || undefined,
-        mapSize: Number(parsed.meta?.mapSize ?? parsed.state?.mapSize ?? 48),
-        difficulty: parsed.meta?.difficulty ?? parsed.state?.difficulty ?? 'normal',
-        savedAt: parsed.meta?.savedAt ?? new Date().toLocaleString('zh-TW', { hour12: false }),
-        updatedAt: parsed.meta?.updatedAt ?? Date.now(),
-        day: Number(parsed.meta?.day ?? parsed.state?.day ?? 1),
-        population: Number(parsed.meta?.population ?? parsed.state?.townies?.length ?? 0),
-        gold: Number(parsed.meta?.gold ?? Math.floor(parsed.state?.resources?.gold ?? 0)),
-        happiness: Number(parsed.meta?.happiness ?? Math.round(parsed.state?.economy?.happiness ?? 75)),
-        syncStatus: 'local',
-        byteSize: payloadGz.length,
-      };
-      await putSaveRecord({ slotId, meta, payloadGz });
-      localStorage.removeItem(key);
-    } catch (err) {
-      console.warn(`Failed to migrate legacy save ${slotId}:`, err);
     }
-  }
+  })();
+  return migrationPromise;
 }

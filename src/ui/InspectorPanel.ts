@@ -49,6 +49,7 @@ import {
   getTile,
 } from '../world/WorldMap';
 import type { HudCallbacks } from './HudController';
+import { escapeHtml } from './escapeHtml';
 
 export interface InspectorPanelDeps {
   el: <T extends HTMLElement = HTMLElement>(id: string) => T;
@@ -129,7 +130,7 @@ export class InspectorPanel {
 
       this.revealInspector(panel);
 
-      let detailsHtml = `<div class="insp-row"><span>狀態</span><strong>${b.statusText}</strong></div>`;
+      let detailsHtml = `<div class="insp-row"><span>狀態</span><strong>${escapeHtml(b.statusText)}</strong></div>`;
 
       if (b.isOnFire) {
         const fp = Math.min(100, Math.round(b.fireProgress ?? 0));
@@ -206,7 +207,7 @@ export class InspectorPanel {
                 .join('');
               return `
                 <div class="insp-slot-block">
-                  <span style="color:var(--parchment-dim);font-size:10px">👷 崗位 ${idx + 1} (${wObj ? wObj.name : '待補'})</span>
+                  <span style="color:var(--parchment-dim);font-size:10px">👷 崗位 ${idx + 1} (${wObj ? escapeHtml(wObj.name) : '待補'})</span>
                   <div class="insp-recipe-pills">${pills}</div>
                 </div>
               `;
@@ -646,11 +647,11 @@ export class InspectorPanel {
 
       const html = `
         <div class="insp-header">
-          <span>🧑 居民：${t.name}</span>
+          <span>🧑 居民：${escapeHtml(t.name)}</span>
           <button class="insp-close" id="insp-close-btn">✕</button>
         </div>
         <div class="insp-row"><span>身分／職業</span><strong>${role}</strong></div>
-        <div class="insp-row"><span>目前行動</span><strong>${getTownieStateLabel(t)}</strong></div>
+        <div class="insp-row"><span>目前行動</span><strong>${escapeHtml(getTownieStateLabel(t))}</strong></div>
         <div class="insp-row"><span>健康狀況</span><strong style="color:${t.isSick ? '#fca5a5' : '#86efac'}">${t.isSick ? `🤒 生病第 ${(t.sickDays ?? 0) + 1} 天（醫館/草藥/休養可痊癒）` : (t.herbShieldDays ?? 0) > 0 ? '🌿 藥草養生中' : '✨ 健康'}</strong></div>
         <div class="insp-row"><span>手執物資</span><strong>${carryingStr}</strong></div>
         <div class="insp-row"><span>飢餓度</span><strong>${Math.round(t.hunger)}%</strong></div>

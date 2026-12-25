@@ -1,5 +1,17 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v3.6.1 (全專案架構健檢、大圖效能躍升、併發/資安加固與 PWA 主包瘦身)
+- **Phase A — 資安、型別、併發與架構整併**:
+  - **XSS 修復與防禦縱深**：`SettingsModal.ts` 補上 `escapeHtml(cloudUser.displayName)`；`InspectorPanel.ts`、`WorkforceModal.ts`、`HotspotModal.ts` 對 `statusText`、居民名稱與熱點字串統一補齊 `escapeHtml()`。
+  - **零循環相依與零 `any`**：打破全專案唯一循環相依 `EconomyMorale.ts ⇄ EconomyWeatherAndTax.ts`（純狀態函式 `applyTaxRatePct`/`applyTaxLevel` 留駐子模組，含民心重算與事件廣播之 `setTaxRatePct`/`setTaxLevel` 上提至 `EconomySystem.ts`）；消除 `EventBus.ts` 最後一處 `<any>`（改 `Listener<unknown>` 並改為快照陣列 `[...set]` 迭代防回呼途中退訂漏發）。
+  - **消除重複實作**：抽出泛型 `src/core/MinHeap.ts` 供 `Pathfinder.ts`（3 組實例）與 `IsoSort.ts` 共用；刪除 `LogisticsManager.ts` 重複之 `absorbSelfUpgradeMaterials`（統一 re-export 自 `BuildingUpgradeAndGrowth.ts` 並於歸零時 `delete` 鍵值）；`TownieTasks.ts` 與 `TownieLifeHandlers.ts` 統一共用 `FOOD_EAT_ORDER`。
+  - **存檔／雲端／PWA 更新併發與競態修復**：`LocalStore.ts` 於 IDB 開啟失敗時重置 `dbPromise`、寫入成功（`tx.oncomplete`）後才更新 `memoryStore`，並以 `migrationPromise` 防止併發遷移競態；`SaveManager.ts` 讓 `clearAllSaves()` 透過 `runWithSlotLock` 序列化全 6 槽位，並新增 `15s` TTL `cloudMetasCache`（於所有異動與登入狀態切換時自動失效）；`CloudSync.ts` 改為非阻塞登入回呼並掛接 `getRedirectResult()` 錯誤記錄；`UpdateManager.ts` 等待 SW `controllerchange`（1500ms 保底）再 `location.reload()`；`SaveModal.ts` 加入 `saveModalRenderSeq` / `isConnected` 防護並將存檔／同步後的 6 次併發 `listAllSlotMeta()` 改為單次批次列更新；`HudController.ts` 新增 `continueReqSeq`、`modalRenderSeq` 與 `dispose()` 生命週期清理。
+- **Phase B — `160×160` 大圖效能、記憶體防護與 PWA 懶載分包**:
+  - **模擬熱點優化**：`EconomyMorale.ts` 新增 `WeakMap` 道路快取與單趟居民／病患統計；`BuildingUpgradeAndGrowth.ts` 新增 `WeakMap` 森林地塊索引快取（消除每 tick 掃描 25,600 格）；`EconomySystem.ts` 將 `tickEconomy` 內 `recalculateTargetHappiness` 節流至每 10 tick 一次（換日與調稅仍即時重算）；`main.ts` 單幀建構一次 `SimIndex` 供 `tickTownies` 與 `tickDefense` 共享並合併重複之 `terrain:dirty` 監聽。
+  - **渲染與記憶體上限**：`TerrainCache.ts` 改用整數鍵 `cy * 64 + cx`、實作 `MAX_CACHED_CHUNKS = 36` LRU 釋放上限（淘汰時歸零 canvas 寬高），並對 `mapSize >= 128` 停用 2.8 秒雙畫布跨季漸層避免大圖 OOM；`IsoRenderer.ts` 於建造預覽改用 `Map` 查詢並快取 `hitTest()` 排序陣列。
+  - **PWA 主包深度瘦身**：`HudController.ts` 將 `TradeModal`、`DefenseModal`、`SaveModal` 與 `BuildCatalogModal` 升級為動態 `import()` 懶載分包（連同既有的 `ManualModal` 與 `ChartersModal` 共 6 大懶載視窗），主包自磁碟 `521.5 kB`（Vite `484.7 kB`）降至 `452.9 kB`（Vite `422.2 kB`），單檔離線版 `dist-single/index.html` 維持完整相容。
+  - **測試穩定化與擴充**：固定 `tests/simulation.test.ts` 獵人陷阱測試野生動物位置根除偶發抖動，新增 `tests/v361_arch_and_perf.test.ts`（全套達 `106` 項測試 / `35` 套件）。
+
 ## v3.6.0 (領主典章、城鎮政令與 12 項深層系統問題修復)
 - **Royal Charters & Decrees (`src/data/charters.ts` / `src/simulation/CharterSystem.ts` / `src/ui/modals/ChartersModal.ts`)**:
   - 維持 `76` 建築 / `9` 分類 / `47` 物資；`GameState` 新增可選 `charters?: CharterState`（`unlockedIds`、`activeDecreeId`、`decreeCooldownDays`、`reliefSuspended`），`SaveManager.sanitizeLoadedState()` 自動補預設並清洗無效 ID。

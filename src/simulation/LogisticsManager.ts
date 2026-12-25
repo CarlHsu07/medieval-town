@@ -6,6 +6,7 @@ import {
   RESOURCES,
 } from './ResourceDef';
 import {
+  absorbSelfUpgradeMaterials,
   canStoreResource,
   getActiveSlotRecipes,
   getBuildingById,
@@ -14,6 +15,7 @@ import {
   getRequiredSiteMaterials,
   hasAllSiteMaterials,
 } from './BuildingSystem';
+export { absorbSelfUpgradeMaterials };
 import {
   getOperationalTradingPosts,
   getSingleTradingPostStagingCap,
@@ -157,26 +159,6 @@ export function rebalanceWorkers(state: GameState): void {
     });
     if (hasHealthyOriginal) {
       t.coverBuildingId = null;
-    }
-  }
-}
-
-export function absorbSelfUpgradeMaterials(dst: BuildingInstance): void {
-  if (!dst.isUpgrading) return;
-  if (!dst.constructionDelivered) dst.constructionDelivered = {};
-  const reqs = getRequiredSiteMaterials(dst);
-  for (const r of reqs) {
-    const curRem = r.required - r.delivered;
-    if (curRem <= 0) continue;
-    const availSelf =
-      getBufferAmount(dst.outputBuffer, r.resource) -
-      getBufferAmount(dst.reservedOut, r.resource);
-    if (availSelf > 0) {
-      const take = Math.min(curRem, availSelf);
-      addBufferAmount(dst.outputBuffer, r.resource, -take);
-      dst.constructionDelivered[r.resource] =
-        (dst.constructionDelivered[r.resource] ?? 0) + take;
-      r.delivered += take;
     }
   }
 }

@@ -7,6 +7,7 @@ import { getEffectiveTaxRatePct } from '../../simulation/EconomySystem';
 import { CHARTER_LIST } from '../../simulation/CharterSystem';
 import { getCurrentCloudUser } from '../../storage/CloudSync';
 import { AUTOSAVE_SLOT, saveAndSyncNow } from '../../storage/SaveManager';
+import { escapeHtml } from '../escapeHtml';
 import { preserveModalScroll } from './modalUtils';
 
 export interface SettingsModalDeps {
@@ -58,7 +59,7 @@ export function renderSettingsModal(
         <div class="setting-row" style="flex-direction:column;align-items:stretch;gap:8px;background:rgba(180,138,86,0.12);border-color:rgba(214,178,122,0.45)">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
             <div class="setting-title">🏰 王國政務與存檔捷徑</div>
-            <span style="font-size:11px;color:${cloudUser ? '#86efac' : '#d6b27a'}">${cloudUser ? `☁️ ${cloudUser.displayName}` : '📱 本機模式'}</span>
+            <span style="font-size:11px;color:${cloudUser ? '#86efac' : '#d6b27a'}">${cloudUser ? `☁️ ${escapeHtml(cloudUser.displayName)}` : '📱 本機模式'}</span>
           </div>
           <div class="settings-quick-grid">
             ${deps.onOpenTax ? `<button id="btn-settings-open-tax" class="btn-small btn-primary">⚖️ 稅率財政 (${taxRatePct}%)</button>` : ''}

@@ -103,11 +103,22 @@ export class UpdateManager {
         const keys = await caches.keys();
         await Promise.all(keys.map((k) => caches.delete(k)));
       }
-      if (this.swReg?.waiting) {
-        this.swReg.waiting.postMessage('SKIP_WAITING');
+      if (this.swReg?.waiting && 'serviceWorker' in navigator) {
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            navigator.serviceWorker.removeEventListener('controllerchange', finish);
+            resolve();
+          };
+          navigator.serviceWorker.addEventListener('controllerchange', finish, { once: true });
+          window.setTimeout(finish, 1500);
+          this.swReg?.waiting?.postMessage('SKIP_WAITING');
+        });
       }
     } catch {
-      // ignore
+      // ignore and reload cleanly
     }
     location.reload();
   }

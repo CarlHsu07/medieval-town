@@ -25,7 +25,7 @@ export interface GameEvents {
 type Listener<T> = (payload: T) => void;
 
 export class EventBus {
-  private listeners = new Map<keyof GameEvents, Set<Listener<any>>>();
+  private listeners = new Map<keyof GameEvents, Set<Listener<unknown>>>();
 
   on<K extends keyof GameEvents>(event: K, fn: Listener<GameEvents[K]>): () => void {
     let set = this.listeners.get(event);
@@ -33,8 +33,11 @@ export class EventBus {
       set = new Set();
       this.listeners.set(event, set);
     }
-    set.add(fn);
-    return () => set!.delete(fn);
+    const wrapped = fn as Listener<unknown>;
+    set.add(wrapped);
+    return () => {
+      set!.delete(wrapped);
+    };
   }
 
   emit<K extends keyof GameEvents>(
@@ -42,9 +45,9 @@ export class EventBus {
     ...args: GameEvents[K] extends void ? [] : [GameEvents[K]]
   ): void {
     const set = this.listeners.get(event);
-    if (!set) return;
+    if (!set || set.size === 0) return;
     const payload = args[0];
-    for (const fn of set) {
+    for (const fn of [...set]) {
       fn(payload);
     }
   }

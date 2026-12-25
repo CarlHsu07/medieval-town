@@ -19,6 +19,7 @@ import {
   checkPlacement,
   demolishAt,
   discardResource,
+  invalidateForestTileCache,
   isRoadBuildingType,
   placeBuilding,
   placeRoadBatch,
@@ -55,7 +56,12 @@ import {
   toggleRequestedResource,
 } from './simulation/TradeSystem';
 import { cancelTownieJob, tickTownies } from './simulation/TownieAI';
-import { recalculateTargetHappiness, tickEconomy } from './simulation/EconomySystem';
+import { buildSimIndex } from './simulation/SimIndex';
+import {
+  invalidateEconomyTileCache,
+  recalculateTargetHappiness,
+  tickEconomy,
+} from './simulation/EconomySystem';
 import { gridCenterToWorld, worldToGridFloat } from './world/IsoMath';
 import { getTile, getTileDepositType, isInBounds } from './world/WorldMap';
 import { planRoadPath, planWallPath } from './world/Pathfinder';
@@ -191,7 +197,6 @@ function bootstrap(): void {
   centerOnTown();
   window.addEventListener('resize', resizeCanvas);
 
-  bus.on('terrain:dirty', () => renderer.markTerrainDirty());
   bus.on('floating:spawn', ({ gx, gy, text, color }) => {
     renderer.spawnFloatingText(gx, gy, text, color);
   });
@@ -277,8 +282,9 @@ function bootstrap(): void {
       state.tick += 1;
       tickEnvironmentRegrowth(state, dt, bus);
       tickFires(state, bus, dt);
-      tickTownies(state, bus, dt);
-      tickDefense(state, bus, dt);
+      const simIndex = buildSimIndex(state);
+      tickTownies(state, bus, dt, simIndex);
+      tickDefense(state, bus, dt, simIndex);
       tickEconomy(state, bus, dt);
 
       if (state.tick % 5 === 0) {
@@ -484,6 +490,8 @@ function bootstrap(): void {
       selectedTile = null;
       clearPreview();
       renderer.markTerrainDirty();
+      invalidateEconomyTileCache(state);
+      invalidateForestTileCache(state);
       centerOnTown();
       bus.emit('selection:changed', { buildingId: null, townieId: null });
       bus.emit('hud:update');
@@ -498,6 +506,8 @@ function bootstrap(): void {
       clearPreview();
       messageLog.clear();
       renderer.markTerrainDirty();
+      invalidateEconomyTileCache(state);
+      invalidateForestTileCache(state);
       centerOnTown();
       bus.emit('selection:changed', { buildingId: null, townieId: null });
       bus.emit('hud:update');
@@ -812,6 +822,8 @@ function bootstrap(): void {
   bus.on('terrain:dirty', () => {
     renderer.markTerrainDirty();
     minimap.invalidate();
+    invalidateEconomyTileCache(state);
+    invalidateForestTileCache(state);
   });
 
   const minimapToggle = document.getElementById('btn-minimap-toggle');

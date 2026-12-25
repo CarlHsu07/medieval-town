@@ -3,6 +3,7 @@ import {
   GameState,
   isHousingBuildingType,
   ResourceType,
+  TaxLevelId,
 } from '../core/types';
 import { EventBus } from '../core/EventBus';
 import {
@@ -22,6 +23,8 @@ import {
   tickChartersDaily,
 } from './CharterSystem';
 import {
+  applyTaxLevel,
+  applyTaxRatePct,
   BASE_TAX_PER_RESIDENT,
   getTotalFoodCount,
   getSafePantryBuffer,
@@ -35,6 +38,18 @@ import { computeDailySalariesSummary, getTownHallTaxMult, tickInflationDaily } f
 export * from './economy/EconomyWeatherAndTax';
 export * from './economy/EconomyMorale';
 export * from './economy/EconomyTreasury';
+
+export function setTaxRatePct(state: GameState, bus: EventBus, pct: number): void {
+  applyTaxRatePct(state, pct);
+  recalculateTargetHappiness(state);
+  bus.emit('hud:update');
+}
+
+export function setTaxLevel(state: GameState, bus: EventBus, id: TaxLevelId): void {
+  applyTaxLevel(state, id);
+  recalculateTargetHappiness(state);
+  bus.emit('hud:update');
+}
 
 function buildResidentsCountMap(state: GameState): Map<string, number> {
   const map = new Map<string, number>();
@@ -125,7 +140,9 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
 
   state.economy.foodSatisfaction +=
     (mealScore - state.economy.foodSatisfaction) * Math.min(1, dt * 0.4);
-  recalculateTargetHappiness(state);
+  if (state.tick === 0 || state.tick % 10 === 0) {
+    recalculateTargetHappiness(state);
+  }
 
   const diff = state.economy.targetHappiness - state.economy.happiness;
   state.economy.happiness += diff * Math.min(1, dt * 0.35);

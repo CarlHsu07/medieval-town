@@ -3,7 +3,7 @@ import { EventBus } from '../../core/EventBus';
 import { SimIndex } from '../SimIndex';
 import { getBuildingById, addGoldCapped } from '../BuildingSystem';
 import { addBufferAmount } from '../LogisticsManager';
-import { FOOD_RESOURCE_KEYS } from '../economy/EconomyWeatherAndTax';
+import { FOOD_EAT_ORDER } from '../economy/EconomyWeatherAndTax';
 import { advanceAlongPath } from './TownieCommon';
 import { assignNextTask } from './TownieTasks';
 
@@ -231,7 +231,7 @@ export function handleTownieLifeState(
             state.economy.fedCountThisDay += 1;
             bus.emit('hud:update');
           } else {
-            const availFood = FOOD_RESOURCE_KEYS.find((k) => (state.resources[k] ?? 0) > 0);
+            const availFood = FOOD_EAT_ORDER.find((k) => (state.resources[k] ?? 0) > 0);
             if (availFood) {
               state.resources[availFood] = Math.max(0, (state.resources[availFood] ?? 0) - 1);
               townie.hunger = 0;

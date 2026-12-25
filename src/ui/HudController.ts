@@ -55,9 +55,8 @@ import {
 } from '../storage/CloudSync';
 import { isCloudSyncAvailable } from '../storage/FirebaseConfig';
 import { refreshResourcesModalLive, renderResourcesModal } from './modals/ResourcesModal';
-import {
-  refreshTradeModalLive,
-  renderTradeModal,
+import type {
+  refreshTradeModalLive as RefreshTradeModalLiveFn,
   TradeExpeditionSubTab,
   TradeMarketSubTab,
   TradeModalTab,
@@ -65,12 +64,9 @@ import {
 import { renderAlmanacModal } from './modals/AlmanacModal';
 import { renderHotspotModal } from './modals/HotspotModal';
 import { renderWorkforceModal } from './modals/WorkforceModal';
-import { renderSaveModal } from './modals/SaveModal';
 import { renderSettingsModal } from './modals/SettingsModal';
 import { renderLogModal, renderTaxModal } from './modals/TaxModal';
-import { renderBuildCatalogModal } from './modals/BuildCatalogModal';
 import type { ManualChapter } from './modals/ManualModal';
-import { renderDefenseModal } from './modals/DefenseModal';
 
 export interface HudCallbacks {
   getState: () => GameState;
@@ -190,6 +186,12 @@ export class HudController {
   private taxTab: 'morale' | 'fiscal' = 'fiscal';
   private dialogs: DialogManager;
   private inspector: InspectorPanel;
+  private continueReqSeq = 0;
+  private modalRenderSeq = 0;
+  private refreshTradeModalLiveFn: typeof RefreshTradeModalLiveFn | null = null;
+  private unsubCloudAuth: (() => void) | null = null;
+  private onVisibilityChange: (() => void) | null = null;
+  private onReleaseInspectorPointer: (() => void) | null = null;
 
   constructor(
     private bus: EventBus,
@@ -239,6 +241,7 @@ export class HudController {
         this.inspector.setPointerDown(false);
       }, 80);
     };
+    this.onReleaseInspectorPointer = releaseInspectorPointer;
     window.addEventListener('pointerup', releaseInspectorPointer);
     window.addEventListener('pointercancel', releaseInspectorPointer);
 
@@ -274,14 +277,14 @@ export class HudController {
     if (plankIconEl) plankIconEl.innerHTML = RESOURCES.plank.htmlIcon;
     this.refreshHomeContinueButton();
     this.refreshHomeCloudBar();
-    subscribeCloudAuth(() => {
+    this.unsubCloudAuth = subscribeCloudAuth(() => {
       this.refreshHomeCloudBar();
       void this.refreshHomeContinueButton();
       if (this.activeModal === 'save') {
         this.renderActiveModal();
       }
     });
-    document.addEventListener('visibilitychange', () => {
+    this.onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         if (this.isOnHome) {
           this.refreshHomeCloudBar();
@@ -290,8 +293,29 @@ export class HudController {
       } else if (!this.isOnHome) {
         void saveAndSyncNow(AUTOSAVE_SLOT, '自動存檔', this.cb.getState());
       }
-    });
+    };
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
     this.refresh();
+  }
+
+  dispose(): void {
+    if (this.unsubCloudAuth) {
+      this.unsubCloudAuth();
+      this.unsubCloudAuth = null;
+    }
+    if (this.onVisibilityChange) {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+      this.onVisibilityChange = null;
+    }
+    if (this.onReleaseInspectorPointer) {
+      window.removeEventListener('pointerup', this.onReleaseInspectorPointer);
+      window.removeEventListener('pointercancel', this.onReleaseInspectorPointer);
+      this.onReleaseInspectorPointer = null;
+    }
+    if (this.seasonBannerTimeout !== null) {
+      window.clearTimeout(this.seasonBannerTimeout);
+      this.seasonBannerTimeout = null;
+    }
   }
 
   private el<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -372,9 +396,12 @@ export class HudController {
   }
 
   private async refreshHomeContinueButton(): Promise<void> {
+    const reqSeq = ++this.continueReqSeq;
     const metas = await listAllSlotMeta();
+    if (reqSeq !== this.continueReqSeq) return;
     const latest = pickPreferredContinueMeta(metas);
     const btn = this.el('btn-home-continue');
+    if (!btn) return;
     if (latest) {
       const useCloud = Boolean(latest.cloudIsNewer || latest.syncStatus === 'cloud_only');
       const townLabel = (useCloud ? latest.cloudTownName : latest.townName) || latest.townName || '橡木谷鎮';
@@ -914,7 +941,7 @@ export class HudController {
             : curM
               ? (this.tradeCarts[curM.id] ??= { sell: {}, buy: {} })
               : { sell: {}, buy: {} };
-        refreshTradeModalLive(
+        this.refreshTradeModalLiveFn?.(
           content,
           state,
           activeCart,
@@ -1028,37 +1055,53 @@ export class HudController {
 
   private renderActiveModal(): void {
     const content = this.el('modal-content');
+    const reqSeq = ++this.modalRenderSeq;
     content.classList.remove('modal-wide', 'modal-fixed-height');
-    if (this.activeModal === 'build_catalog') {
-      renderBuildCatalogModal(content, {
-        getState: this.cb.getState,
-        getCategory: () => this.catalogCategory,
-        setCategory: (cat) => {
-          this.catalogCategory = cat;
-        },
-        getSearch: () => this.catalogSearch,
-        setSearch: (q) => {
-          this.catalogSearch = q;
-        },
-        isAffordableOnly: () => this.catalogAffordableOnly,
-        setAffordableOnly: (v) => {
-          this.catalogAffordableOnly = v;
-        },
-        onSelectBuilding: (type) => this.selectBuildingForBuild(type),
-        onOpenManual: () => {
-          this.manualChapter = 'buildings';
-          this.openModal('manual');
-        },
-        onClose: () => this.closeModal(),
-        onPlayClick: () => this.sound.playClick(),
-      });
-    } else if (this.activeModal === 'manual') {
+    const showLazyLoading = (title: string, msg: string) => {
       content.classList.add('modal-wide', 'modal-fixed-height');
-      content.innerHTML = `<div class="modal-header"><h3>📘 遊戲百科手冊</h3><button class="insp-close" id="modal-close-btn">✕</button></div><div class="modal-scroll-body"><div class="setting-sub" style="padding:12px">載入百科手冊中...</div></div>`;
+      content.innerHTML = `<div class="modal-header"><h3>${title}</h3><button class="insp-close" id="modal-close-btn">✕</button></div><div class="modal-scroll-body"><div class="setting-sub" style="padding:12px">${msg}</div></div>`;
       content.querySelector('#modal-close-btn')?.addEventListener('click', () => this.closeModal());
+    };
+    const showLazyError = (kind: ModalKind, errMsg: string) => {
+      if (this.activeModal !== kind || reqSeq !== this.modalRenderSeq) return;
+      const body = content.querySelector('.modal-scroll-body');
+      if (body) body.textContent = errMsg;
+    };
+
+    if (this.activeModal === 'build_catalog') {
+      showLazyLoading('🏗️ 建築總覽圖鑑', '載入建築總覽中...');
+      import('./modals/BuildCatalogModal')
+        .then(({ renderBuildCatalogModal }) => {
+          if (this.activeModal !== 'build_catalog' || reqSeq !== this.modalRenderSeq) return;
+          renderBuildCatalogModal(content, {
+            getState: this.cb.getState,
+            getCategory: () => this.catalogCategory,
+            setCategory: (cat) => {
+              this.catalogCategory = cat;
+            },
+            getSearch: () => this.catalogSearch,
+            setSearch: (q) => {
+              this.catalogSearch = q;
+            },
+            isAffordableOnly: () => this.catalogAffordableOnly,
+            setAffordableOnly: (v) => {
+              this.catalogAffordableOnly = v;
+            },
+            onSelectBuilding: (type) => this.selectBuildingForBuild(type),
+            onOpenManual: () => {
+              this.manualChapter = 'buildings';
+              this.openModal('manual');
+            },
+            onClose: () => this.closeModal(),
+            onPlayClick: () => this.sound.playClick(),
+          });
+        })
+        .catch(() => showLazyError('build_catalog', '無法載入建築總覽模組，請重新整理後再試。'));
+    } else if (this.activeModal === 'manual') {
+      showLazyLoading('📘 遊戲百科手冊', '載入百科手冊中...');
       import('./modals/ManualModal')
         .then(({ renderManualModal }) => {
-          if (this.activeModal !== 'manual') return;
+          if (this.activeModal !== 'manual' || reqSeq !== this.modalRenderSeq) return;
           renderManualModal(content, {
             getChapter: () => this.manualChapter,
             setChapter: (ch) => {
@@ -1072,11 +1115,7 @@ export class HudController {
             onPlayClick: () => this.sound.playClick(),
           });
         })
-        .catch(() => {
-          if (this.activeModal !== 'manual') return;
-          const body = content.querySelector('.modal-scroll-body');
-          if (body) body.textContent = '無法載入手冊模組，請重新整理後再試。';
-        });
+        .catch(() => showLazyError('manual', '無法載入手冊模組，請重新整理後再試。'));
     } else if (this.activeModal === 'tax') {
       renderTaxModal(
         content,
@@ -1092,18 +1131,24 @@ export class HudController {
         }
       );
     } else if (this.activeModal === 'save') {
-      renderSaveModal(content, {
-        getState: this.cb.getState,
-        setState: this.cb.setState,
-        isOnHome: () => this.isOnHome,
-        allowDelete: this.isOnHome,
-        enterGame: () => this.enterGame(),
-        onClose: () => this.closeModal(),
-        onRefreshHomeContinue: () => this.refreshHomeContinueButton(),
-        onLog: (cat, msg) => this.pushLog(cat, msg),
-        openConfirmDialog: (opts) => this.openConfirmDialog(opts),
-        openInputDialog: (opts) => this.openInputDialog(opts),
-      });
+      showLazyLoading('💾 城鎮存檔管理', '載入存檔系統中...');
+      import('./modals/SaveModal')
+        .then(({ renderSaveModal }) => {
+          if (this.activeModal !== 'save' || reqSeq !== this.modalRenderSeq) return;
+          void renderSaveModal(content, {
+            getState: this.cb.getState,
+            setState: this.cb.setState,
+            isOnHome: () => this.isOnHome,
+            allowDelete: this.isOnHome,
+            enterGame: () => this.enterGame(),
+            onClose: () => this.closeModal(),
+            onRefreshHomeContinue: () => this.refreshHomeContinueButton(),
+            onLog: (cat, msg) => this.pushLog(cat, msg),
+            openConfirmDialog: (opts) => this.openConfirmDialog(opts),
+            openInputDialog: (opts) => this.openInputDialog(opts),
+          });
+        })
+        .catch(() => showLazyError('save', '無法載入存檔模組，請重新整理後再試。'));
     } else if (this.activeModal === 'settings') {
       renderSettingsModal(content, {
         getState: this.cb.getState,
@@ -1139,21 +1184,27 @@ export class HudController {
         onLog: (cat, msg) => this.pushLog(cat, msg),
       });
     } else if (this.activeModal === 'defense') {
-      renderDefenseModal(content, {
-        getState: this.cb.getState,
-        onTogglePeaceMode: this.cb.onTogglePeaceMode,
-        onToggleAlarm: this.cb.onToggleAlarm,
-        onSetBarracksSoldierTarget: this.cb.onSetBarracksSoldierTarget,
-        onSetDefenseRallyDir: this.cb.onSetDefenseRallyDir,
-        onSetWatchtowerGarrisonMode: this.cb.onSetWatchtowerGarrisonMode,
-        onRepairAllWalls: this.cb.onRepairAllWalls,
-        onSelectBuilding: (buildingId, gx, gy) => {
-          this.cb.onPanToGrid(gx, gy);
-          this.cb.onSelectBuilding(buildingId);
-        },
-        onClose: () => this.closeModal(),
-        onPlayClick: () => this.sound.playClick(),
-      });
+      showLazyLoading('🛡️ 城防軍務總覽', '載入城防面板中...');
+      import('./modals/DefenseModal')
+        .then(({ renderDefenseModal }) => {
+          if (this.activeModal !== 'defense' || reqSeq !== this.modalRenderSeq) return;
+          renderDefenseModal(content, {
+            getState: this.cb.getState,
+            onTogglePeaceMode: this.cb.onTogglePeaceMode,
+            onToggleAlarm: this.cb.onToggleAlarm,
+            onSetBarracksSoldierTarget: this.cb.onSetBarracksSoldierTarget,
+            onSetDefenseRallyDir: this.cb.onSetDefenseRallyDir,
+            onSetWatchtowerGarrisonMode: this.cb.onSetWatchtowerGarrisonMode,
+            onRepairAllWalls: this.cb.onRepairAllWalls,
+            onSelectBuilding: (buildingId, gx, gy) => {
+              this.cb.onPanToGrid(gx, gy);
+              this.cb.onSelectBuilding(buildingId);
+            },
+            onClose: () => this.closeModal(),
+            onPlayClick: () => this.sound.playClick(),
+          });
+        })
+        .catch(() => showLazyError('defense', '無法載入城防模組，請重新整理後再試。'));
     } else if (this.activeModal === 'resources') {
       renderResourcesModal(content, {
         getState: this.cb.getState,
@@ -1177,54 +1228,59 @@ export class HudController {
         onSetSlotRecipe: this.cb.onSetSlotRecipe,
       });
     } else if (this.activeModal === 'trade') {
-      renderTradeModal(content, {
-        getState: this.cb.getState,
-        getTab: () => this.tradeTab,
-        setTab: (t) => {
-          this.tradeTab = t;
-        },
-        getMarketSubTab: () => this.tradeMarketSubTab,
-        setMarketSubTab: (st) => {
-          this.tradeMarketSubTab = st;
-        },
-        getExpeditionSubTab: () => this.tradeExpSubTab,
-        setExpeditionSubTab: (st) => {
-          this.tradeExpSubTab = st;
-        },
-        getHelpOpen: () => this.tradeHelpOpen,
-        setHelpOpen: (open) => {
-          this.tradeHelpOpen = open;
-        },
-        getSelectedMerchantId: () => this.selectedMerchantId,
-        setSelectedMerchantId: (id) => {
-          this.selectedMerchantId = id;
-        },
-        getCart: (merchantId) => (this.tradeCarts[merchantId] ??= { sell: {}, buy: {} }),
-        setCart: (merchantId, next) => {
-          this.tradeCarts[merchantId] = next;
-        },
-        onClose: () => this.closeModal(),
-        onPlayClick: () => this.sound.playClick(),
-        onExecuteCart: this.cb.onExecuteTradeCart,
-        onDispatchExpedition: this.cb.onDispatchExpedition,
-        onSetAutoRule: this.cb.onSetAutoTradeRule,
-        onToggleAutoRuleEnabled: this.cb.onToggleAutoTradeRuleEnabled,
-        onToggleRequestedResource: this.cb.onToggleRequestedResource,
-        onSetAutoExpeditionEnabled: this.cb.onSetAutoExpeditionEnabled,
-        onSetAutoExpeditionReserveGold: this.cb.onSetAutoExpeditionReserveGold,
-        onSetAutoExpeditionRule: this.cb.onSetAutoExpeditionRule,
-      });
+      showLazyLoading('🐎 商隊與遠征貿易', '載入貿易商行中...');
+      import('./modals/TradeModal')
+        .then(({ renderTradeModal, refreshTradeModalLive }) => {
+          this.refreshTradeModalLiveFn = refreshTradeModalLive;
+          if (this.activeModal !== 'trade' || reqSeq !== this.modalRenderSeq) return;
+          renderTradeModal(content, {
+            getState: this.cb.getState,
+            getTab: () => this.tradeTab,
+            setTab: (t) => {
+              this.tradeTab = t;
+            },
+            getMarketSubTab: () => this.tradeMarketSubTab,
+            setMarketSubTab: (st) => {
+              this.tradeMarketSubTab = st;
+            },
+            getExpeditionSubTab: () => this.tradeExpSubTab,
+            setExpeditionSubTab: (st) => {
+              this.tradeExpSubTab = st;
+            },
+            getHelpOpen: () => this.tradeHelpOpen,
+            setHelpOpen: (open) => {
+              this.tradeHelpOpen = open;
+            },
+            getSelectedMerchantId: () => this.selectedMerchantId,
+            setSelectedMerchantId: (id) => {
+              this.selectedMerchantId = id;
+            },
+            getCart: (merchantId) => (this.tradeCarts[merchantId] ??= { sell: {}, buy: {} }),
+            setCart: (merchantId, next) => {
+              this.tradeCarts[merchantId] = next;
+            },
+            onClose: () => this.closeModal(),
+            onPlayClick: () => this.sound.playClick(),
+            onExecuteCart: this.cb.onExecuteTradeCart,
+            onDispatchExpedition: this.cb.onDispatchExpedition,
+            onSetAutoRule: this.cb.onSetAutoTradeRule,
+            onToggleAutoRuleEnabled: this.cb.onToggleAutoTradeRuleEnabled,
+            onToggleRequestedResource: this.cb.onToggleRequestedResource,
+            onSetAutoExpeditionEnabled: this.cb.onSetAutoExpeditionEnabled,
+            onSetAutoExpeditionReserveGold: this.cb.onSetAutoExpeditionReserveGold,
+            onSetAutoExpeditionRule: this.cb.onSetAutoExpeditionRule,
+          });
+        })
+        .catch(() => showLazyError('trade', '無法載入貿易模組，請重新整理後再試。'));
     } else if (this.activeModal === 'almanac') {
       renderAlmanacModal(content, this.cb.getState(), () => this.closeModal(), {
         onOpenCharters: () => this.openModal('charters'),
       });
     } else if (this.activeModal === 'charters') {
-      content.classList.add('modal-wide', 'modal-fixed-height');
-      content.innerHTML = `<div class="modal-header"><h3>👑 領主典章與城鎮政令</h3><button class="insp-close" id="modal-close-btn">✕</button></div><div class="modal-scroll-body"><div class="setting-sub" style="padding:12px">載入典章面板中...</div></div>`;
-      content.querySelector('#modal-close-btn')?.addEventListener('click', () => this.closeModal());
+      showLazyLoading('👑 領主典章與城鎮政令', '載入典章面板中...');
       import('./modals/ChartersModal')
         .then(({ renderChartersModal }) => {
-          if (this.activeModal !== 'charters') return;
+          if (this.activeModal !== 'charters' || reqSeq !== this.modalRenderSeq) return;
           renderChartersModal(content, {
             getState: this.cb.getState,
             onUnlockCharter: this.cb.onUnlockCharter,
@@ -1233,11 +1289,7 @@ export class HudController {
             onPlayClick: () => this.sound.playClick(),
           });
         })
-        .catch(() => {
-          if (this.activeModal !== 'charters') return;
-          const body = content.querySelector('.modal-scroll-body');
-          if (body) body.textContent = '無法載入典章模組，請重新整理後再試。';
-        });
+        .catch(() => showLazyError('charters', '無法載入典章模組，請重新整理後再試。'));
     } else if (this.activeModal === 'hotspots') {
       renderHotspotModal(content, {
         getState: this.cb.getState,

@@ -78,6 +78,51 @@ export interface SanitationSummary {
   moodDelta: number;
 }
 
+interface RoadStatsCacheEntry {
+  cobbleCount: number;
+  totalRoads: number;
+  tileLen: number;
+  tick: number;
+  dirty: boolean;
+}
+
+const roadStatsCache = new WeakMap<GameState, RoadStatsCacheEntry>();
+
+export function invalidateEconomyTileCache(state: GameState): void {
+  const entry = roadStatsCache.get(state);
+  if (entry) entry.dirty = true;
+}
+
+function getRoadStatsCached(state: GameState): { cobbleCount: number; totalRoads: number } {
+  const tileLen = state.tiles.length;
+  const cached = roadStatsCache.get(state);
+  if (
+    cached &&
+    !cached.dirty &&
+    cached.tileLen === tileLen &&
+    state.tick > 0 &&
+    Math.abs(state.tick - cached.tick) < 30
+  ) {
+    return cached;
+  }
+  let cobbleCount = 0;
+  let totalRoads = 0;
+  for (let i = 0; i < tileLen; i++) {
+    const t = state.tiles[i];
+    if (t.roadTier === 2) cobbleCount += 1;
+    if (t.hasRoad || (t.roadTier ?? 0) > 0) totalRoads += 1;
+  }
+  const entry: RoadStatsCacheEntry = {
+    cobbleCount,
+    totalRoads,
+    tileLen,
+    tick: state.tick,
+    dirty: false,
+  };
+  roadStatsCache.set(state, entry);
+  return entry;
+}
+
 export function computeSanitationSummary(state: GameState): SanitationSummary {
   const pop = Math.max(1, state.townies.length);
   let smellyIndustryLoad = 0;
@@ -116,12 +161,7 @@ export function computeSanitationSummary(state: GameState): SanitationSummary {
   }
   fountainClean = Math.min(8, fountainClean);
 
-  let cobbleCount = 0;
-  let totalRoads = 0;
-  for (const t of state.tiles) {
-    if (t.roadTier === 2) cobbleCount += 1;
-    if (t.hasRoad || (t.roadTier ?? 0) > 0) totalRoads += 1;
-  }
+  const { cobbleCount, totalRoads } = getRoadStatsCached(state);
   const cobbleDrainBonus =
     cobbleCount >= 4 ? Math.min(8, Math.round(2 + (cobbleCount / Math.max(1, totalRoads)) * 6)) : 0;
 
@@ -190,13 +230,24 @@ function sumDiminishingBuildingBonus(state: GameState, type: keyof typeof BUILDI
   return Math.min(cap, total);
 }
 
-export function computeAverageHouseLevel(state: GameState): number {
+export function computeAverageHouseLevel(
+  state: GameState,
+  residentsByHome?: Map<string, number>
+): number {
   const houses = state.buildings.filter((b) => isHousingBuildingType(b.type) && b.isConstructed);
   if (houses.length === 0) return 1.0;
+  let map = residentsByHome;
+  if (!map) {
+    map = new Map<string, number>();
+    for (const t of state.townies) {
+      if (!t.homeBuildingId) continue;
+      map.set(t.homeBuildingId, (map.get(t.homeBuildingId) ?? 0) + 1);
+    }
+  }
   let weightedSum = 0;
   let totalRes = 0;
   for (const h of houses) {
-    const res = state.townies.filter((t) => t.homeBuildingId === h.id).length;
+    const res = map.get(h.id) ?? 0;
     const w = Math.max(1, res);
     weightedSum += (h.level ?? 1) * w;
     totalRes += w;
@@ -267,7 +318,15 @@ export function computeAppealBonus(state: GameState): AppealBonusSummary {
 
 export function computeDetailedMorale(state: GameState): MoraleBreakdownSnapshot {
   const pop = Math.max(1, state.townies.length);
-  const avgHouseLevel = computeAverageHouseLevel(state);
+  const residentsByHome = new Map<string, number>();
+  let sickCount = 0;
+  for (const t of state.townies) {
+    if (t.homeBuildingId) {
+      residentsByHome.set(t.homeBuildingId, (residentsByHome.get(t.homeBuildingId) ?? 0) + 1);
+    }
+    if (t.isSick) sickCount += 1;
+  }
+  const avgHouseLevel = computeAverageHouseLevel(state, residentsByHome);
   const housingExpectationPenalty = Math.round(Math.max(0, avgHouseLevel - 1) * 8);
   const demandScale = 1 + Math.max(0, avgHouseLevel - 1) * 0.3;
 
@@ -300,7 +359,6 @@ export function computeDetailedMorale(state: GameState): MoraleBreakdownSnapshot
     if (b.type === 'cathedral') hasCathedral = true;
   }
   const effectiveAging = Math.min(10, hasCathedral ? Math.floor(agingPenalty * 0.5) : agingPenalty);
-  const sickCount = state.townies.filter((t) => t.isSick).length;
   const sicknessPenalty = sickCount > 2 ? Math.min(8, (sickCount - 2) * 2) : 0;
   const sanitationPenalty = san.moodDelta < 0 ? Math.abs(san.moodDelta) : 0;
   const sanitationBonus = san.moodDelta > 0 ? san.moodDelta : 0;

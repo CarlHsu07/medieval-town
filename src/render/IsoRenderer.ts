@@ -76,6 +76,10 @@ export class IsoRenderer {
   private cachedBgGrad: CanvasGradient | null = null;
   private cachedClearH = -1;
   private cachedClearGrad: CanvasGradient | null = null;
+  private cachedHitBuildingsRef: BuildingInstance[] | null = null;
+  private cachedHitBuildingsLen = -1;
+  private cachedHitLastId = '';
+  private cachedHitSorted: BuildingInstance[] = [];
 
   setPowerSaver(enabled: boolean): void {
     this.powerSaver = enabled;
@@ -119,6 +123,10 @@ export class IsoRenderer {
     this.cachedBgH = -1;
     this.cachedClearGrad = null;
     this.cachedClearH = -1;
+    this.cachedHitBuildingsRef = null;
+    this.cachedHitBuildingsLen = -1;
+    this.cachedHitLastId = '';
+    this.cachedHitSorted = [];
     this.terrainCache.dispose();
   }
 
@@ -826,14 +834,15 @@ export class IsoRenderer {
           );
         }
 
+        const buildingById = new Map<string, BuildingInstance>();
+        for (const wb of state.buildings) buildingById.set(wb.id, wb);
+
         for (let dy = 0; dy < def.height; dy++) {
           for (let dx = 0; dx < def.width; dx++) {
             const tx = anchorPt.x + dx;
             const ty = anchorPt.y + dy;
             const t = getTile(state, tx, ty);
-            const existingB = t?.buildingId
-              ? state.buildings.find((wb) => wb.id === t.buildingId)
-              : null;
+            const existingB = t?.buildingId ? (buildingById.get(t.buildingId) ?? null) : null;
             const allowReplaceWall =
               (toolMode.buildingType === 'gatehouse' &&
                 existingB !== undefined &&
@@ -1139,10 +1148,21 @@ export class IsoRenderer {
       }
     }
 
-    const sorted = [...state.buildings].sort(
-      (a, b) => b.x + b.width + b.y + b.height - (a.x + a.width + a.y + a.height)
-    );
-    for (const b of sorted) {
+    const lastId =
+      state.buildings.length > 0 ? state.buildings[state.buildings.length - 1].id : '';
+    if (
+      this.cachedHitBuildingsRef !== state.buildings ||
+      this.cachedHitBuildingsLen !== state.buildings.length ||
+      this.cachedHitLastId !== lastId
+    ) {
+      this.cachedHitSorted = [...state.buildings].sort(
+        (a, b) => b.x + b.width + b.y + b.height - (a.x + a.width + a.y + a.height)
+      );
+      this.cachedHitBuildingsRef = state.buildings;
+      this.cachedHitBuildingsLen = state.buildings.length;
+      this.cachedHitLastId = lastId;
+    }
+    for (const b of this.cachedHitSorted) {
       const center = gridCenterToWorld(b.x + b.width * 0.5 - 0.5, b.y + b.height * 0.5 - 0.5);
       const halfW = b.width * 24;
       if (

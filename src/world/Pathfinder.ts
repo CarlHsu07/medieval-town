@@ -1,4 +1,5 @@
 import { GameState, GridPoint } from '../core/types';
+import { MinHeap } from '../core/MinHeap';
 import {
   findNearestWalkableTile,
   getTile,
@@ -14,50 +15,6 @@ const DIRS: GridPoint[] = [
   { x: 0, y: 1 },
   { x: 0, y: -1 },
 ];
-
-class MinHeap<T extends { f: number }> {
-  private items: T[] = [];
-
-  get length(): number {
-    return this.items.length;
-  }
-
-  push(item: T): void {
-    this.items.push(item);
-    let idx = this.items.length - 1;
-    while (idx > 0) {
-      const parent = (idx - 1) >> 1;
-      if (this.items[parent].f <= this.items[idx].f) break;
-      const tmp = this.items[parent];
-      this.items[parent] = this.items[idx];
-      this.items[idx] = tmp;
-      idx = parent;
-    }
-  }
-
-  pop(): T {
-    const top = this.items[0];
-    const last = this.items.pop()!;
-    if (this.items.length > 0) {
-      this.items[0] = last;
-      let idx = 0;
-      const n = this.items.length;
-      while (true) {
-        let smallest = idx;
-        const left = (idx << 1) + 1;
-        const right = left + 1;
-        if (left < n && this.items[left].f < this.items[smallest].f) smallest = left;
-        if (right < n && this.items[right].f < this.items[smallest].f) smallest = right;
-        if (smallest === idx) break;
-        const tmp = this.items[idx];
-        this.items[idx] = this.items[smallest];
-        this.items[smallest] = tmp;
-        idx = smallest;
-      }
-    }
-    return top;
-  }
-}
 
 interface PathNode {
   x: number;
@@ -173,7 +130,7 @@ export function findPathToAny(
   const epoch = sharedScratch.begin(size * size);
   const { gScore, gEpoch, cameFrom, closedEpoch } = sharedScratch;
 
-  const open = new MinHeap<PathNode>();
+  const open = new MinHeap<PathNode>((a, b) => a.f - b.f);
   open.push({ x: sx, y: sy, g: 0, f: heuristic(sx, sy) });
   gScore[startIdx] = 0;
   gEpoch[startIdx] = epoch;
@@ -351,7 +308,7 @@ export function planRoadPath(
   cameFrom[startIdx] = -1;
 
   const h = (x: number, y: number) => Math.abs(x - end.x) + Math.abs(y - end.y);
-  const open = new MinHeap<RoadNode>();
+  const open = new MinHeap<RoadNode>((a, b) => a.f - b.f);
   open.push({ x: start.x, y: start.y, dir: -1, g: 0, f: h(start.x, start.y) });
   let iter = 0;
   const maxIter = Math.min(18000, Math.max(1200, Math.round(size * size * 0.6)));
@@ -496,7 +453,7 @@ export function planWallPath(
   cameFrom[startIdx] = -1;
 
   const h = (x: number, y: number) => Math.abs(x - end.x) + Math.abs(y - end.y);
-  const open = new MinHeap<WallNode>();
+  const open = new MinHeap<WallNode>((a, b) => a.f - b.f);
   open.push({ x: start.x, y: start.y, dir: -1, g: 0, f: h(start.x, start.y) });
   let iter = 0;
   const maxIter = Math.min(14000, Math.max(1000, Math.round(size * size * 0.45)));

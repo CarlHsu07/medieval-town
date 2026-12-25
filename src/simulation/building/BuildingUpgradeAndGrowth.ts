@@ -34,7 +34,12 @@ export function absorbSelfUpgradeMaterials(b: BuildingInstance): boolean {
     const availSelf = Math.max(0, (b.outputBuffer[r.resource] ?? 0) - (b.reservedOut[r.resource] ?? 0));
     if (availSelf > 0) {
       const take = Math.min(rem, availSelf);
-      b.outputBuffer[r.resource] = Math.max(0, (b.outputBuffer[r.resource] ?? 0) - take);
+      const nextAmt = Math.max(0, (b.outputBuffer[r.resource] ?? 0) - take);
+      if (nextAmt <= 0) {
+        delete b.outputBuffer[r.resource];
+      } else {
+        b.outputBuffer[r.resource] = nextAmt;
+      }
       b.constructionDelivered[r.resource] = (b.constructionDelivered[r.resource] ?? 0) + take;
       absorbed = true;
     }
@@ -42,12 +47,56 @@ export function absorbSelfUpgradeMaterials(b: BuildingInstance): boolean {
   return absorbed;
 }
 
+interface ForestTilesCacheEntry {
+  indices: number[];
+  tileLen: number;
+  tick: number;
+  dirty: boolean;
+}
+
+const forestTilesCache = new WeakMap<GameState, ForestTilesCacheEntry>();
+
+export function invalidateForestTileCache(state: GameState): void {
+  const entry = forestTilesCache.get(state);
+  if (entry) entry.dirty = true;
+}
+
+function getForestTileIndicesCached(state: GameState): number[] {
+  const tileLen = state.tiles.length;
+  const cached = forestTilesCache.get(state);
+  if (
+    cached &&
+    !cached.dirty &&
+    cached.tileLen === tileLen &&
+    state.tick > 0 &&
+    Math.abs(state.tick - cached.tick) < 40
+  ) {
+    return cached.indices;
+  }
+  const indices: number[] = [];
+  for (let i = 0; i < tileLen; i++) {
+    if (state.tiles[i].terrain === 'forest') {
+      indices.push(i);
+    }
+  }
+  forestTilesCache.set(state, {
+    indices,
+    tileLen,
+    tick: state.tick,
+    dirty: false,
+  });
+  return indices;
+}
+
 export function tickEnvironmentRegrowth(state: GameState, dt: number, bus?: EventBus): void {
   const treeRate = getSeasonModifiers(state.season).treeRegrowMult;
   if (treeRate > 0) {
-    for (const tile of state.tiles) {
-      if (tile.terrain === 'forest' && tile.treeHealth < 100) {
-        tile.treeHealth = Math.min(100, tile.treeHealth + dt * 1.8 * treeRate);
+    const forestIndices = getForestTileIndicesCached(state);
+    const gain = dt * 1.8 * treeRate;
+    for (let i = 0; i < forestIndices.length; i++) {
+      const tile = state.tiles[forestIndices[i]];
+      if (tile && tile.terrain === 'forest' && tile.treeHealth < 100) {
+        tile.treeHealth = Math.min(100, tile.treeHealth + gain);
       }
     }
   }

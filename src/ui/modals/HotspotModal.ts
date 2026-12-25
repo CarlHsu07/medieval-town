@@ -1,5 +1,6 @@
 import { GameState } from '../../core/types';
 import { scanBuildingHotspots } from '../../simulation/BuildingSystem';
+import { escapeHtml } from '../escapeHtml';
 
 export interface HotspotModalDeps {
   getState: () => GameState;
@@ -21,8 +22,8 @@ export function renderHotspotModal(content: HTMLElement, deps: HotspotModalDeps)
             (h) => `
             <div class="hotspot-row">
               <div>
-                <strong>${h.icon} ${h.name}</strong>
-                <div style="font-size:11px;color:var(--parchment-dim)">${h.detail}</div>
+                <strong>${h.icon} ${escapeHtml(h.name)}</strong>
+                <div style="font-size:11px;color:var(--parchment-dim)">${escapeHtml(h.detail)}</div>
               </div>
               <button class="btn-small btn-primary" data-jump-id="${h.buildingId}" data-gx="${h.gx}" data-gy="${h.gy}">📍 定位</button>
             </div>

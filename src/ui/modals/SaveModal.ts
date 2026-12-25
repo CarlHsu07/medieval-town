@@ -115,7 +115,19 @@ function renderCloudBannerHtml(): string {
   `;
 }
 
+let saveModalRenderSeq = 0;
+
+function buildSlotTitleHtml(m: MergedSlotMeta | null, defaultLabel: string): string {
+  const safeLabel = escapeHtml(defaultLabel);
+  const slotTitle = m
+    ? `🏰 ${escapeHtml(m.townName || '橡木谷鎮')} · ${safeLabel}`
+    : safeLabel;
+  const badge = m ? formatSyncBadge(m) : '';
+  return `${slotTitle} ${badge}`;
+}
+
 export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps): Promise<void> {
+  const mySeq = ++saveModalRenderSeq;
   content.classList.add('modal-wide', 'modal-fixed-height');
   content.innerHTML = `
     <div class="modal-header">
@@ -130,6 +142,7 @@ export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps)
   content.querySelector('#modal-close-btn')?.addEventListener('click', deps.onClose);
 
   const metas = await listAllSlotMeta();
+  if (mySeq !== saveModalRenderSeq || !content.isConnected) return;
   const bodyEl = content.querySelector('#save-modal-body');
   if (!bodyEl) return;
 
@@ -178,17 +191,13 @@ export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps)
     const m = metas[slotId];
     const info = escapeHtml(buildSlotMetaText(m));
     const safeLabel = escapeHtml(defaultLabel);
-    const slotTitle = m
-      ? `🏰 ${escapeHtml(m.townName || '橡木谷鎮')} · ${safeLabel}`
-      : safeLabel;
-    const badge = m ? formatSyncBadge(m) : '';
     const canUploadLocal = Boolean(
       cloudUser && m && (m.syncStatus === 'local' || m.syncStatus === 'pending')
     );
     return `
       <div class="save-slot" data-slot-row="${slotId}" data-default-label="${safeLabel}">
         <div class="save-slot-info">
-          <div class="save-slot-title">${slotTitle} ${badge}</div>
+          <div class="save-slot-title">${buildSlotTitleHtml(m, defaultLabel)}</div>
           <div class="save-slot-sub">${info}</div>
         </div>
         <div class="save-slot-btns">
@@ -218,41 +227,39 @@ export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps)
     </div>
   `;
 
-  const refreshSlotRowInfoInPlace = async (slotId: string) => {
+  const refreshSlotRowsInPlace = async (slotIds: string[]) => {
     const freshMetas = await listAllSlotMeta();
+    if (mySeq !== saveModalRenderSeq || !bodyEl.isConnected) return;
     Object.assign(metas, freshMetas);
-    const m = freshMetas[slotId] ?? null;
-    const row = bodyEl.querySelector<HTMLElement>(`[data-slot-row="${slotId}"]`);
-    if (!row) return;
-    const defaultLabel = row.dataset.defaultLabel || slotId;
-    const titleEl = row.querySelector<HTMLElement>('.save-slot-title');
-    const subEl = row.querySelector<HTMLElement>('.save-slot-sub');
-    if (titleEl) {
-      const safeLabel = escapeHtml(defaultLabel);
-      const slotTitle = m
-        ? `🏰 ${escapeHtml(m.townName || '橡木谷鎮')} · ${safeLabel}`
-        : safeLabel;
-      const badge = m ? formatSyncBadge(m) : '';
-      titleEl.innerHTML = `${slotTitle} ${badge}`;
-    }
-    if (subEl) {
-      subEl.textContent = buildSlotMetaText(m);
-    }
-    const btnsEl = row.querySelector<HTMLElement>('.save-slot-btns');
-    if (btnsEl && m) {
-      if (!btnsEl.querySelector(`[data-load-slot="${slotId}"]`)) {
-        const loadBtn = document.createElement('button');
-        loadBtn.className = 'btn-small btn-primary';
-        loadBtn.dataset.loadSlot = slotId;
-        loadBtn.textContent = '讀檔';
-        loadBtn.addEventListener('click', () => handleLoadClick(slotId));
-        btnsEl.appendChild(loadBtn);
+    for (const slotId of slotIds) {
+      const m = freshMetas[slotId] ?? null;
+      const row = bodyEl.querySelector<HTMLElement>(`[data-slot-row="${slotId}"]`);
+      if (!row) continue;
+      const defaultLabel = row.dataset.defaultLabel || slotId;
+      const titleEl = row.querySelector<HTMLElement>('.save-slot-title');
+      const subEl = row.querySelector<HTMLElement>('.save-slot-sub');
+      if (titleEl) {
+        titleEl.innerHTML = buildSlotTitleHtml(m, defaultLabel);
       }
-      const uploadBtn = btnsEl.querySelector<HTMLButtonElement>(`[data-upload-slot="${slotId}"]`);
-      if (uploadBtn && m.syncStatus === 'synced') {
-        window.setTimeout(() => {
-          if (uploadBtn.isConnected) uploadBtn.remove();
-        }, 1500);
+      if (subEl) {
+        subEl.textContent = buildSlotMetaText(m);
+      }
+      const btnsEl = row.querySelector<HTMLElement>('.save-slot-btns');
+      if (btnsEl && m) {
+        if (!btnsEl.querySelector(`[data-load-slot="${slotId}"]`)) {
+          const loadBtn = document.createElement('button');
+          loadBtn.className = 'btn-small btn-primary';
+          loadBtn.dataset.loadSlot = slotId;
+          loadBtn.textContent = '讀檔';
+          loadBtn.addEventListener('click', () => handleLoadClick(slotId));
+          btnsEl.appendChild(loadBtn);
+        }
+        const uploadBtn = btnsEl.querySelector<HTMLButtonElement>(`[data-upload-slot="${slotId}"]`);
+        if (uploadBtn && m.syncStatus === 'synced') {
+          window.setTimeout(() => {
+            if (uploadBtn.isConnected) uploadBtn.remove();
+          }, 1500);
+        }
       }
     }
   };
@@ -318,9 +325,7 @@ export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps)
           ? `☁️ 已上傳 ${res.uploaded} 筆存檔，${res.failed} 筆待重試`
           : `☁️ 雲端同步完成（本次上傳 ${res.uploaded} 筆）`
       );
-      await Promise.all(
-        [AUTOSAVE_SLOT, ...MANUAL_SLOTS].map((id) => refreshSlotRowInfoInPlace(id))
-      );
+      await refreshSlotRowsInPlace([AUTOSAVE_SLOT, ...MANUAL_SLOTS]);
       setBtnDone(btn, res.failed === 0, '已同步', '部分失敗', origHtml);
       deps.onRefreshHomeContinue();
     } catch {
@@ -344,9 +349,7 @@ export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps)
           : '存檔失敗'
       );
       if (res.ok) {
-        await Promise.all(
-          [AUTOSAVE_SLOT, ...MANUAL_SLOTS].map((id) => refreshSlotRowInfoInPlace(id))
-        );
+        await refreshSlotRowsInPlace([AUTOSAVE_SLOT, ...MANUAL_SLOTS]);
       }
       setBtnDone(btn, res.ok, res.cloudSynced ? '已同步' : '已儲存', '失敗', origHtml);
       deps.onRefreshHomeContinue();
@@ -361,7 +364,7 @@ export async function renderSaveModal(content: HTMLElement, deps: SaveModalDeps)
       const ok = await pushLocalSlotToCloud(slotId);
       deps.onLog(ok ? 'info' : 'alert', ok ? '☁️ 已上傳至 Google 雲端' : '☁️ 上傳失敗，請檢查網路');
       if (ok) {
-        await refreshSlotRowInfoInPlace(slotId);
+        await refreshSlotRowsInPlace([slotId]);
       }
       setBtnDone(btn, ok, '已上傳', '失敗', origHtml);
     });

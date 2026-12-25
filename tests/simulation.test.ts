@@ -826,6 +826,20 @@ describe('v2.0.0 Mineral Deposits, Multi-Recipe Smelting/Mining, Pottery Preserv
     assert.equal(placeBuilding(hs, bus, 'hunter_lodge', 10, 14), true);
     const lodge = hs.buildings.find((b) => b.type === 'hunter_lodge')!;
     completeBuildingConstruction(hs, bus, lodge);
+    hs.wildlife = [
+      {
+        id: 'test_deer_near_lodge',
+        species: 'deer',
+        x: 12,
+        y: 14,
+        prevX: 12,
+        prevY: 14,
+        targetX: 12,
+        targetY: 14,
+        waitTimer: 99,
+        facing: 1,
+      },
+    ];
     for (let i = 0; i < 480; i++) {
       tickEnvironmentRegrowth(hs, 0.1);
       tickTownies(hs, bus, 0.1);
@@ -2278,6 +2292,7 @@ import './v32_fixes_and_refactor.test';
 import './v34_decor_and_walls.test';
 import './v35_military_ux_and_fixes.test';
 import './v36_charters_and_fixes.test';
+import './v361_arch_and_perf.test';
 
 
 
