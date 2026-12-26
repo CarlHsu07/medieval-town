@@ -27,20 +27,21 @@ export class BuildingThumbnails {
   }
 
   private bakeRoadThumb(isCobble: boolean): string | null {
-    const size = 48;
+    const size = 96;
     const c = document.createElement('canvas');
     c.width = size;
     c.height = size;
     const ctx = c.getContext('2d');
     if (!ctx) return null;
-    ctx.imageSmoothingEnabled = false;
+    ctx.scale(2, 2);
+    ctx.imageSmoothingEnabled = true;
 
     const cx = 24;
     const cy = 26;
     // Isometric grass base diamond
     ctx.fillStyle = '#5c8c3a';
     ctx.strokeStyle = '#2d4a1b';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.moveTo(cx, cy - 13);
     ctx.lineTo(cx + 21, cy);
@@ -130,8 +131,8 @@ export class BuildingThumbnails {
 
     const cropW = maxX - minX + 1;
     const cropH = maxY - minY + 1;
-    const outSize = 48;
-    const pad = 3;
+    const outSize = 96;
+    const pad = 6;
     const avail = outSize - pad * 2;
     const scale = Math.min(avail / cropW, avail / cropH);
     const dw = Math.max(1, Math.round(cropW * scale));
@@ -144,7 +145,7 @@ export class BuildingThumbnails {
     out.height = outSize;
     const octx = out.getContext('2d');
     if (!octx) return null;
-    octx.imageSmoothingEnabled = scale < 0.7;
+    octx.imageSmoothingEnabled = (sprite.scale ?? 1) > 1 || scale < 0.85;
     octx.drawImage(src, minX, minY, cropW, cropH, dx, dy, dw, dh);
     return out.toDataURL('image/png');
   }

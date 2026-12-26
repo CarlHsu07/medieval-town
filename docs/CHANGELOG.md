@@ -1,5 +1,17 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v4.1.0 (全 60 座核心建築 2× HD 實景外觀全面重繪)
+- **2× HD Oversampled Sprite Pipeline (`SpritePrimitives.ts` / `IsoRenderer.ts` / `IsoOverlays.ts` / `BuildingThumbnails.ts`)**:
+  - 擴充 `BakedSprite.scale?: number`、新增 `makeHdCanvas(w1x, h1x, ax1x, ay1x)` 與 `drawBakedSprite()`，以及 4 種中世紀建築材質貼圖（`brick` 紅磚、`plaster_white` 灰泥、`slate_dark` 暗板岩、`copper_roof` 銅綠屋頂）。
+  - 場景渲染器與建造幽靈預覽全面切換為 `drawBakedSprite()` 以精準 `0.5×` 世界比例繪製 2× 超取樣精靈；同步將 `BuildingThumbnails` 實景縮圖由 `48×48` 升級為 `96×96` Retina 高清採樣。
+- **Medieval Architectural Forms Library (`ArchitecturalCore.ts` / `ArchitecturalStructures.ts` / `ArchitecturalProps.ts` / `ArchitecturalForms.ts`)**:
+  - 建置可複用之 2× HD 中世紀等角建築幾何與道具庫（皆控制在 `< 700` 行零循環）：漸層材質牆面與屋瓦、荷蘭階梯山牆、圓錐石塔、穹頂磚窯、開放斜頂棚架、條紋布棚、吊臂滑輪、草坡地窖土丘、鑿山礦坑隧道與載礦鐵軌車、木欄柵、黑白乳牛／綿羊／粉豬／草編蜂箱、木桶、糧袋、貨箱、晾曬架、箭靶、輻條車輪與行會掛牌。
+- **Full Redesign of All 60 Core Buildings (0 bytes added to main chunk via `game-sprites` chunk)**:
+  - **採集、礦坑與牧場（16 座，`GatherSprites.ts`）**：鐵礦／金礦改為鑿山岩壁礦坑隧道＋礦車、採石場／陶土坑為階梯露天坑＋吊臂／晾坯架、漁夫小屋改為臨水棧橋＋漁船、乳牛／綿羊／養豬／養蜂／藥草園／葡萄園／伐木／鋸木／獵人／農田／堆肥場全面呈現寫實特色地貌與動物。
+  - **飲食、工藝與鍛冶窯爐（23 座，`FoodWorkshopSprites.ts` / `CraftWorkshopSprites.ts` / `ForgeKilnSprites.ts` ＋ `IndustrySprites.ts` Barrel）**：風車高石塔四帆葉、麵包坊穹頂磚爐、釀酒銅鍋／葡萄壓榨機、起司坊起司輪架、肉鋪／裁縫／鞋匠條紋雨棚、燻肉高塔、鞣革浸池與撐皮架、製車坊大車輪、蠟燭坊浸蠟輪、肥皂坊起泡大鍋、鐵匠開放熔爐鐵砧、熔煉高爐、炭窯／陶窯穹頂窯爐、金匠階梯山牆、箭矢坊靶場、軍械庫全身板甲架。
+  - **倉儲、商貿與市政地標（21 座，`StorageAndTradeSprites.ts` / `CivicLandmarkSprites.ts` ＋ `CivicSprites.ts` Barrel）**：倉庫吊臂、穀倉圓筒石塔、地窖草坡土丘、金庫鐵閘雙火盆、度支署荷蘭階梯山牆與天平、市集三彩棚、驛站白色蓬布馬車、酒館 L 形都鐸啤酒花園、市政廳鐘樓、教堂與大教堂雙塔玫瑰窗、公共澡堂銅綠圓頂熱泉池、醫館紅十字、藥草鋪、消防塔銅鐘、勞工營帳篷營火、石井、節慶花柱、大廣場方尖碑與馬上比武競技場。
+- **Tests**: 新增 `tests/v41_building_art.test.ts`（全套達 `131` 項測試 / `41` 套件）。
+
 ## v4.0.0 (美術大改版、UI 全面去 Emoji 化與地圖／道路建造手感徹底重構)
 - **Art Shader & Isometric Sprite Overhaul (`SpritePrimitives.ts` / `HousingSprites.ts` / `CivicSprites.ts`)**:
   - 升級底層等角像素繪畫原語，80 座建築自動享有**地面斜投軟陰影**、**屋簷遮蔽陰影（AO）與接地陰影**、**1px 受光立體轉角高光**、**屋脊至屋簷冷暖瓦片漸層**、**斜撐都鐸交叉木樑（X-bracing）**、**屋頂雕飾木山牆邊條**、**帶門檻與鐵鉸鏈的拱頂木門**、**暖光花格窗與石帽煙囪**。

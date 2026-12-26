@@ -1,6 +1,6 @@
 # 《中世紀小鎮 Medieval Town》完整技術架構與開發指南 (Architecture & Developer Spec)
 
-> 本文件整併原設計文件與 `v1.0–v4.0.0` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
+> 本文件整併原設計文件與 `v1.0–v4.1.0` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
 
 ---
 
@@ -9,10 +9,10 @@
 | 項目 | 說明 |
 | :--- | :--- |
 | **遊戲類型** | 2D 等角（2:1 Isometric）中世紀城鎮模擬經營與防衛遊戲 |
-| **技術架構** | Zero-Framework Vanilla **TypeScript**（`112` 檔全數 `< 900` 行、`0` 循環相依、`0` `any`、`0` 分層越界、嚴格 `noUnusedLocals/Parameters`）+ **HTML5 Canvas 2D** + **Vite 5**（PWA 多 chunk 分包 ＋ 6 大重型彈窗動態按需載入與模組快取：`TradeModal` / `DefenseModal` / `SaveModal` / `BuildCatalogModal` / `ManualModal` / `ChartersModal`） |
-| **核心規模** | **80 種建築（升級繪畫光影著色器＋UI 離屏實景縮圖、9 大目錄分類，含 4 座地貌特色建築與 6 種免老化裝飾造景）**、**47 種全手繪 SVG 物資**、**中世紀王國盾徽與銅雕 HUD SVG**、**統一精準落點與反縮放大準心一筆畫道路／城牆鋪設**、**平滑縮放與 85ms 慣性鏡頭**、**領主典章（8 項永久解鎖、金條消耗出口）與城鎮政令（3 項互斥切換、2 天冷卻）**、**季節慶典三選一與工匠任職熟練度（⭐熟手 +8% / 👑匠師 +16%）**、**軍事城防系統**、**64–160 格 2× 擴展地形與局部區塊失效／分塊 LRU（`36` 塊上限）3 段 LOD 無濾鏡渲染**、單幀合併 HUD 刷新與小地圖離屏道路快取、電腦版鍵盤快捷鍵與金幣／糧食日淨趨勢、選配極簡效能浮標（FPS / tick ms）、軍事／工坊自取優先物流與雙崗位輪班、自家遠征商隊與河岸碼頭協同、六大民心維度、衛生堆肥與公共澡堂、4 大專屬倉儲池、倍增金庫容量與公職薪俸制度 |
+| **技術架構** | Zero-Framework Vanilla **TypeScript**（`121` 檔全數 `< 900` 行、`0` 循環相依、`0` `any`、`0` 分層越界、嚴格 `noUnusedLocals/Parameters`）+ **HTML5 Canvas 2D** + **Vite 5**（PWA 多 chunk 分包 ＋ 6 大重型彈窗動態按需載入與模組快取：`TradeModal` / `DefenseModal` / `SaveModal` / `BuildCatalogModal` / `ManualModal` / `ChartersModal`） |
+| **核心規模** | **80 種建築（v4.1.0 全 60 座核心建築 2× HD 超取樣實景重繪＋`96×96` 高清 UI 實景縮圖、9 大目錄分類，含 4 座地貌特色建築與 6 種免老化裝飾造景）**、**47 種全手繪 SVG 物資**、**中世紀王國盾徽與銅雕 HUD SVG**、**統一精準落點與反縮放大準心一筆畫道路／城牆鋪設**、**平滑縮放與 85ms 慣性鏡頭**、**領主典章（8 項永久解鎖、金條消耗出口）與城鎮政令（3 項互斥切換、2 天冷卻）**、**季節慶典三選一與工匠任職熟練度（⭐熟手 +8% / 👑匠師 +16%）**、**軍事城防系統**、**64–160 格 2× 擴展地形與局部區塊失效／分塊 LRU（`36` 塊上限）3 段 LOD 無濾鏡渲染**、單幀合併 HUD 刷新與小地圖離屏道路快取、電腦版鍵盤快捷鍵與金幣／糧食日淨趨勢、選配極簡效能浮標（FPS / tick ms）、軍事／工坊自取優先物流與雙崗位輪班、自家遠征商隊與河岸碼頭協同、六大民心維度、衛生堆肥與公共澡堂、4 大專屬倉儲池、倍增金庫容量與公職薪俸制度 |
 | **部署模式** | 1) PWA 靜態站台（`dist/` + `sw.js` + `version.json`，含 `vendor-firestore` / `vendor-firebase-core` / `game-sprites` ＋ 6 大懶載彈窗分包，主包 `< 490 kB`）<br/>2) 單檔離線版（`dist-single/index.html` via `vite-plugin-singlefile`） |
-| **品質把關** | `128` 項無頭模擬整合測試（`40` 測試套件 `node:test`）、嚴格型別檢查（`tsc --noEmit` 含 `noUnusedLocals/Parameters` ＋ `npm run typecheck:tests`）、`0` 循環 / `0` `any` / `0` 分層越界靜態檢核、`390×844` 行動端＋`1440×900` 電腦端雙視口 Playwright E2E 驗證 |
+| **品質把關** | `131` 項無頭模擬整合測試（`41` 測試套件 `node:test`）、嚴格型別檢查（`tsc --noEmit` 含 `noUnusedLocals/Parameters` ＋ `npm run typecheck:tests`）、`0` 循環 / `0` `any` / `0` 分層越界靜態檢核、`390×844` 行動端＋`1440×900` 電腦端雙視口 Playwright E2E 驗證 |
 
 ---
 
@@ -103,19 +103,21 @@ medieval-town/
 │   ├── render/
 │   │   ├── TerrainCache.ts     # 16×16 分塊離屏地表快取（整數鍵、局部 markDirty(gx, gy)、36 塊 LRU 上限；<=96 保留 2.8s 季節漸層，>=128 關閉雙畫布防 OOM）
 │   │   ├── sprites/
-│   │   │   ├── SpritePrimitives.ts       # 基礎等角方塊、人物、窗戶/煙囪與繪圖輔助原語（單一權威來源）
+│   │   │   ├── SpritePrimitives.ts       # 基礎等角繪圖原語、2× HD makeHdCanvas / drawBakedSprite 與 13 種中世紀材質
+│   │   │   ├── ArchitecturalForms.ts     # Barrel：匯出 ArchitecturalCore / ArchitecturalStructures / ArchitecturalProps（2× HD 造型與道具原語）
 │   │   │   ├── HousingSprites.ts         # 民宅與工地貼圖烘焙
-│   │   │   ├── GatherSprites.ts          # 農林漁牧、礦場與堆肥貼圖烘焙
-│   │   │   ├── IndustrySprites.ts        # 加工坊、冶煉與工藝貼圖烘焙
-│   │   │   ├── CivicSprites.ts           # 倉儲、宗教、慶典、市政與服務設施貼圖烘焙
+│   │   │   ├── GatherSprites.ts          # 16 座採集、鑿山礦坑、露天採石／陶土坑、棧橋與牧場 2× HD 重繪
+│   │   │   ├── IndustrySprites.ts        # Barrel：轉接 FoodWorkshopSprites / CraftWorkshopSprites / ForgeKilnSprites（23 座工坊 2× HD 重繪）
+│   │   │   ├── CivicSprites.ts           # Barrel：轉接 StorageAndTradeSprites / CivicLandmarkSprites（21 座倉儲商貿與市政地標 2× HD 重繪）
 │   │   │   ├── DecorSprites.ts           # 花圃/樹籬/路燈/旗門/雙幀石雕噴泉/英雄石像貼圖烘焙
 │   │   │   ├── TerrainBuildingSprites.ts # 河岸碼頭/水車灌溉站/烽火台/邊境哨站貼圖烘焙
 │   │   │   ├── EntitySprites.ts          # 樹木、居民、礦脈、野生動物、貨物包與火焰貼圖烘焙
 │   │   │   └── MilitarySprites.ts        # 4-bit 自動連通木柵/石牆、城門/兵營/箭塔、3 兵種士兵與 4 種山賊（含攻城工兵）精繪
+│   │   ├── BuildingThumbnails.ts         # 80 座建築 96×96 Retina 實景縮圖離屏裁切快取
 │   │   ├── SpriteBank.ts       # 80 種建築、16×2 城牆連通變體、47 種包裹與士兵／山賊貼圖快取門面
 │   │   ├── IsoParticles.ts     # 炊煙、季節氣候粒子、弓箭投射物與浮動回饋文字生命週期管理
-│   │   ├── IsoOverlays.ts      # 建築幽靈預覽、道路/牆線規劃疊層、保護/灌溉半徑圈與地塊外框繪製
-│   │   ├── IsoRenderer.ts      # 3 段縮放 LOD 場景組裝（去 ctx.filter、預烘焙暖光、快取 wallTileSet 與 hitTest）
+│   │   ├── IsoOverlays.ts      # 建築幽靈預覽（支援 drawBakedSprite 2× HD 縮繪）、道路/牆線規劃疊層與反縮放大準心
+│   │   ├── IsoRenderer.ts      # 3 段縮放 LOD 場景組裝（2× HD drawBakedSprite、去 ctx.filter、預烘焙暖光、快取 wallTileSet 與 hitTest）
 │   │   └── MiniMap.ts          # 等角螢幕對齊小地圖（道路併入離屏地表快取、靜止 12 FPS 節流、含軍防藍點與敵襲脈衝紅點）
 │   ├── input/
 │   │   ├── PointerManager.ts   # 觸控/滑鼠手勢（透過 PointerViewportAdapter 介面注入，零跨層依賴 render/world）
@@ -136,7 +138,7 @@ medieval-town/
 │       ├── HudController.ts       # 精簡 HUD 頂部列（單幀 rAF 合併刷新、快取快捷列節點、日淨趨勢提示、選配效能浮標）與子控制器協調門面
 │       └── modals/                # 固定高度可捲動視窗模組（TradeModal 下轄 trade/ 5 個子視圖模組；WorkforceModal 支援工匠徽章與一鍵喚醒）
 └── tests/
-    ├── simulation.test.ts               # 主整合測試入口（39 個測試套件 / 125 項測試）
+    ├── simulation.test.ts               # 主整合測試入口（41 個測試套件 / 131 項測試）
     ├── v3_defense_and_shifts.test.ts    # v3.0.0 軍防循環、雙人輪班、背景升級、160×160 地圖與舊檔和平遷移
     ├── v31_logistics_upgrade_sync.test.ts # v3.1.0 保留量對帳、軍事自取、IsoSort 與雲端同步
     ├── v32_fixes_and_refactor.test.ts   # v3.2.0 礦脈往返、併發序列化、異常清洗、XSS、敵襲戰果與 SimIndex
@@ -147,7 +149,9 @@ medieval-town/
     ├── v362_phase_c_modular.test.ts     # v3.6.2 Phase C Barrel 完整度、IsoParticles 與 PointerViewportAdapter
     ├── v37_terrain_buildings.test.ts    # v3.7.0 河岸碼頭、水車灌溉、烽火台、邊境哨站與地貌成就測試
     ├── v38_endgame_and_polish.test.ts   # v3.8.0 攻城工兵、外交買路、工匠熟練度、換季慶典三選一、存檔清洗與錯誤轉譯測試
-    └── v39_perf_and_fixes.test.ts       # v3.9.0 和平撤退不計戰績、破牆同步 SimIndex、養蜂場慶典、傷兵退避回復與局部髒化／日淨趨勢測試
+    ├── v39_perf_and_fixes.test.ts       # v3.9.0 和平撤退不計戰績、破牆同步 SimIndex、養蜂場慶典、傷兵退避回復與局部髒化／日淨趨勢測試
+    ├── v40_art_and_controls.test.ts     # v4.0.0 唯一落點錨點、平滑縮放與慣性、47 物資與 9 分類 SVG 驗證
+    └── v41_building_art.test.ts         # v4.1.0 2× HD 烘焙與等比縮繪、新材質色票與 60 座重繪建築 Barrel 完整性測試
 ```
 
 ---

@@ -21,6 +21,7 @@ import { RoadPlanResult } from '../world/Pathfinder';
 import { BUILDINGS } from '../simulation/ResourceDef';
 import { checkPlacement, isRoadBuildingType } from '../simulation/BuildingSystem';
 import { SpriteBank } from './SpriteBank';
+import { drawBakedSprite } from './sprites/SpritePrimitives';
 
 export interface BuildPreviewState {
   buildingAnchor: GridPoint | null;
@@ -631,11 +632,7 @@ export function drawBuildingPlacementPreview(
     const wPos = gridToWorld(anchorPt.x, anchorPt.y);
     ctx.save();
     ctx.globalAlpha = check.ok ? 0.78 : 0.52;
-    ctx.drawImage(
-      ghostSprite.canvas,
-      Math.round(wPos.x - ghostSprite.anchorX),
-      Math.round(wPos.y - ghostSprite.anchorY)
-    );
+    drawBakedSprite(ctx, ghostSprite, wPos.x, wPos.y);
     ctx.restore();
   }
 

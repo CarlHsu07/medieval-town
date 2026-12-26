@@ -2,11 +2,17 @@ export interface BakedSprite {
   canvas: HTMLCanvasElement;
   anchorX: number;
   anchorY: number;
+  /** Oversampling scale factor (1 = standard, 2 = 2x HD sprite rendered at 0.5x world scale). */
+  scale?: number;
 }
 
 export type TextureKind =
   | 'stone'
   | 'timber'
+  | 'brick'
+  | 'plaster_white'
+  | 'slate_dark'
+  | 'copper_roof'
   | 'shingle_red'
   | 'shingle_orange'
   | 'shingle_green'
@@ -23,7 +29,7 @@ export function hash2d(x: number, y: number): number {
 
 const SHADE_CACHE = new Map<string, string>();
 
-function shadeHex(hex: string, factor: number): string {
+export function shadeHex(hex: string, factor: number): string {
   if (hex.length !== 7 || hex[0] !== '#') return hex;
   const key = `${hex}_${Math.round(factor * 100)}`;
   const cached = SHADE_CACHE.get(key);
@@ -46,6 +52,70 @@ export function makeCanvas(
   const ctx = canvas.getContext('2d')!;
   ctx.imageSmoothingEnabled = false;
   return { canvas, ctx };
+}
+
+/**
+ * Creates a 2x HD oversampled offscreen canvas pre-scaled by 2x so callers draw in logical 1x world units
+ * while achieving 4x pixel density on Retina displays and crisp 96x96 UI thumbnails.
+ */
+export function makeHdCanvas(
+  w1x: number,
+  h1x: number,
+  ax1x: number,
+  ay1x: number
+): {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  ax: number;
+  ay: number;
+  finish: () => BakedSprite;
+} {
+  const scale = 2;
+  const canvas = document.createElement('canvas');
+  canvas.width = w1x * scale;
+  canvas.height = h1x * scale;
+  const ctx = canvas.getContext('2d')!;
+  ctx.scale(scale, scale);
+  ctx.imageSmoothingEnabled = true;
+  return {
+    canvas,
+    ctx,
+    ax: ax1x,
+    ay: ay1x,
+    finish: () => ({
+      canvas,
+      anchorX: ax1x * scale,
+      anchorY: ay1x * scale,
+      scale,
+    }),
+  };
+}
+
+export function drawBakedSprite(
+  ctx: CanvasRenderingContext2D,
+  sprite: BakedSprite,
+  worldX: number,
+  worldY: number
+): void {
+  const sc = sprite.scale ?? 1;
+  if (sc <= 1) {
+    ctx.drawImage(
+      sprite.canvas,
+      Math.round(worldX - sprite.anchorX),
+      Math.round(worldY - sprite.anchorY)
+    );
+    return;
+  }
+  const prevSmooth = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(
+    sprite.canvas,
+    Math.round(worldX - sprite.anchorX / sc),
+    Math.round(worldY - sprite.anchorY / sc),
+    sprite.canvas.width / sc,
+    sprite.canvas.height / sc
+  );
+  ctx.imageSmoothingEnabled = prevSmooth;
 }
 
 export function fillPixelPoly(
@@ -224,6 +294,34 @@ export function textureColor(
       if (bundle) return shade === 'dark' ? '#876116' : '#ad8022';
       if (shade === 'dark') return streak ? '#9c731c' : '#b58724';
       return streak ? '#cfa12f' : n > 0.55 ? '#ecc354' : '#dbb03c';
+    }
+    case 'brick': {
+      const row = Math.floor(y / 3);
+      const sx = x + (row % 2) * 3;
+      const mortar = y % 3 === 0 || sx % 6 === 0;
+      if (mortar) return shade === 'dark' ? '#4a3830' : '#735c50';
+      const tone = hash2d(Math.floor(sx / 6), row);
+      if (shade === 'dark') return tone > 0.6 ? '#7f3326' : tone > 0.3 ? '#6d2a1e' : '#5e2319';
+      return tone > 0.65 ? '#b84b36' : tone > 0.3 ? '#a13e2c' : '#8e3525';
+    }
+    case 'plaster_white': {
+      if (shade === 'dark') return n > 0.72 ? '#d1c7b8' : n > 0.3 ? '#c4baa8' : '#b7ac9a';
+      return n > 0.75 ? '#faf4e8' : n > 0.3 ? '#f0e7d6' : '#e4dac7';
+    }
+    case 'slate_dark': {
+      const r = Math.floor(y / 3);
+      const sx = x + (r % 2) * 2;
+      const seam = y % 3 === 0 || sx % 4 === 0;
+      if (seam) return shade === 'dark' ? '#1a2029' : '#26303d';
+      const tip = y % 3 === 1;
+      if (shade === 'dark') return tip ? '#3c4959' : n > 0.5 ? '#313c4a' : '#28313d';
+      return tip ? '#5c6d82' : n > 0.55 ? '#4c5c70' : '#3f4d5e';
+    }
+    case 'copper_roof': {
+      const rib = x % 4 === 0;
+      if (rib) return shade === 'dark' ? '#244d47' : '#326b62';
+      if (shade === 'dark') return n > 0.6 ? '#3a7a6e' : '#2f665c';
+      return n > 0.65 ? '#5cb3a0' : n > 0.3 ? '#4a9b8a' : '#3d8576';
     }
   }
 }

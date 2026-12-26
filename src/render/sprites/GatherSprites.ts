@@ -1,426 +1,754 @@
+import { BakedSprite, makeHdCanvas } from './SpritePrimitives';
 import {
-  BakedSprite,
-  hash2d,
-  makeCanvas,
-  fillPixelPoly,
-  isoPt,
-  drawPixelIsoBox,
-  drawPixelGableRoof,
-  drawGroundPad,
-  drawPixelDoor,
-} from './SpritePrimitives';
+  drawBarrelCluster,
+  drawCourtyardFence,
+  drawDryingFrame,
+  drawHdBox,
+  drawHdChimney,
+  drawHdDoor,
+  drawHdGableRoof,
+  drawHdGroundPad,
+  drawHdWindow,
+  drawLeanToCanopy,
+  drawLivestock,
+  drawMineShaft,
+  drawSackPile,
+  drawWoodPile,
+  poly,
+  pt,
+} from './ArchitecturalForms';
 
 export function bakeWoodcutter(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(76, 80);
-  const ax = 38;
-  const ay = 40;
+  const hd = makeHdCanvas(92, 92, 46, 52);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 1, 1, '#9b8358', '#7d6641');
 
-  drawGroundPad(ctx, ax, ay, 1, 1, 'rgba(88,68,42,0.5)', 'rgba(70,52,32,0.35)');
-  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.16, 0.68, 0.68, 0, 13, 'wood');
-  drawPixelGableRoof(ctx, ax, ay, 0.14, 0.14, 0.72, 0.72, 12, 11, 'shingle_green', 'wood');
+  // Rustic log cabin at back-left
+  drawHdBox(ctx, ax, ay, 0.08, 0.08, 0.56, 0.54, 0, 15, 'wood');
+  drawHdGableRoof(ctx, ax, ay, 0.08, 0.08, 0.56, 0.54, 15, 11, 'brown', 'wood', 'x');
+  drawHdChimney(ctx, ax, ay, 0.16, 0.12, 22, 8, false, false);
+  drawHdDoor(ctx, ax, ay, 0.34, 0.62, 0, 6.5, 10, 'left', false);
 
-  // Stacked logs beside cabin
-  const st = isoPt(ax, ay, 0.25, 0.88, 0);
-  for (let i = 0; i < 3; i++) {
-    ctx.fillStyle = '#2b180b';
-    ctx.fillRect(st[0] - 6 + i * 3, st[1] - 3, 4, 4);
-    ctx.fillStyle = '#c4935a';
-    ctx.fillRect(st[0] - 5 + i * 3, st[1] - 2, 2, 2);
-  }
-  ctx.fillStyle = '#2b180b';
-  ctx.fillRect(st[0] - 4, st[1] - 6, 4, 4);
-  ctx.fillStyle = '#d4a76a';
-  ctx.fillRect(st[0] - 3, st[1] - 5, 2, 2);
+  // Stacked firewood log pyramid at front-right
+  const [px, py] = pt(ax, ay, 0.72, 0.38, 0);
+  drawWoodPile(ctx, px, py + 2, false);
 
-  return { canvas, anchorX: ax, anchorY: ay };
+  // Prominent chopping stump + embedded steel axe in front yard
+  const [sx, sy] = pt(ax, ay, 0.42, 0.82, 0);
+  ctx.fillStyle = '#6c4220';
+  ctx.strokeStyle = '#23150b';
+  ctx.lineWidth = 0.8;
+  ctx.fillRect(sx - 4.5, sy - 5, 9, 6);
+  ctx.strokeRect(sx - 4.5, sy - 5, 9, 6);
+  ctx.fillStyle = '#e2be84';
+  ctx.beginPath();
+  ctx.ellipse(sx, sy - 5, 4.5, 2.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // Axe handle & steel head
+  ctx.strokeStyle = '#8b5a2b';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(sx + 1, sy - 6);
+  ctx.lineTo(sx + 8, sy - 14);
+  ctx.stroke();
+  ctx.fillStyle = '#cbd5e1';
+  poly(ctx, [
+    [sx - 1, sy - 6],
+    [sx + 3.5, sy - 9],
+    [sx + 4.5, sy - 5.5],
+  ]);
+  ctx.fill();
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 0.7;
+  ctx.stroke();
+
+  return hd.finish();
 }
 
 export function bakeSawmill(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(136, 132);
-  const ax = 68;
-  const ay = 64;
+  const hd = makeHdCanvas(156, 146, 78, 70);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 2, 2, '#c5a676', '#a48353');
 
-  // Sawdust-covered timber yard
-  drawGroundPad(ctx, ax, ay, 2, 2, 'rgba(158,126,74,0.62)', 'rgba(128,98,54,0.52)');
+  // Sawdust mound in yard
+  const [sdx, sdy] = pt(ax, ay, 0.55, 1.55, 0);
+  ctx.fillStyle = '#e7c985';
+  ctx.beginPath();
+  ctx.ellipse(sdx, sdy, 12, 5.5, 0, 0, Math.PI * 2);
+  ctx.fill();
 
-  // Open-sided saw shed: back wood wall + sturdy corner posts (distinct from closed houses)
-  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 0.72, 1.32, 0, 18, 'wood');
-  const post1 = isoPt(ax, ay, 1.48, 0.22, 0);
-  const post2 = isoPt(ax, ay, 1.48, 1.42, 0);
-  ctx.fillStyle = '#3b2412';
-  ctx.fillRect(post1[0] - 2, post1[1] - 18, 4, 18);
-  ctx.fillRect(post2[0] - 2, post2[1] - 18, 4, 18);
+  // Back timber office + water/belt drive house
+  drawHdBox(ctx, ax, ay, 0.14, 0.14, 0.78, 0.72, 0, 20, 'wood');
+  drawHdGableRoof(ctx, ax, ay, 0.14, 0.14, 0.78, 0.72, 20, 14, 'orange', 'wood', 'x');
+  drawHdWindow(ctx, ax, ay, 0.48, 0.86, 8, 6, 6, 'left', true);
 
-  // Log on cutting trestle + metallic saw wheel under open roof
-  const saw = isoPt(ax, ay, 1.05, 0.92, 0);
-  ctx.fillStyle = '#5c3c21';
-  ctx.fillRect(saw[0] - 10, saw[1] - 5, 20, 4);
-  ctx.fillStyle = '#c4935a';
-  ctx.fillRect(saw[0] - 9, saw[1] - 4, 18, 2);
-  // Circular steel sawblade
-  ctx.fillStyle = '#475569';
-  ctx.fillRect(saw[0] - 3, saw[1] - 11, 7, 7);
-  ctx.fillStyle = '#e2e8f0';
-  ctx.fillRect(saw[0] - 2, saw[1] - 10, 5, 5);
-  ctx.fillStyle = '#1e293b';
-  ctx.fillRect(saw[0], saw[1] - 8, 1, 1);
+  // Open saw canopy with large saw trestle & spinning steel blade visible inside!
+  drawLeanToCanopy(ctx, ax, ay, 0.92, 0.16, 0.94, 0.9, 0, 18, 'brown', () => {
+    const [tx, ty] = pt(ax, ay, 1.38, 0.62, 0);
+    // Saw trestle bench
+    ctx.fillStyle = '#754924';
+    ctx.strokeStyle = '#23150b';
+    ctx.lineWidth = 0.85;
+    ctx.fillRect(tx - 16, ty - 7, 32, 4.5);
+    ctx.strokeRect(tx - 16, ty - 7, 32, 4.5);
+    // Log being sawn
+    ctx.fillStyle = '#d7ab6e';
+    ctx.fillRect(tx - 14, ty - 10.5, 26, 4);
+    ctx.strokeRect(tx - 14, ty - 10.5, 26, 4);
+    // Large gleaming circular steel saw blade
+    ctx.fillStyle = '#cbd5e1';
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(tx, ty - 9.5, 6.8, Math.PI * 1.05, Math.PI * 1.95);
+    ctx.lineTo(tx, ty - 9.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  });
 
-  // Wide overhanging timber shed roof
-  drawPixelGableRoof(ctx, ax, ay, 0.1, 0.1, 1.45, 1.4, 17, 11, 'shingle_brown', 'wood');
+  // Prominent stacks of bright golden sawn planks + raw timber logs
+  const [pl1x, pl1y] = pt(ax, ay, 1.36, 1.48, 0);
+  drawWoodPile(ctx, pl1x, pl1y, true);
+  const [pl2x, pl2y] = pt(ax, ay, 0.65, 1.35, 0);
+  drawWoodPile(ctx, pl2x, pl2y, false);
 
-  // Fresh golden stacked planks in front yard
-  const pl = isoPt(ax, ay, 1.45, 1.62, 0);
-  for (let layer = 0; layer < 4; layer++) {
-    ctx.fillStyle = '#3b2412';
-    ctx.fillRect(pl[0] - 12, pl[1] - 4 - layer * 3, 20, 4);
-    ctx.fillStyle = layer % 2 === 0 ? '#f0cf8c' : '#d4a76a';
-    ctx.fillRect(pl[0] - 11, pl[1] - 3 - layer * 3, 18, 2);
-  }
-
-  return { canvas, anchorX: ax, anchorY: ay };
+  return hd.finish();
 }
 
 export function bakeFarm(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(136, 132);
-  const ax = 68;
-  const ay = 64;
+  const hd = makeHdCanvas(156, 146, 78, 70);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 2, 2, '#998247', '#7b6633');
 
-  // Plowed fertile earth diamond
-  const earth = [
-    isoPt(ax, ay, 0.04, 0.04),
-    isoPt(ax, ay, 1.96, 0.04),
-    isoPt(ax, ay, 1.96, 1.96),
-    isoPt(ax, ay, 0.04, 1.96),
-  ];
-  fillPixelPoly(
-    ctx,
-    earth,
-    (x, y) => ((x + y * 2) % 4 === 0 ? '#5c4323' : (x + y) % 2 === 0 ? '#785a32' : '#6b4f2b'),
-    '#3d2b15'
-  );
+  // Plowed golden wheat field covering front & right 60%
+  const fT = pt(ax, ay, 0.12, 0.92);
+  const fR = pt(ax, ay, 1.9, 0.14);
+  const fB = pt(ax, ay, 1.9, 1.9);
+  const fL = pt(ax, ay, 0.12, 1.9);
+  poly(ctx, [fT, fR, fB, fL]);
+  ctx.fillStyle = '#73532d';
+  ctx.fill();
 
-  // Dense fine micro-pixel golden wheat stalks across field
-  for (let gy = 0.22; gy <= 1.82; gy += 0.22) {
-    for (let gx = 0.22; gx <= 1.82; gx += 0.22) {
-      if (gx < 1.05 && gy < 1.05) continue; // reserve for barn
-      const pt = isoPt(ax, ay, gx, gy, 0);
-      const h = 6 + Math.floor(hash2d(Math.round(gx * 10), Math.round(gy * 10)) * 3);
-      ctx.fillStyle = '#a17316';
-      ctx.fillRect(pt[0], pt[1] - h + 2, 1, h - 2);
-      ctx.fillStyle = '#eab308';
-      ctx.fillRect(pt[0], pt[1] - h, 2, 3);
-      ctx.fillStyle = '#fef08a';
-      ctx.fillRect(pt[0], pt[1] - h, 1, 1);
-    }
+  // Golden wheat crop rows with swaying stalks
+  for (let row = 0; row < 7; row++) {
+    const t = (row + 0.5) / 7;
+    const p0 = pt(ax, ay, 0.18 + t * 1.66, 0.96 - t * 0.72);
+    const p1 = pt(ax, ay, 0.18 + t * 1.66, 1.84);
+    ctx.strokeStyle = '#eab308';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(p0[0], p0[1]);
+    ctx.lineTo(p1[0], p1[1]);
+    ctx.stroke();
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(p0[0] - 1, p0[1] - 2);
+    ctx.lineTo(p1[0] - 1, p1[1] - 2);
+    ctx.stroke();
   }
 
-  // Cozy thatched barn in back corner
-  drawPixelIsoBox(ctx, ax, ay, 0.12, 0.12, 0.88, 0.88, 0, 15, 'wood');
-  drawPixelGableRoof(ctx, ax, ay, 0.1, 0.1, 0.92, 0.92, 14, 12, 'thatch', 'wood');
-  const door = isoPt(ax, ay, 0.55, 1.0, 0);
-  drawPixelDoor(ctx, door[0] - 2, door[1] - 9, 5, 8);
+  // Rustic thatched farmhouse barn at back-left
+  drawHdBox(ctx, ax, ay, 0.12, 0.12, 0.96, 0.76, 0, 17, 'timber');
+  drawHdGableRoof(ctx, ax, ay, 0.12, 0.12, 0.96, 0.76, 17, 14, 'thatch', 'timber', 'x');
+  drawHdDoor(ctx, ax, ay, 0.6, 0.88, 0, 8, 12, 'left', true);
 
-  return { canvas, anchorX: ax, anchorY: ay };
+  // Round golden hay bales & wooden fence
+  const [hx, hy] = pt(ax, ay, 1.38, 0.44, 0);
+  for (const [ox, oy] of [[-5, 2], [4, 2], [0, -3.5]] as [number, number][]) {
+    ctx.fillStyle = '#e0b443';
+    ctx.strokeStyle = '#6c4d14';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.ellipse(hx + ox, hy + oy, 5, 3.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  drawCourtyardFence(ctx, ax, ay, 0.08, 0.95, 1.84, 0.97, true);
+
+  return hd.finish();
 }
 
 export function bakeQuarry(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(136, 132);
-  const ax = 68;
-  const ay = 64;
+  const hd = makeHdCanvas(156, 148, 78, 72);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 2, 2, '#9a9387', '#7b7469');
 
-  drawGroundPad(ctx, ax, ay, 2, 2, 'rgba(105,108,112,0.6)', 'rgba(84,88,92,0.5)');
-  // Timber quarry office shed
-  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 0.95, 0.95, 0, 15, 'wood');
-  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 0.99, 0.99, 14, 11, 'shingle_brown', 'wood');
+  // Stepped terraced limestone quarry excavation pit
+  const tiers: [number, number, string][] = [
+    [0.14, 1.72, '#8b857b'],
+    [0.34, 1.34, '#706a61'],
+    [0.54, 0.96, '#57524b'],
+  ];
+  for (const [o, sz, col] of tiers) {
+    const pT = pt(ax, ay, o, o, 0);
+    const pR = pt(ax, ay, o + sz, o, 0);
+    const pB = pt(ax, ay, o + sz, o + sz, 0);
+    const pL = pt(ax, ay, o, o + sz, 0);
+    poly(ctx, [pT, pR, pB, pL]);
+    ctx.fillStyle = col;
+    ctx.fill();
+    ctx.strokeStyle = '#38332e';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    // Carved vertical cliff wall face at back edges of each terrace
+    const drop = 5;
+    poly(ctx, [pT, pR, [pR[0], pR[1] + drop], [pT[0], pT[1] + drop]]);
+    ctx.fillStyle = '#b4ada0';
+    ctx.fill();
+    poly(ctx, [pT, pL, [pL[0], pL[1] + drop], [pT[0], pT[1] + drop]]);
+    ctx.fillStyle = '#979084';
+    ctx.fill();
+  }
 
-  // Stacked cut stone blocks in yard
-  drawPixelIsoBox(ctx, ax, ay, 1.15, 0.35, 0.62, 0.55, 0, 7, 'stone', '#cbd5e1');
-  drawPixelIsoBox(ctx, ax, ay, 1.25, 1.15, 0.55, 0.55, 0, 6, 'stone', '#cbd5e1');
+  // Tall wooden A-frame quarry hoist crane lifting a cut limestone block!
+  const [cx, cy] = pt(ax, ay, 0.72, 0.65, 0);
+  ctx.strokeStyle = '#5c381a';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(cx - 12, cy + 4);
+  ctx.lineTo(cx, cy - 30);
+  ctx.lineTo(cx + 12, cy + 4);
+  ctx.moveTo(cx, cy - 30);
+  ctx.lineTo(cx + 20, cy - 34);
+  ctx.stroke();
+  // Rope & dangling cut ashlar stone block
+  ctx.strokeStyle = '#d6bc8b';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(cx + 18, cy - 33);
+  ctx.lineTo(cx + 18, cy - 12);
+  ctx.stroke();
+  drawHdBox(ctx, ax, ay, 1.15, 0.72, 0.28, 0.28, 8, 8, 'stone');
 
-  // Wooden crane hoist
-  const cr = isoPt(ax, ay, 0.55, 1.45, 0);
-  ctx.fillStyle = '#4a2e16';
-  ctx.fillRect(cr[0] - 1, cr[1] - 26, 3, 26);
-  ctx.fillRect(cr[0], cr[1] - 26, 16, 2);
-  ctx.fillStyle = '#d4a76a';
-  ctx.fillRect(cr[0] + 13, cr[1] - 24, 1, 14);
-  ctx.fillStyle = '#94a3b8';
-  ctx.fillRect(cr[0] + 10, cr[1] - 11, 7, 5);
+  // Neat stacks of dressed ashlar stone blocks on the front ledge
+  drawHdBox(ctx, ax, ay, 1.38, 1.25, 0.34, 0.3, 0, 8, 'stone');
+  drawHdBox(ctx, ax, ay, 1.0, 1.48, 0.32, 0.28, 0, 7, 'stone');
+  drawHdBox(ctx, ax, ay, 1.44, 1.3, 0.24, 0.22, 8, 6, 'stone');
 
-  return { canvas, anchorX: ax, anchorY: ay };
+  return hd.finish();
 }
 
 export function bakeFisherman(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(76, 80);
-  const ax = 38;
-  const ay = 40;
+  const hd = makeHdCanvas(92, 96, 46, 54);
+  const { ctx, ax, ay } = hd;
 
-  drawGroundPad(ctx, ax, ay, 1, 1, 'rgba(98,78,52,0.58)', 'rgba(78,60,38,0.48)');
-  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 0.72, 0.68, 0, 12, 'wood');
-  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 0.76, 0.72, 11, 10, 'shingle_blue', 'wood');
+  // Shimmering blue river cove pad on front-right + sandy bank back-left
+  drawHdGroundPad(ctx, ax, ay, 1, 1, '#3b82a6', '#255c7a', 'rgba(18,46,66,0.45)');
+  // Water highlight ripples
+  ctx.strokeStyle = 'rgba(186, 230, 253, 0.55)';
+  ctx.lineWidth = 0.9;
+  const [wx, wy] = pt(ax, ay, 0.62, 0.72, 0);
+  ctx.beginPath();
+  ctx.moveTo(wx - 10, wy);
+  ctx.lineTo(wx + 4, wy);
+  ctx.moveTo(wx - 4, wy + 4);
+  ctx.lineTo(wx + 12, wy + 4);
+  ctx.stroke();
 
-  // Fish barrel & fishing pole
-  const b = isoPt(ax, ay, 0.72, 0.86, 0);
-  ctx.fillStyle = '#2b180b';
-  ctx.fillRect(b[0] - 4, b[1] - 6, 7, 6);
-  ctx.fillStyle = '#855a32';
-  ctx.fillRect(b[0] - 3, b[1] - 5, 5, 4);
-  ctx.fillStyle = '#60a5fa';
-  ctx.fillRect(b[0] - 2, b[1] - 6, 3, 2);
+  // Wooden stilt dock pier spanning the water
+  drawHdBox(ctx, ax, ay, 0.08, 0.14, 0.84, 0.44, 3, 3.5, 'wood');
+  // Pier support pilings into water
+  ctx.strokeStyle = '#4a2e16';
+  ctx.lineWidth = 2.2;
+  for (const [gx, gy] of [[0.14, 0.58], [0.5, 0.58], [0.88, 0.58], [0.88, 0.2]] as [number, number][]) {
+    const [px, py] = pt(ax, ay, gx, gy, 0);
+    ctx.beginPath();
+    ctx.moveTo(px, py + 2);
+    ctx.lineTo(px, py - 5);
+    ctx.stroke();
+  }
 
-  return { canvas, anchorX: ax, anchorY: ay };
+  // Small reed-roofed fishing shack on back of pier
+  drawHdBox(ctx, ax, ay, 0.12, 0.12, 0.44, 0.4, 6.5, 13, 'wood');
+  drawHdGableRoof(ctx, ax, ay, 0.12, 0.12, 0.44, 0.4, 19.5, 9, 'thatch', 'wood', 'x');
+  drawHdDoor(ctx, ax, ay, 0.34, 0.52, 6.5, 5.5, 9, 'left', false);
+
+  // Hanging silver fish drying rack on pier
+  const [rx, ry] = pt(ax, ay, 0.76, 0.32, 6.5);
+  drawDryingFrame(ctx, rx, ry, 'fish');
+
+  // Moored wooden fishing rowboat bobbing beside the pier
+  const [bx, by] = pt(ax, ay, 0.54, 0.82, 0);
+  ctx.fillStyle = '#8b572a';
+  ctx.strokeStyle = '#23150b';
+  ctx.lineWidth = 0.9;
+  poly(ctx, [
+    [bx - 13, by - 1],
+    [bx - 6, by - 5.5],
+    [bx + 9, by - 3.5],
+    [bx + 13, by + 1],
+    [bx + 4, by + 4.5],
+    [bx - 9, by + 3],
+  ]);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#5c3618';
+  poly(ctx, [
+    [bx - 9, by - 0.5],
+    [bx - 4, by - 3.5],
+    [bx + 7, by - 2],
+    [bx + 3, by + 2],
+  ]);
+  ctx.fill();
+
+  return hd.finish();
 }
 
 export function bakeSheepFarm(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(136, 132);
-  const ax = 68;
-  const ay = 64;
-  drawGroundPad(ctx, ax, ay, 2, 2, '#629440', '#588738');
-  // Wooden pasture fence perimeter
-  const corners = [
-    isoPt(ax, ay, 0.08, 0.08),
-    isoPt(ax, ay, 1.92, 0.08),
-    isoPt(ax, ay, 1.92, 1.92),
-    isoPt(ax, ay, 0.08, 1.92),
-  ];
-  ctx.strokeStyle = '#5c3c21';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(corners[0][0], corners[0][1]);
-  ctx.lineTo(corners[1][0], corners[1][1]);
-  ctx.lineTo(corners[2][0], corners[2][1]);
-  ctx.lineTo(corners[3][0], corners[3][1]);
-  ctx.closePath();
-  ctx.stroke();
+  const hd = makeHdCanvas(156, 146, 78, 70);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 2, 2, '#78a549', '#5a8234');
 
-  // Shepherd barn
-  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 0.85, 0.85, 0, 14, 'wood');
-  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 0.89, 0.89, 13, 11, 'shingle_orange', 'wood');
+  // Timber shearing barn at back-left
+  drawHdBox(ctx, ax, ay, 0.14, 0.14, 0.86, 0.72, 0, 17, 'timber');
+  drawHdGableRoof(ctx, ax, ay, 0.14, 0.14, 0.86, 0.72, 17, 13, 'thatch', 'timber', 'x');
+  drawHdDoor(ctx, ax, ay, 0.56, 0.86, 0, 8, 12, 'left', false);
 
-  // Tiny fluffy pixel sheep in pasture
-  const sheepPts = [
-    isoPt(ax, ay, 1.35, 0.65),
-    isoPt(ax, ay, 0.65, 1.45),
-    isoPt(ax, ay, 1.4, 1.4),
+  // Stacked white wool bales beside barn
+  const [bx, by] = pt(ax, ay, 1.24, 0.44, 0);
+  drawSackPile(ctx, bx, by, 3, '#f5f1e6');
+
+  // Fenced meadow pasture with 5 fluffy sheep!
+  const sheepCoords: [number, number, boolean][] = [
+    [0.52, 1.4, false],
+    [0.92, 1.28, true],
+    [1.38, 1.12, false],
+    [1.16, 1.62, false],
+    [1.58, 1.48, true],
   ];
-  for (const s of sheepPts) {
-    ctx.fillStyle = '#24140a';
-    ctx.fillRect(s[0] - 4, s[1] - 5, 8, 5);
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(s[0] - 3, s[1] - 4, 6, 3);
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(s[0] + 2, s[1] - 4, 2, 2);
+  for (const [gx, gy, fl] of sheepCoords) {
+    const [sx, sy] = pt(ax, ay, gx, gy, 0);
+    drawLivestock(ctx, sx, sy, 'sheep', fl);
   }
-  return { canvas, anchorX: ax, anchorY: ay };
+  drawCourtyardFence(ctx, ax, ay, 0.12, 0.94, 1.78, 0.96, true);
+
+  return hd.finish();
 }
 
 export function bakeIronMine(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(136, 132);
-  const ax = 68;
-  const ay = 64;
-  drawGroundPad(ctx, ax, ay, 2, 2, 'rgba(84,88,94,0.62)', 'rgba(66,70,76,0.52)');
-  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.16, 1.05, 1.0, 0, 16, 'stone');
-  drawPixelGableRoof(ctx, ax, ay, 0.14, 0.14, 1.09, 1.04, 15, 12, 'shingle_brown', 'stone');
-  // Dark mine shaft portal + ore cart
-  const portal = isoPt(ax, ay, 0.68, 1.18, 0);
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(portal[0] - 5, portal[1] - 10, 10, 10);
-  ctx.fillStyle = '#5c3c21';
-  ctx.fillRect(portal[0] - 6, portal[1] - 11, 12, 2);
+  const hd = makeHdCanvas(156, 148, 78, 72);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 2, 2, '#7c7872', '#5b5752');
 
-  const cart = isoPt(ax, ay, 1.42, 1.42, 0);
-  ctx.fillStyle = '#334155';
-  ctx.fillRect(cart[0] - 6, cart[1] - 6, 11, 6);
-  ctx.fillStyle = '#94a3b8';
-  ctx.fillRect(cart[0] - 4, cart[1] - 8, 7, 3);
-  return { canvas, anchorX: ax, anchorY: ay };
+  // Sculpted dark slate cliff + timber mine tunnel + iron ore rails & minecart
+  drawMineShaft(ctx, ax, ay, '#8a8e94', '#4b5059', '#52657a', '#cbd5e1');
+
+  // Small wooden mine foreman tool lean-to at front-left
+  drawLeanToCanopy(ctx, ax, ay, 0.14, 1.18, 0.58, 0.56, 0, 11, 'slate', () => {
+    const [kx, ky] = pt(ax, ay, 0.42, 1.44, 0);
+    drawBarrelCluster(ctx, kx, ky, 2);
+  });
+
+  return hd.finish();
 }
 
 export function bakeHunterLodge(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(76, 80);
-  const ax = 38;
-  const ay = 40;
-  drawGroundPad(ctx, ax, ay, 1, 1, 'rgba(84,70,46,0.52)', 'rgba(64,52,34,0.42)');
-  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.16, 0.68, 0.64, 0, 12, 'wood');
-  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 0.76, 0.72, 11, 11, 'shingle_green', 'wood');
-  // Trophy antlers above door + drying hide rack
-  const door = isoPt(ax, ay, 0.5, 0.8, 0);
-  drawPixelDoor(ctx, door[0] - 2, door[1] - 8, 4, 7);
-  ctx.fillStyle = '#fef3c7';
-  ctx.fillRect(door[0] - 4, door[1] - 11, 2, 2);
-  ctx.fillRect(door[0] + 2, door[1] - 11, 2, 2);
-  ctx.fillStyle = '#d97706';
-  ctx.fillRect(door[0] - 1, door[1] - 10, 2, 1);
+  const hd = makeHdCanvas(92, 94, 46, 54);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 1, 1, '#6f8748', '#526733');
 
-  const rack = isoPt(ax, ay, 0.86, 0.68, 0);
-  ctx.fillStyle = '#4a2e16';
-  ctx.fillRect(rack[0] - 4, rack[1] - 8, 8, 8);
-  ctx.fillStyle = '#c28e5c';
-  ctx.fillRect(rack[0] - 3, rack[1] - 7, 6, 5);
-  return { canvas, anchorX: ax, anchorY: ay };
+  // Forest timber hunting lodge
+  drawHdBox(ctx, ax, ay, 0.1, 0.1, 0.62, 0.56, 0, 16, 'wood');
+  drawHdGableRoof(ctx, ax, ay, 0.1, 0.1, 0.62, 0.56, 16, 12, 'green', 'wood', 'x');
+  drawHdChimney(ctx, ax, ay, 0.16, 0.16, 22, 9, false, true);
+  drawHdDoor(ctx, ax, ay, 0.4, 0.66, 0, 6.5, 10, 'left', true);
+
+  // Iconic deer antlers mounted above the gable peak!
+  const [gx, gy] = pt(ax, ay, 0.72, 0.38, 22);
+  ctx.strokeStyle = '#efe5cc';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(gx, gy);
+  ctx.lineTo(gx - 5, gy - 6);
+  ctx.lineTo(gx - 7, gy - 9);
+  ctx.moveTo(gx - 4, gy - 5);
+  ctx.lineTo(gx - 2, gy - 9);
+  ctx.moveTo(gx, gy);
+  ctx.lineTo(gx + 5, gy - 6);
+  ctx.lineTo(gx + 7, gy - 9);
+  ctx.moveTo(gx + 4, gy - 5);
+  ctx.lineTo(gx + 2, gy - 9);
+  ctx.stroke();
+
+  // Stretched deer hide drying frame in front yard
+  const [hx, hy] = pt(ax, ay, 0.72, 0.78, 0);
+  drawDryingFrame(ctx, hx, hy, 'hide');
+
+  return hd.finish();
 }
 
 export function bakeHerbGarden(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(136, 132);
-  const ax = 68;
-  const ay = 64;
-  drawGroundPad(ctx, ax, ay, 2, 2, '#5a4326', '#4a361e');
-  // Small shed in back corner
-  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 0.78, 0.78, 0, 12, 'wood');
-  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 0.82, 0.82, 11, 10, 'shingle_green', 'wood');
-  // Medicinal herb rows (emerald & lavender spots)
-  for (let gy = 0.28; gy <= 1.78; gy += 0.26) {
-    for (let gx = 0.28; gx <= 1.78; gx += 0.26) {
-      if (gx < 1.0 && gy < 1.0) continue;
-      const pt = isoPt(ax, ay, gx, gy, 0);
-      ctx.fillStyle = '#15803d';
-      ctx.fillRect(pt[0] - 2, pt[1] - 4, 4, 4);
-      ctx.fillStyle = (Math.round(gx * 10 + gy * 10) % 2 === 0) ? '#4ade80' : '#c084fc';
-      ctx.fillRect(pt[0] - 1, pt[1] - 5, 2, 2);
+  const hd = makeHdCanvas(156, 144, 78, 68);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 2, 2, '#c8bc9e', '#a99d80');
+
+  // Monastic 4-quadrant stone-edged herb beds with colorful medicinal plants
+  const beds: [number, number, string, string][] = [
+    [0.14, 0.96, '#5c9142', '#a855f7'], // Lavender
+    [1.06, 0.96, '#4d8238', '#facc15'], // Chamomile
+    [1.06, 0.14, '#568d3f', '#f43f5e'], // Medicinal roses
+    [0.14, 1.46, '#3f7333', '#38bdf8'], // Borage / sage
+  ];
+  for (const [bx, by, leaf, bloom] of beds) {
+    const bw = 0.76;
+    const bh = bx < 0.5 && by > 1.2 ? 0.38 : 0.76;
+    drawHdBox(ctx, ax, ay, bx, by, bw, bh, 0, 3.5, 'stone', leaf);
+    // Scattered colorful blooms on top of raised bed
+    for (let i = 0; i < 6; i++) {
+      const fx = bx + 0.15 + ((i * 0.29) % (bw - 0.25));
+      const fy = by + 0.12 + ((i * 0.37) % (bh - 0.2));
+      const [px, py] = pt(ax, ay, fx, fy, 4.5);
+      ctx.fillStyle = bloom;
+      ctx.beginPath();
+      ctx.arc(px, py, 2, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
-  return { canvas, anchorX: ax, anchorY: ay };
+
+  // Green-roofed herbalist drying arbor at back-left
+  drawHdBox(ctx, ax, ay, 0.14, 0.14, 0.76, 0.68, 0, 15, 'plaster');
+  drawHdGableRoof(ctx, ax, ay, 0.14, 0.14, 0.76, 0.68, 15, 11, 'green', 'plaster', 'x');
+  drawHdDoor(ctx, ax, ay, 0.52, 0.82, 0, 6.5, 10, 'left', true);
+
+  // Hanging herb drying frame
+  const [dx, dy] = pt(ax, ay, 0.98, 1.72, 0);
+  drawDryingFrame(ctx, dx, dy, 'herb');
+
+  return hd.finish();
 }
 
 export function bakePigFarm(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(136, 132);
-  const ax = 68;
-  const ay = 64;
-  drawGroundPad(ctx, ax, ay, 2, 2, '#785a36', '#5e4528');
-  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 0.9, 0.86, 0, 13, 'wood');
-  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 0.94, 0.9, 12, 11, 'thatch', 'wood');
-  // Mud wallow & 2 cute pink pigs
-  const mud = isoPt(ax, ay, 1.35, 1.35, 0);
-  ctx.fillStyle = '#451a03';
-  ctx.fillRect(mud[0] - 10, mud[1] - 4, 20, 8);
-  for (const [px, py] of [
-    [1.15, 1.25],
-    [1.52, 1.48],
-  ]) {
-    const p = isoPt(ax, ay, px, py, 0);
-    ctx.fillStyle = '#9d174d';
-    ctx.fillRect(p[0] - 4, p[1] - 5, 8, 5);
-    ctx.fillStyle = '#f472b6';
-    ctx.fillRect(p[0] - 3, p[1] - 4, 6, 3);
-    ctx.fillStyle = '#fbcfe8';
-    ctx.fillRect(p[0] + 2, p[1] - 3, 2, 2);
+  const hd = makeHdCanvas(156, 144, 78, 68);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 2, 2, '#8b6845', '#6b4c30');
+
+  // Muddy wallow puddle inside pen
+  const [mx, my] = pt(ax, ay, 1.05, 1.48, 0);
+  ctx.fillStyle = '#573c24';
+  ctx.beginPath();
+  ctx.ellipse(mx, my, 20, 9.5, 0.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(122, 92, 62, 0.55)';
+  ctx.beginPath();
+  ctx.ellipse(mx - 4, my - 1.5, 9, 3.8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Low thatched timber pigsty shelter at back
+  drawHdBox(ctx, ax, ay, 0.14, 0.14, 0.92, 0.68, 0, 13, 'wood');
+  drawHdGableRoof(ctx, ax, ay, 0.14, 0.14, 0.92, 0.68, 13, 10, 'thatch', 'wood', 'x');
+
+  // Wooden slop feeding trough
+  const [tx, ty] = pt(ax, ay, 1.42, 0.64, 0);
+  ctx.fillStyle = '#6c4320';
+  ctx.strokeStyle = '#23150b';
+  ctx.lineWidth = 0.8;
+  ctx.fillRect(tx - 10, ty - 4, 20, 5.5);
+  ctx.strokeRect(tx - 10, ty - 4, 20, 5.5);
+
+  // 4 unmistakable plump pink pigs!
+  const pigs: [number, number, boolean][] = [
+    [0.58, 1.32, false],
+    [1.12, 1.38, true],
+    [1.48, 1.15, false],
+    [0.86, 1.66, false],
+  ];
+  for (const [gx, gy, fl] of pigs) {
+    const [px, py] = pt(ax, ay, gx, gy, 0);
+    drawLivestock(ctx, px, py, 'pig', fl);
   }
-  return { canvas, anchorX: ax, anchorY: ay };
+  drawCourtyardFence(ctx, ax, ay, 0.12, 0.9, 1.78, 0.98, true);
+
+  return hd.finish();
 }
 
 export function bakeClayPit(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(136, 132);
-  const ax = 68;
-  const ay = 64;
-  drawGroundPad(ctx, ax, ay, 2, 2, '#7c3a1a', '#632c12');
-  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.16, 0.88, 0.88, 0, 14, 'wood');
-  drawPixelGableRoof(ctx, ax, ay, 0.14, 0.14, 0.92, 0.92, 13, 10, 'shingle_orange', 'wood');
-  // Terracotta clay mounds & buckets
-  const mound = isoPt(ax, ay, 1.42, 1.22, 0);
-  ctx.fillStyle = '#9a3412';
-  ctx.fillRect(mound[0] - 9, mound[1] - 7, 18, 7);
-  ctx.fillStyle = '#d97706';
-  ctx.fillRect(mound[0] - 6, mound[1] - 9, 12, 4);
-  return { canvas, anchorX: ax, anchorY: ay };
+  const hd = makeHdCanvas(156, 146, 78, 70);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 2, 2, '#c88058', '#a3613e');
+
+  // Terraced wet terracotta clay excavation pit on right/front
+  const tiers: [number, number, string][] = [
+    [0.56, 1.24, '#b86640'],
+    [0.74, 0.88, '#964e2e'],
+  ];
+  for (const [o, sz, col] of tiers) {
+    poly(ctx, [
+      pt(ax, ay, o, o + 0.12),
+      pt(ax, ay, o + sz, o + 0.12),
+      pt(ax, ay, o + sz, o + sz),
+      pt(ax, ay, o, o + sz),
+    ]);
+    ctx.fillStyle = col;
+    ctx.fill();
+    ctx.strokeStyle = '#5c2c18';
+    ctx.lineWidth = 0.95;
+    ctx.stroke();
+  }
+  // Rainwater clay puddle in bottom of pit
+  const [px, py] = pt(ax, ay, 1.2, 1.28, 0);
+  ctx.fillStyle = '#6c8ea0';
+  ctx.beginPath();
+  ctx.ellipse(px, py, 14, 6.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#4c6778';
+  ctx.lineWidth = 0.7;
+  ctx.stroke();
+
+  // Open timber clay-brick drying shed at back-left
+  drawLeanToCanopy(ctx, ax, ay, 0.12, 0.14, 0.86, 0.74, 0, 15, 'brown', () => {
+    // Rows of drying terracotta clay bricks
+    const [bx, by] = pt(ax, ay, 0.55, 0.55, 0);
+    for (let r = 0; r < 3; r++) {
+      ctx.fillStyle = '#cf623d';
+      ctx.strokeStyle = '#4a1e10';
+      ctx.lineWidth = 0.6;
+      ctx.fillRect(bx - 12 + r * 3, by - 4 - r * 3, 16, 3);
+      ctx.strokeRect(bx - 12 + r * 3, by - 4 - r * 3, 16, 3);
+    }
+  });
+
+  // Mound of wet clay + barrels at front-left
+  const [mx, my] = pt(ax, ay, 0.42, 1.48, 0);
+  ctx.fillStyle = '#c45b36';
+  ctx.strokeStyle = '#4a1e10';
+  ctx.lineWidth = 0.85;
+  ctx.beginPath();
+  ctx.ellipse(mx, my, 11, 5.5, 0, Math.PI, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  return hd.finish();
 }
 
 export function bakeGoldMine(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(136, 134);
-  const ax = 68;
-  const ay = 65;
-  drawGroundPad(ctx, ax, ay, 2, 2, 'rgba(84,82,78,0.6)', 'rgba(64,62,58,0.5)');
-  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.16, 1.1, 1.05, 0, 18, 'stone');
-  drawPixelGableRoof(ctx, ax, ay, 0.14, 0.14, 1.14, 1.09, 17, 12, 'shingle_blue', 'timber');
-  // Dark mine entrance & cart of gleaming gold ore
-  const ent = isoPt(ax, ay, 0.7, 1.21, 0);
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(ent[0] - 6, ent[1] - 11, 12, 11);
-  const cart = isoPt(ax, ay, 1.46, 1.44, 0);
-  ctx.fillStyle = '#475569';
-  ctx.fillRect(cart[0] - 6, cart[1] - 6, 12, 6);
+  const hd = makeHdCanvas(156, 148, 78, 72);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 2, 2, '#a3895d', '#7f6741');
+
+  // Warm ochre cliff with shimmering golden veins + mine tunnel + gold-brimming minecart
+  drawMineShaft(ctx, ax, ay, '#a8926d', '#68553a', '#f59e0b', '#fef08a');
+
+  // Wooden gold-washing sluice trough with sparkling water at front-left
+  const [sx, sy] = pt(ax, ay, 0.42, 1.44, 0);
+  ctx.fillStyle = '#7b4d25';
+  ctx.strokeStyle = '#23150b';
+  ctx.lineWidth = 0.85;
+  poly(ctx, [
+    [sx - 14, sy - 6],
+    [sx + 8, sy - 1],
+    [sx + 8, sy + 4],
+    [sx - 14, sy - 1],
+  ]);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(sx - 12, sy - 3.5);
+  ctx.lineTo(sx + 6, sy + 1);
+  ctx.stroke();
+  // Shimmering gold pan nuggets beside sluice
   ctx.fillStyle = '#facc15';
-  ctx.fillRect(cart[0] - 4, cart[1] - 8, 8, 3);
-  ctx.fillStyle = '#fef9c3';
-  ctx.fillRect(cart[0] - 2, cart[1] - 8, 3, 2);
-  return { canvas, anchorX: ax, anchorY: ay };
+  ctx.beginPath();
+  ctx.arc(sx + 12, sy + 2, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  return hd.finish();
 }
 
 export function bakeVineyard(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(136, 132);
-  const ax = 68;
-  const ay = 64;
-  drawGroundPad(ctx, ax, ay, 2, 2, '#5f4627', '#4b361d');
-  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 0.72, 0.72, 0, 12, 'wood');
-  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 0.76, 0.76, 11, 10, 'shingle_orange', 'wood');
-  // Trellis posts & purple grape clusters
-  for (let row = 0.35; row <= 1.75; row += 0.38) {
-    for (let col = 0.32; col <= 1.72; col += 0.28) {
-      if (col < 0.95 && row < 0.95) continue;
-      const pt = isoPt(ax, ay, col, row, 0);
-      ctx.fillStyle = '#5c3c21';
-      ctx.fillRect(pt[0] - 1, pt[1] - 8, 2, 8);
-      ctx.fillStyle = '#15803d';
-      ctx.fillRect(pt[0] - 3, pt[1] - 9, 6, 4);
+  const hd = makeHdCanvas(156, 146, 78, 70);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 2, 2, '#998856', '#7b6c40');
+
+  // Small stone vintner hut at back-left
+  drawHdBox(ctx, ax, ay, 0.12, 0.12, 0.68, 0.58, 0, 15, 'stone');
+  drawHdGableRoof(ctx, ax, ay, 0.12, 0.12, 0.68, 0.58, 15, 10, 'orange', 'stone', 'x');
+  drawHdDoor(ctx, ax, ay, 0.44, 0.7, 0, 6, 9.5, 'left', true);
+
+  // 4 diagonal wooden grape trellises dripping with deep-purple grape clusters!
+  const rows = [0.85, 1.18, 1.5, 1.8];
+  for (const gy of rows) {
+    const gxStart = gy < 1.0 ? 0.92 : 0.18;
+    const gxEnd = 1.84;
+    const p0 = pt(ax, ay, gxStart, gy, 0);
+    const p1 = pt(ax, ay, gxEnd, gy, 0);
+    // Trellis posts & wire
+    ctx.strokeStyle = '#5c381a';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 3; i++) {
+      const t = i / 3;
+      const px = p0[0] + (p1[0] - p0[0]) * t;
+      const py = p0[1] + (p1[1] - p0[1]) * t;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(px, py - 11);
+      ctx.stroke();
+    }
+    // Lush green vine canopy along trellis
+    ctx.strokeStyle = '#3f7a2c';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(p0[0], p0[1] - 8);
+    ctx.lineTo(p1[0], p1[1] - 8);
+    ctx.stroke();
+    // Hanging purple grape clusters
+    for (let i = 0; i < 4; i++) {
+      const t = (i + 0.5) / 4;
+      const px = p0[0] + (p1[0] - p0[0]) * t;
+      const py = p0[1] + (p1[1] - p0[1]) * t - 5.5;
       ctx.fillStyle = '#7e22ce';
-      ctx.fillRect(pt[0] - 2, pt[1] - 6, 3, 3);
-      ctx.fillStyle = '#a855f7';
-      ctx.fillRect(pt[0], pt[1] - 5, 2, 2);
+      ctx.beginPath();
+      ctx.arc(px, py, 2.3, 0, Math.PI * 2);
+      ctx.arc(px - 1.5, py + 1.8, 1.8, 0, Math.PI * 2);
+      ctx.arc(px + 1.5, py + 1.8, 1.8, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
-  return { canvas, anchorX: ax, anchorY: ay };
+
+  // Grape harvest barrel at back-right
+  const [bx, by] = pt(ax, ay, 1.48, 0.38, 0);
+  drawBarrelCluster(ctx, bx, by, 2);
+
+  return hd.finish();
 }
 
 export function bakeApiary(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(80, 96);
-  const ax = 40;
-  const ay = 50;
-  drawGroundPad(ctx, ax, ay, 1, 1, '#5e8c3c', '#4c7530');
-  // 3 skep beehives
-  for (const [hx, hy] of [[0.3, 0.3], [0.65, 0.35], [0.45, 0.68]]) {
-    const p = isoPt(ax, ay, hx, hy, 0);
-    ctx.fillStyle = '#78350f';
-    ctx.fillRect(p[0] - 4, p[1] - 7, 8, 7);
-    ctx.fillStyle = '#f59e0b';
-    ctx.fillRect(p[0] - 3, p[1] - 6, 6, 5);
-    ctx.fillStyle = '#fef08a';
-    ctx.fillRect(p[0] - 2, p[1] - 8, 4, 2);
+  const hd = makeHdCanvas(92, 92, 46, 52);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 1, 1, '#79a849', '#5a8432');
+
+  // Blooming wildflowers across the meadow
+  const flowers: [number, number, string][] = [
+    [0.2, 0.72, '#facc15'],
+    [0.34, 0.84, '#f472b6'],
+    [0.68, 0.82, '#fef08a'],
+    [0.82, 0.62, '#c084fc'],
+    [0.24, 0.35, '#fb7185'],
+    [0.76, 0.25, '#facc15'],
+  ];
+  for (const [gx, gy, col] of flowers) {
+    const [fx, fy] = pt(ax, ay, gx, gy, 0);
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(fx, fy, 1.8, 0, Math.PI * 2);
+    ctx.fill();
   }
-  return { canvas, anchorX: ax, anchorY: ay };
+
+  // 5 unmistakable golden woven straw dome bee skeps on wooden stands!
+  const skeps: [number, number][] = [
+    [0.35, 0.28],
+    [0.62, 0.26],
+    [0.24, 0.54],
+    [0.54, 0.52],
+    [0.76, 0.52],
+  ];
+  for (const [gx, gy] of skeps) {
+    const [hx, hy] = pt(ax, ay, gx, gy, 0);
+    drawLivestock(ctx, hx, hy, 'beehive');
+  }
+
+  // Wooden honey jar bench at front
+  const [tx, ty] = pt(ax, ay, 0.52, 0.82, 0);
+  ctx.fillStyle = '#7c4d25';
+  ctx.strokeStyle = '#23150b';
+  ctx.lineWidth = 0.75;
+  ctx.fillRect(tx - 8, ty - 4, 16, 4);
+  ctx.strokeRect(tx - 8, ty - 4, 16, 4);
+  // Golden honey pots
+  ctx.fillStyle = '#f59e0b';
+  ctx.beginPath();
+  ctx.arc(tx - 3.5, ty - 6, 2.3, 0, Math.PI * 2);
+  ctx.arc(tx + 3, ty - 6, 2.3, 0, Math.PI * 2);
+  ctx.fill();
+
+  return hd.finish();
 }
 
 export function bakeDairyFarm(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(136, 132);
-  const ax = 68;
-  const ay = 64;
-  drawGroundPad(ctx, ax, ay, 2, 2, '#5e913b', '#4e7a31');
-  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 0.92, 0.88, 0, 15, 'wood');
-  drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 0.96, 0.92, 14, 11, 'thatch', 'wood');
-  // Spotted cows in pasture
-  for (const [cx, cy] of [[1.35, 0.65], [0.65, 1.45], [1.45, 1.42]]) {
-    const p = isoPt(ax, ay, cx, cy, 0);
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(p[0] - 5, p[1] - 6, 10, 6);
+  const hd = makeHdCanvas(156, 146, 78, 70);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 2, 2, '#6ea345', '#4f7d2e');
+
+  // Classic red-roofed timber dairy barn at back-left
+  drawHdBox(ctx, ax, ay, 0.14, 0.14, 0.9, 0.76, 0, 19, 'timber');
+  drawHdGableRoof(ctx, ax, ay, 0.14, 0.14, 0.9, 0.76, 19, 14, 'red', 'timber', 'x');
+  drawHdDoor(ctx, ax, ay, 0.58, 0.9, 0, 9.5, 13, 'left', false);
+
+  // Gleaming silver milk churns by barn entrance
+  const [mx, my] = pt(ax, ay, 1.24, 0.52, 0);
+  for (const ox of [-4, 1, 6]) {
+    ctx.fillStyle = '#cbd5e1';
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 0.7;
+    ctx.fillRect(mx + ox - 2, my - 6.5, 4, 6.5);
+    ctx.strokeRect(mx + ox - 2, my - 6.5, 4, 6.5);
     ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(p[0] - 4, p[1] - 5, 8, 4);
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(p[0] - 2, p[1] - 5, 3, 2);
-    ctx.fillRect(p[0] + 2, p[1] - 4, 2, 2);
+    ctx.fillRect(mx + ox - 1.5, my - 8, 3, 1.8);
   }
-  return { canvas, anchorX: ax, anchorY: ay };
+
+  // 3 unmistakable black-and-white spotted dairy cows in fenced pasture!
+  const cows: [number, number, boolean][] = [
+    [0.64, 1.38, false],
+    [1.36, 1.18, true],
+    [1.22, 1.64, false],
+  ];
+  for (const [gx, gy, fl] of cows) {
+    const [cx, cy] = pt(ax, ay, gx, gy, 0);
+    drawLivestock(ctx, cx, cy, 'cow', fl);
+  }
+  drawCourtyardFence(ctx, ax, ay, 0.12, 0.96, 1.78, 0.94, true);
+
+  return hd.finish();
 }
 
 export function bakeCompostYard(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(80, 96);
-  const ax = 40;
-  const ay = 50;
-  drawGroundPad(ctx, ax, ay, 1, 1, '#5d4a35', '#423324');
-  // Timber compost bin + dark fertile heap
-  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 0.72, 0.72, 0, 8, 'wood');
-  const p = isoPt(ax, ay, 0.5, 0.5, 8);
-  ctx.fillStyle = '#3f2e1e';
-  ctx.fillRect(p[0] - 8, p[1] - 4, 16, 6);
-  ctx.fillStyle = '#4d7c0f';
-  ctx.fillRect(p[0] - 5, p[1] - 5, 6, 3);
-  ctx.fillRect(p[0] + 1, p[1] - 4, 4, 2);
-  return { canvas, anchorX: ax, anchorY: ay };
+  const hd = makeHdCanvas(92, 92, 46, 52);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 1, 1, '#7c6240', '#5e492e');
+
+  // 2 wooden slatted compost bays brimming with rich dark humus & golden straw
+  drawHdBox(ctx, ax, ay, 0.1, 0.12, 0.42, 0.42, 0, 7, 'wood', '#3d2817');
+  drawHdBox(ctx, ax, ay, 0.54, 0.12, 0.38, 0.42, 0, 7, 'wood', '#4c341d');
+
+  // Organic steaming compost mounds rising over bays
+  const [m1x, m1y] = pt(ax, ay, 0.31, 0.33, 7);
+  ctx.fillStyle = '#4a3019';
+  ctx.beginPath();
+  ctx.ellipse(m1x, m1y, 10, 5.5, 0, Math.PI, 0);
+  ctx.fill();
+  ctx.fillStyle = '#eab308';
+  ctx.fillRect(m1x - 4, m1y - 4, 4, 1.5);
+  ctx.fillRect(m1x + 1, m1y - 2.5, 5, 1.3);
+
+  const [m2x, m2y] = pt(ax, ay, 0.72, 0.33, 7);
+  ctx.fillStyle = '#3b2412';
+  ctx.beginPath();
+  ctx.ellipse(m2x, m2y, 9, 5, 0, Math.PI, 0);
+  ctx.fill();
+
+  // Wooden wheelbarrow in front yard
+  const [wx, wy] = pt(ax, ay, 0.52, 0.76, 0);
+  ctx.fillStyle = '#8b572a';
+  ctx.strokeStyle = '#23150b';
+  ctx.lineWidth = 0.8;
+  poly(ctx, [
+    [wx - 8, wy - 6],
+    [wx + 5, wy - 6],
+    [wx + 3, wy - 1],
+    [wx - 6, wy - 1],
+  ]);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#382212';
+  ctx.beginPath();
+  ctx.arc(wx + 7, wy, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  return hd.finish();
 }

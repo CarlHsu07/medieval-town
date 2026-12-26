@@ -27,6 +27,7 @@ import { getWatchtowerRange } from '../simulation/DefenseSystem';
 import { Camera2D } from './Camera2D';
 import { TerrainCache } from './TerrainCache';
 import { SpriteBank } from './SpriteBank';
+import { drawBakedSprite } from './sprites/SpritePrimitives';
 import { IsoParticles } from './IsoParticles';
 import {
   BuildPreviewState,
@@ -403,8 +404,6 @@ export class IsoRenderer {
         sprite = this.sprites.getBuilding(b.type, b.isWorking, anim);
       }
       if (!sprite) continue;
-      const dx = Math.round(anchor.x - sprite.anchorX);
-      const dy = Math.round(anchor.y - sprite.anchorY);
       const bDef = BUILDINGS[b.type];
 
       if (selected && b.type === 'fire_tower') {
@@ -465,15 +464,15 @@ export class IsoRenderer {
           if (b.isDamaged) {
             ctx2.save();
             ctx2.globalAlpha = 0.64;
-            ctx2.drawImage(sprite.canvas, dx, dy);
+            drawBakedSprite(ctx2, sprite, anchor.x, anchor.y);
             ctx2.restore();
           } else if (b.isConstructed && cond < 45 && lod === 'full') {
             ctx2.save();
             ctx2.globalAlpha = cond < 20 ? 0.74 : 0.86;
-            ctx2.drawImage(sprite.canvas, dx, dy);
+            drawBakedSprite(ctx2, sprite, anchor.x, anchor.y);
             ctx2.restore();
           } else {
-            ctx2.drawImage(sprite.canvas, dx, dy);
+            drawBakedSprite(ctx2, sprite, anchor.x, anchor.y);
           }
 
           if (!b.isConstructed) {
