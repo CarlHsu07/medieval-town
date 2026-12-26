@@ -1,268 +1,404 @@
-import {
-  BakedSprite,
-  drawGroundPad,
-  drawPixelIsoBox,
-  fillPixelPoly,
-  isoPt,
-  makeCanvas,
-} from './SpritePrimitives';
+import { BakedSprite, makeHdCanvas } from './SpritePrimitives';
+import { drawHdBox, drawHdGroundPad, poly, pt } from './ArchitecturalForms';
 
 export function bakeFlowerBed(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(72, 56);
-  const ax = 36;
-  const ay = 20;
-  drawGroundPad(ctx, ax, ay, 1, 1, '#5a7d43', '#496a35');
-  // Low stone planter rim
-  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 0.72, 0.72, 0, 4, 'stone', '#6b472a');
-  // Inner rich soil bed
-  const soilPts = [
-    isoPt(ax, ay, 0.22, 0.22, 4),
-    isoPt(ax, ay, 0.78, 0.22, 4),
-    isoPt(ax, ay, 0.78, 0.78, 4),
-    isoPt(ax, ay, 0.22, 0.78, 4),
-  ];
-  fillPixelPoly(ctx, soilPts, (x, y) => ((x + y) % 2 === 0 ? '#5b3c22' : '#4a301b'));
-  // Colorful flower tufts
-  const blooms: Array<[number, number, string, string]> = [
-    [0.34, 0.34, '#e11d48', '#fecdd3'],
-    [0.64, 0.36, '#facc15', '#fef9c3'],
-    [0.48, 0.52, '#a855f7', '#f3e8ff'],
-    [0.36, 0.68, '#f97316', '#ffedd5'],
-    [0.66, 0.64, '#ec4899', '#fce7f3'],
+  const hd = makeHdCanvas(84, 72, 42, 34);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 1, 1, '#79a64a', '#5a8433');
+
+  // Carved stone planter rim filled with dark garden loam
+  drawHdBox(ctx, ax, ay, 0.14, 0.14, 0.72, 0.72, 0, 5, 'stone', '#54361d');
+
+  // Lush foliage tufts & colorful layered blossoms
+  const blooms: [number, number, string, string][] = [
+    [0.32, 0.32, '#e11d48', '#fecdd3'],
+    [0.66, 0.34, '#facc15', '#fef9c3'],
+    [0.5, 0.5, '#a855f7', '#f3e8ff'],
+    [0.34, 0.68, '#f97316', '#ffedd5'],
+    [0.66, 0.66, '#ec4899', '#fce7f3'],
+    [0.5, 0.28, '#38bdf8', '#e0f2fe'],
   ];
   for (const [bx, by, petal, center] of blooms) {
-    const p = isoPt(ax, ay, bx, by, 5);
-    ctx.fillStyle = '#1f5c2b';
-    ctx.fillRect(p[0] - 2, p[1] - 1, 5, 3);
+    const [px, py] = pt(ax, ay, bx, by, 5.5);
+    ctx.fillStyle = '#26632d';
+    ctx.beginPath();
+    ctx.ellipse(px, py, 4.5, 2.6, 0, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = petal;
-    ctx.fillRect(p[0] - 2, p[1] - 4, 4, 3);
-    ctx.fillRect(p[0] - 1, p[1] - 5, 2, 1);
+    ctx.strokeStyle = '#3b1520';
+    ctx.lineWidth = 0.55;
+    ctx.beginPath();
+    ctx.arc(px, py - 2.4, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
     ctx.fillStyle = center;
-    ctx.fillRect(p[0] - 1, p[1] - 3, 2, 1);
+    ctx.beginPath();
+    ctx.arc(px, py - 2.6, 1.1, 0, Math.PI * 2);
+    ctx.fill();
   }
-  return { canvas, anchorX: ax, anchorY: ay };
+  return hd.finish();
 }
 
 export function bakeHedge(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(72, 60);
-  const ax = 36;
-  const ay = 24;
-  drawGroundPad(ctx, ax, ay, 1, 1, '#4c7036', '#3d5c2b');
-  // Base shadow / trimmed soil strip
-  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.16, 0.68, 0.68, 0, 2, 'wood', '#3d2a18');
-  // Sculpted boxwood hedge block with leafy pixel stipple
-  const l0 = isoPt(ax, ay, 0.18, 0.82, 2);
-  const b0 = isoPt(ax, ay, 0.82, 0.82, 2);
-  const r0 = isoPt(ax, ay, 0.82, 0.18, 2);
-  const t1 = isoPt(ax, ay, 0.18, 0.18, 12);
-  const r1 = isoPt(ax, ay, 0.82, 0.18, 12);
-  const b1 = isoPt(ax, ay, 0.82, 0.82, 12);
-  const l1 = isoPt(ax, ay, 0.18, 0.82, 12);
+  const hd = makeHdCanvas(84, 76, 42, 38);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 1, 1, '#6d9941', '#50782d');
 
-  fillPixelPoly(
-    ctx,
-    [l0, b0, b1, l1],
-    (x, y) => ((x * 7 + y * 13) % 5 === 0 ? '#4d8b3e' : (x + y) % 2 === 0 ? '#3a7230' : '#2e5d27'),
-    '#1b3617'
-  );
-  fillPixelPoly(
-    ctx,
-    [b0, r0, r1, b1],
-    (x, y) => ((x * 11 + y * 5) % 4 === 0 ? '#2f5f27' : '#234a1d'),
-    '#162d12'
-  );
-  fillPixelPoly(
-    ctx,
-    [t1, r1, b1, l1],
-    (x, y) => ((x * 3 + y * 7) % 6 === 0 ? '#84cc5c' : (x + y) % 2 === 0 ? '#5fa143' : '#4d8c37'),
-    '#1f4018'
-  );
-  // Subtle berry flecks
-  const berryPts: Array<[number, number]> = [
-    [0.35, 0.45],
-    [0.62, 0.35],
-    [0.52, 0.68],
+  // Neat timber edging base
+  drawHdBox(ctx, ax, ay, 0.16, 0.16, 0.68, 0.68, 0, 2.5, 'wood', '#4a311a');
+
+  // Sculpted isometric boxwood topiary hedge with painterly foliage lighting
+  const l0 = pt(ax, ay, 0.18, 0.82, 2.5);
+  const b0 = pt(ax, ay, 0.82, 0.82, 2.5);
+  const r0 = pt(ax, ay, 0.82, 0.18, 2.5);
+  const t1 = pt(ax, ay, 0.18, 0.18, 13.5);
+  const r1 = pt(ax, ay, 0.82, 0.18, 13.5);
+  const b1 = pt(ax, ay, 0.82, 0.82, 13.5);
+  const l1 = pt(ax, ay, 0.18, 0.82, 13.5);
+
+  poly(ctx, [l0, b0, b1, l1]);
+  ctx.fillStyle = '#3e7a33';
+  ctx.fill();
+  poly(ctx, [b0, r0, r1, b1]);
+  ctx.fillStyle = '#2b5924';
+  ctx.fill();
+  poly(ctx, [t1, r1, b1, l1]);
+  ctx.fillStyle = '#62a846';
+  ctx.fill();
+
+  // Organic sunlit leaf clusters & golden trim blossoms on top
+  const tufts: [number, number, string][] = [
+    [0.34, 0.34, '#84cc5c'],
+    [0.64, 0.36, '#76bc50'],
+    [0.48, 0.54, '#8ad463'],
+    [0.36, 0.68, '#72b84c'],
+    [0.66, 0.64, '#5fa33e'],
   ];
-  for (const [bx, by] of berryPts) {
-    const p = isoPt(ax, ay, bx, by, 12);
-    ctx.fillStyle = '#fbbf24';
-    ctx.fillRect(p[0], p[1] - 1, 1, 1);
+  for (const [gx, gy, col] of tufts) {
+    const [px, py] = pt(ax, ay, gx, gy, 13.5);
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+    ctx.fill();
   }
-  return { canvas, anchorX: ax, anchorY: ay };
+  ctx.strokeStyle = '#1b3617';
+  ctx.lineWidth = 0.85;
+  poly(ctx, [l0, b0, b1, l1]);
+  ctx.stroke();
+  poly(ctx, [b0, r0, r1, b1]);
+  ctx.stroke();
+  poly(ctx, [t1, r1, b1, l1]);
+  ctx.stroke();
+
+  // Subtle golden berry dots
+  for (const [bx, by] of [
+    [0.36, 0.45],
+    [0.62, 0.36],
+    [0.52, 0.66],
+  ] as [number, number][]) {
+    const [px, py] = pt(ax, ay, bx, by, 14);
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath();
+    ctx.arc(px, py, 1.1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return hd.finish();
 }
 
 export function bakeStreetLamp(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(72, 74);
-  const ax = 36;
-  const ay = 34;
-  drawGroundPad(ctx, ax, ay, 1, 1, '#686259', '#534e47');
-  // Small octagonal stone plinth
-  drawPixelIsoBox(ctx, ax, ay, 0.36, 0.36, 0.28, 0.28, 0, 4, 'stone', '#a8a29e');
-  const base = isoPt(ax, ay, 0.5, 0.5, 4);
-  // Wrought-iron post
-  ctx.fillStyle = '#1e293b';
-  ctx.fillRect(base[0] - 2, base[1] - 22, 4, 22);
-  ctx.fillStyle = '#475569';
-  ctx.fillRect(base[0] - 1, base[1] - 22, 1, 22);
-  // Crossbar arm + lantern cage
-  ctx.fillStyle = '#1e293b';
-  ctx.fillRect(base[0] - 2, base[1] - 24, 9, 2);
-  ctx.fillRect(base[0] + 5, base[1] - 22, 1, 3);
-  // Lantern glass & warm flame core
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(base[0] + 3, base[1] - 19, 5, 6);
+  const hd = makeHdCanvas(84, 92, 42, 52);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 1, 1, '#b5ac9b', '#92897a', undefined, true);
+
+  // Carved stone plinth
+  drawHdBox(ctx, ax, ay, 0.34, 0.34, 0.32, 0.32, 0, 5, 'stone', '#cfc8bc');
+  const [bx, by] = pt(ax, ay, 0.5, 0.5, 5);
+
+  ctx.save();
+  // Graceful wrought-iron lamp post with curved shepherd's-crook arm
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 2.8;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(bx, by);
+  ctx.lineTo(bx, by - 26);
+  ctx.quadraticCurveTo(bx, by - 32, bx + 8, by - 31);
+  ctx.lineTo(bx + 9, by - 27);
+  ctx.stroke();
+  // Highlight sheen on iron shaft
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.moveTo(bx - 0.8, by - 1);
+  ctx.lineTo(bx - 0.8, by - 25);
+  ctx.stroke();
+
+  // Warm lantern glow halo
+  const lx = bx + 9;
+  const ly = by - 23;
+  const glow = ctx.createRadialGradient(lx, ly, 1, lx, ly, 11);
+  glow.addColorStop(0, 'rgba(253, 224, 71, 0.72)');
+  glow.addColorStop(1, 'rgba(251, 191, 36, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(lx, ly, 11, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Hexagonal medieval brass-and-glass hanging lantern
   ctx.fillStyle = '#f59e0b';
-  ctx.fillRect(base[0] + 4, base[1] - 18, 3, 4);
-  ctx.fillStyle = '#fef08a';
-  ctx.fillRect(base[0] + 5, base[1] - 17, 2, 2);
-  // Lantern cap
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 0.9;
+  poly(ctx, [
+    [lx - 3.5, ly - 3],
+    [lx + 3.5, ly - 3],
+    [lx + 2.4, ly + 3.5],
+    [lx - 2.4, ly + 3.5],
+  ]);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#fef9c3';
+  ctx.beginPath();
+  ctx.arc(lx, ly, 1.8, 0, Math.PI * 2);
+  ctx.fill();
+  // Lantern roof cap
   ctx.fillStyle = '#334155';
-  ctx.fillRect(base[0] + 2, base[1] - 20, 7, 1);
-  // Small brass finial
-  ctx.fillStyle = '#eab308';
-  ctx.fillRect(base[0] - 1, base[1] - 25, 2, 2);
-  return { canvas, anchorX: ax, anchorY: ay };
+  poly(ctx, [
+    [lx - 4.5, ly - 3],
+    [lx, ly - 6.5],
+    [lx + 4.5, ly - 3],
+  ]);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  return hd.finish();
 }
 
 export function bakeBannerArch(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(76, 84);
-  const ax = 38;
-  const ay = 40;
-  drawGroundPad(ctx, ax, ay, 1, 1, '#6f6250', '#5a4e40');
-  // Twin stone bases + tall timber pillars
-  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.38, 0.2, 0.24, 0, 5, 'stone', '#a8a29e');
-  drawPixelIsoBox(ctx, ax, ay, 0.66, 0.38, 0.2, 0.24, 0, 5, 'stone', '#a8a29e');
-  drawPixelIsoBox(ctx, ax, ay, 0.18, 0.42, 0.12, 0.14, 5, 24, 'wood', '#78502b');
-  drawPixelIsoBox(ctx, ax, ay, 0.7, 0.42, 0.12, 0.14, 5, 24, 'wood', '#78502b');
-  // Crossbeam arch roof
-  drawPixelIsoBox(ctx, ax, ay, 0.1, 0.36, 0.8, 0.26, 26, 5, 'shingle_red', '#b91c1c');
-  // Twin heraldic banners draped down front
-  const leftB = isoPt(ax, ay, 0.34, 0.52, 25);
-  const rightB = isoPt(ax, ay, 0.66, 0.52, 25);
-  for (const [bx, by] of [leftB, rightB]) {
-    ctx.fillStyle = '#7f1d1d';
-    ctx.fillRect(bx - 3, by, 6, 11);
+  const hd = makeHdCanvas(92, 98, 46, 56);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 1, 1, '#c4b69b', '#a0937a', undefined, true);
+
+  // Twin carved stone plinths + tall timber triumphal arch columns
+  drawHdBox(ctx, ax, ay, 0.12, 0.36, 0.22, 0.26, 0, 5.5, 'stone');
+  drawHdBox(ctx, ax, ay, 0.66, 0.36, 0.22, 0.26, 0, 5.5, 'stone');
+  drawHdBox(ctx, ax, ay, 0.16, 0.4, 0.14, 0.16, 5.5, 25, 'wood');
+  drawHdBox(ctx, ax, ay, 0.7, 0.4, 0.14, 0.16, 5.5, 25, 'wood');
+
+  // Shingled crimson ceremonial roof beam
+  drawHdBox(ctx, ax, ay, 0.08, 0.34, 0.84, 0.28, 28, 5, 'brick', '#cf5340');
+
+  // Twin draped crimson-and-gold swallowtail heraldic banners
+  for (const gx of [0.32, 0.68]) {
+    const [bx, by] = pt(ax, ay, gx, 0.52, 27.5);
     ctx.fillStyle = '#dc2626';
-    ctx.fillRect(bx - 2, by + 1, 4, 8);
+    ctx.strokeStyle = '#23150b';
+    ctx.lineWidth = 0.75;
+    poly(ctx, [
+      [bx - 3.6, by],
+      [bx + 3.6, by],
+      [bx + 3.6, by + 13],
+      [bx, by + 9.5],
+      [bx - 3.6, by + 13],
+    ]);
+    ctx.fill();
+    ctx.stroke();
     ctx.fillStyle = '#facc15';
-    ctx.fillRect(bx - 1, by + 3, 2, 3);
-    ctx.fillRect(bx - 2, by + 10, 1, 2);
-    ctx.fillRect(bx + 1, by + 10, 1, 2);
+    ctx.fillRect(bx - 1.4, by + 3, 2.8, 4);
   }
-  // Hanging center warm lantern
-  const mid = isoPt(ax, ay, 0.5, 0.52, 25);
-  ctx.fillStyle = '#1e293b';
-  ctx.fillRect(mid[0] - 2, mid[1] + 1, 4, 5);
+
+  // Central hanging warm brass lantern
+  const [mx, my] = pt(ax, ay, 0.5, 0.52, 27);
   ctx.fillStyle = '#fbbf24';
-  ctx.fillRect(mid[0] - 1, mid[1] + 2, 2, 3);
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 0.8;
+  ctx.fillRect(mx - 2.4, my + 2, 4.8, 5.5);
+  ctx.strokeRect(mx - 2.4, my + 2, 4.8, 5.5);
   ctx.fillStyle = '#fef9c3';
-  ctx.fillRect(mid[0] - 1, mid[1] + 2, 1, 1);
-  return { canvas, anchorX: ax, anchorY: ay };
+  ctx.fillRect(mx - 1.2, my + 3.5, 2.4, 2.6);
+
+  return hd.finish();
 }
 
 export function bakeStoneFountain(frame = 0): BakedSprite {
-  const { canvas, ctx } = makeCanvas(144, 116);
-  const ax = 72;
-  const ay = 46;
-  drawGroundPad(ctx, ax, ay, 2, 2, '#78716c', '#635d58');
-  // Outer octagonal-feel stone curb & tiered basin
-  drawPixelIsoBox(ctx, ax, ay, 0.22, 0.22, 1.56, 1.56, 0, 7, 'stone', '#cbd5e1');
-  // Water surface inside basin
-  const waterPts = [
-    isoPt(ax, ay, 0.34, 0.34, 7),
-    isoPt(ax, ay, 1.66, 0.34, 7),
-    isoPt(ax, ay, 1.66, 1.66, 7),
-    isoPt(ax, ay, 0.34, 1.66, 7),
-  ];
-  fillPixelPoly(ctx, waterPts, (x, y) => {
-    const wave = (x + y + frame * 2) % 5 === 0;
-    return wave ? '#7dd3fc' : (x + y) % 2 === 0 ? '#0284c7' : '#0ea5e9';
-  });
-  // Animated concentric ripple highlights
-  const ctr = isoPt(ax, ay, 1.0, 1.0, 7);
-  ctx.fillStyle = '#e0f2fe';
-  if (frame % 2 === 0) {
-    ctx.fillRect(ctr[0] - 10, ctr[1] - 2, 3, 1);
-    ctx.fillRect(ctr[0] + 7, ctr[1] + 2, 4, 1);
-    ctx.fillRect(ctr[0] - 4, ctr[1] + 5, 3, 1);
-  } else {
-    ctx.fillRect(ctr[0] - 14, ctr[1] + 1, 4, 1);
-    ctx.fillRect(ctr[0] + 10, ctr[1] - 1, 3, 1);
-    ctx.fillRect(ctr[0] + 1, ctr[1] + 6, 4, 1);
-  }
-  // Central sculpted pedestal & upper bowl
-  drawPixelIsoBox(ctx, ax, ay, 0.82, 0.82, 0.36, 0.36, 7, 15, 'stone', '#e2e8f0');
-  drawPixelIsoBox(ctx, ax, ay, 0.68, 0.68, 0.64, 0.64, 19, 4, 'stone', '#38bdf8');
-  // Central spout & arcing water jets (animated between frames)
-  const spout = isoPt(ax, ay, 1.0, 1.0, 23);
-  ctx.fillStyle = '#64748b';
-  ctx.fillRect(spout[0] - 2, spout[1] - 5, 4, 5);
-  ctx.fillStyle = '#e0f2fe';
-  const h = frame % 2 === 0 ? 5 : 7;
-  ctx.fillRect(spout[0] - 1, spout[1] - 5 - h, 2, h);
-  ctx.fillStyle = '#bae6fd';
+  const hd = makeHdCanvas(156, 134, 78, 62);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 2, 2, '#ccc2b0', '#a69c8b', undefined, true);
+
+  const [cx, cy] = pt(ax, ay, 1.0, 1.0, 0);
+  ctx.save();
+  // Sculpted octagonal-feel marble outer fountain basin
+  ctx.fillStyle = '#b5ada0';
+  ctx.strokeStyle = '#23150b';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 4, 42, 21, 0, 0, Math.PI);
+  ctx.lineTo(cx - 42, cy - 5);
+  ctx.ellipse(cx, cy - 5, 42, 21, 0, Math.PI, 0, true);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Wide white marble rim & shimmering turquoise water pool
+  ctx.fillStyle = '#dfd8cc';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy - 5, 42, 21, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  const wGrad = ctx.createRadialGradient(cx - 6, cy - 7, 3, cx, cy - 5, 36);
+  wGrad.addColorStop(0, '#7dd3fc');
+  wGrad.addColorStop(0.65, '#0ea5e9');
+  wGrad.addColorStop(1, '#0369a1');
+  ctx.fillStyle = wGrad;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy - 5, 34, 16.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Animated concentric water ripples
+  ctx.strokeStyle = 'rgba(224, 242, 254, 0.72)';
+  ctx.lineWidth = 1;
+  const rOff = frame % 2 === 0 ? 0 : 4;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy - 5, 18 + rOff, 8.5 + rOff * 0.45, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Central sculpted stone pedestal + upper bowl
+  ctx.fillStyle = '#d6cfc2';
+  ctx.strokeStyle = '#23150b';
+  ctx.lineWidth = 0.9;
+  ctx.fillRect(cx - 5.5, cy - 26, 11, 21);
+  ctx.strokeRect(cx - 5.5, cy - 26, 11, 21);
+
+  ctx.fillStyle = '#e8e2d7';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy - 24, 15, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#38bdf8';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy - 24.5, 11.5, 4.8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Graceful arcing white water jets (2-frame lively splash animation!)
+  const jetH = frame % 2 === 0 ? 11 : 13.5;
+  ctx.strokeStyle = '#e0f2fe';
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 25);
+  ctx.lineTo(cx, cy - 25 - jetH);
+  // Arcing side sprays into lower basin
   for (const dir of [-1, 1]) {
-    ctx.fillRect(spout[0] + dir * 3, spout[1] - 6 - (frame % 2), 2, 2);
-    ctx.fillRect(spout[0] + dir * 6, spout[1] - 2 + (frame % 2), 2, 3);
-    ctx.fillRect(spout[0] + dir * 9, spout[1] + 4 + (frame % 2), 2, 5);
-    ctx.fillRect(spout[0] + dir * 11, spout[1] + 11, 2, 4);
+    ctx.moveTo(cx, cy - 25 - jetH + 2);
+    ctx.quadraticCurveTo(cx + dir * 14, cy - 30 - (frame % 2) * 2, cx + dir * 21, cy - 5);
   }
-  return { canvas, anchorX: ax, anchorY: ay };
+  ctx.stroke();
+  ctx.restore();
+
+  return hd.finish();
 }
 
 export function bakeStatue(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(144, 134);
-  const ax = 72;
-  const ay = 62;
-  drawGroundPad(ctx, ax, ay, 2, 2, '#6b655e', '#57524c');
-  // Stepped marble-stone monument plinth
-  drawPixelIsoBox(ctx, ax, ay, 0.24, 0.24, 1.52, 1.52, 0, 5, 'stone', '#cbd5e1');
-  drawPixelIsoBox(ctx, ax, ay, 0.44, 0.44, 1.12, 1.12, 5, 6, 'stone', '#d6d3d1');
-  drawPixelIsoBox(ctx, ax, ay, 0.62, 0.62, 0.76, 0.76, 11, 14, 'stone', '#e7e5e4');
-  // Brass plaque on front face
-  const plaque = isoPt(ax, ay, 1.0, 1.39, 15);
-  ctx.fillStyle = '#92400e';
-  ctx.fillRect(plaque[0] - 5, plaque[1] - 3, 10, 6);
-  ctx.fillStyle = '#facc15';
-  ctx.fillRect(plaque[0] - 4, plaque[1] - 2, 8, 4);
-  // Corner floral urns on stepped base
+  const hd = makeHdCanvas(156, 152, 78, 78);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 2, 2, '#c8bfb0', '#a49b8d', undefined, true);
+
+  // Stepped marble monument pedestal
+  drawHdBox(ctx, ax, ay, 0.24, 0.24, 1.52, 1.52, 0, 5.5, 'stone', '#dad3c7');
+  drawHdBox(ctx, ax, ay, 0.44, 0.44, 1.12, 1.12, 5.5, 6.5, 'stone', '#e3ddd2');
+  drawHdBox(ctx, ax, ay, 0.62, 0.62, 0.76, 0.76, 12, 14, 'plaster', '#efe9de');
+
+  // Gleaming golden commemorative plaque on front face
+  const [pqx, pqy] = pt(ax, ay, 1.0, 1.38, 17);
+  ctx.fillStyle = '#eab308';
+  ctx.strokeStyle = '#78350f';
+  ctx.lineWidth = 0.8;
+  ctx.fillRect(pqx - 6, pqy - 3.5, 12, 6.5);
+  ctx.strokeRect(pqx - 6, pqy - 3.5, 12, 6.5);
+
+  // Decorative corner floral urns on lower terrace
   for (const [ux, uy] of [
     [0.36, 1.56],
     [1.56, 0.36],
-  ]) {
-    const up = isoPt(ax, ay, ux, uy, 5);
-    ctx.fillStyle = '#78716c';
-    ctx.fillRect(up[0] - 2, up[1] - 4, 4, 4);
-    ctx.fillStyle = '#22c55e';
-    ctx.fillRect(up[0] - 3, up[1] - 7, 6, 3);
+  ] as [number, number][]) {
+    const [x, y] = pt(ax, ay, ux, uy, 5.5);
+    ctx.fillStyle = '#8b8378';
+    ctx.strokeStyle = '#23150b';
+    ctx.lineWidth = 0.7;
+    ctx.fillRect(x - 3, y - 5, 6, 5);
+    ctx.strokeRect(x - 3, y - 5, 6, 5);
+    ctx.fillStyle = '#2f7a38';
+    ctx.beginPath();
+    ctx.arc(x, y - 7, 3.6, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = '#f43f5e';
-    ctx.fillRect(up[0] - 1, up[1] - 8, 2, 2);
+    ctx.beginPath();
+    ctx.arc(x, y - 8.5, 1.6, 0, Math.PI * 2);
+    ctx.fill();
   }
-  // Sculpted stone/bronze knight statue figure atop pedestal
-  const foot = isoPt(ax, ay, 1.0, 1.0, 25);
-  // Cape & legs
-  ctx.fillStyle = '#334155';
-  ctx.fillRect(foot[0] - 5, foot[1] - 11, 10, 11);
-  ctx.fillStyle = '#64748b';
-  ctx.fillRect(foot[0] - 4, foot[1] - 11, 4, 10);
-  // Armored torso
+
+  // Detailed sculpted silver-bronze heroic knight statue raising a gleaming sword!
+  const [fx, fy] = pt(ax, ay, 1.0, 1.0, 26);
+  ctx.save();
+  // Flowing hero cape
   ctx.fillStyle = '#475569';
-  ctx.fillRect(foot[0] - 6, foot[1] - 22, 12, 12);
-  ctx.fillStyle = '#94a3b8';
-  ctx.fillRect(foot[0] - 5, foot[1] - 21, 5, 10);
-  // Shoulder pauldrons & helm
-  ctx.fillStyle = '#cbd5e1';
-  ctx.fillRect(foot[0] - 7, foot[1] - 22, 3, 4);
-  ctx.fillRect(foot[0] + 4, foot[1] - 22, 3, 4);
-  ctx.fillRect(foot[0] - 3, foot[1] - 29, 6, 7);
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 0.9;
+  poly(ctx, [
+    [fx - 7, fy],
+    [fx - 4, fy - 20],
+    [fx + 5, fy - 20],
+    [fx + 8, fy],
+  ]);
+  ctx.fill();
+  ctx.stroke();
+
+  // Armored greaves & breastplate
+  const mGrad = ctx.createLinearGradient(fx - 7, fy - 24, fx + 7, fy);
+  mGrad.addColorStop(0, '#f1f5f9');
+  mGrad.addColorStop(0.5, '#94a3b8');
+  mGrad.addColorStop(1, '#475569');
+  ctx.fillStyle = mGrad;
+  poly(ctx, [
+    [fx - 6.5, fy - 22],
+    [fx + 6.5, fy - 22],
+    [fx + 4.5, fy - 9],
+    [fx - 4.5, fy - 9],
+  ]);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillRect(fx - 4.5, fy - 9, 3.8, 9);
+  ctx.strokeRect(fx - 4.5, fy - 9, 3.8, 9);
+  ctx.fillRect(fx + 0.7, fy - 9, 3.8, 9);
+  ctx.strokeRect(fx + 0.7, fy - 9, 3.8, 9);
+
+  // Crested knight great-helm with golden plume
+  ctx.beginPath();
+  ctx.roundRect(fx - 4, fy - 30, 8, 8, 2.5);
+  ctx.fill();
+  ctx.stroke();
   ctx.fillStyle = '#1e293b';
-  ctx.fillRect(foot[0] - 2, foot[1] - 26, 4, 1);
-  // Plume crest & raised sword
-  ctx.fillStyle = '#eab308';
-  ctx.fillRect(foot[0] - 1, foot[1] - 32, 3, 3);
-  ctx.fillStyle = '#e2e8f0';
-  ctx.fillRect(foot[0] + 6, foot[1] - 35, 2, 16);
+  ctx.fillRect(fx - 2.6, fy - 26.5, 5.2, 1.3);
   ctx.fillStyle = '#facc15';
-  ctx.fillRect(foot[0] + 4, foot[1] - 21, 6, 2);
-  return { canvas, anchorX: ax, anchorY: ay };
+  ctx.beginPath();
+  ctx.ellipse(fx, fy - 32, 3.8, 2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Raised gleaming broadsword with golden crossguard!
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(fx + 7.5, fy - 18);
+  ctx.lineTo(fx + 8.5, fy - 38);
+  ctx.stroke();
+  ctx.strokeStyle = '#eab308';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(fx + 4.5, fy - 21);
+  ctx.lineTo(fx + 11.5, fy - 21);
+  ctx.stroke();
+  ctx.restore();
+
+  return hd.finish();
 }

@@ -1,5 +1,16 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v4.2.0 (全遊戲世界 100% 2× HD 繪畫畫風統一收官與舊像素死碼清除)
+- **Complete 80 / 80 Building 2× HD Consistency**:
+  - **民宅與工地 (`HousingSprites.ts`)**：全面重繪 `cottage`（茅屋）、`townhouse`（雙層石基都鐸民宅與花箱）、`manor_house`（雙翼莊園宅邸與庭院藍水池）及 1×1 / 2×2 / 3×3 施工工地為 2× HD，徹底消除主城畫面中民宅與倉庫畫風落差。
+  - **城防建築與軍事單位 (`MilitarySprites.ts`)**：重繪木柵牆（16 連通變體尖木樁）、石城牆（16 連通變體石砌雉堞）、城門鐵閘、3×3 兵營練兵場（雙靶場與假人樁）、箭塔哨所，並同步將 3 種守軍士兵與 4 種敵軍山賊（含火花炸藥桶攻城工兵）升級至 2× HD。
+  - **地貌特色與造景建築 (`TerrainBuildingSprites.ts` / `DecorSprites.ts`)**：重繪 `river_dock`（臨水木棧橋、旋轉吊臂與停泊商船）、`wind_pump`（石砌水輪與高架引水渠）、`mountain_beacon`（階梯高塔與熊熊烈焰）、`border_outpost`（四角塔樓邊境堡壘）以及全 6 座裝飾造景（花圃、修剪樹籬、曲頸鑄鐵路燈、雙旗凱旋門、雙幀大理石噴泉、騎士英雄石像）。
+- **2× HD Natural World & Renderer Unification (`EntitySprites.ts` / `IsoRenderer.ts` / `SpritePrimitives.ts`)**:
+  - 全面升級 `EntitySprites.ts`：重繪冬夏針葉松與多層次橡樹冠層、年輪木樁與幼苗、多切面立體石／鐵／金結晶礦脈與河岸陶土層、圓潤陰影村民、森林鹿群、野豬、47 種貨物包與火勢動畫至 2× HD。
+  - `IsoRenderer.ts` 全數場景實體（林木、礦脈、火勢、居民、貨物包、野生動物、士兵、山賊）全面切換為 `drawBakedSprite()` 統一等比縮繪（檔案進一步瘦身至 `< 880` 行）。
+  - 清除 `SpritePrimitives.ts` 中全部不再使用的舊版 1× 像素掃描線函式（縮減逾 350 行死碼，進一步壓低 `game-sprites` 與單檔離線版體積）。
+- **Tests**: 新增 `tests/v42_full_hd_world.test.ts`（全套達 `132` 項測試 / `42` 套件）。
+
 ## v4.1.0 (全 60 座核心建築 2× HD 實景外觀全面重繪)
 - **2× HD Oversampled Sprite Pipeline (`SpritePrimitives.ts` / `IsoRenderer.ts` / `IsoOverlays.ts` / `BuildingThumbnails.ts`)**:
   - 擴充 `BakedSprite.scale?: number`、新增 `makeHdCanvas(w1x, h1x, ax1x, ay1x)` 與 `drawBakedSprite()`，以及 4 種中世紀建築材質貼圖（`brick` 紅磚、`plaster_white` 灰泥、`slate_dark` 暗板岩、`copper_roof` 銅綠屋頂）。

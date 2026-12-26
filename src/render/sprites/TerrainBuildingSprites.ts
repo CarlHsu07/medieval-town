@@ -1,194 +1,273 @@
+import { BakedSprite, makeHdCanvas } from './SpritePrimitives';
 import {
-  BakedSprite,
-  drawGroundPad,
-  drawPixelGableRoof,
-  drawPixelIsoBox,
-  drawPixelWindow,
-  isoPt,
-  makeCanvas,
-} from './SpritePrimitives';
+  drawBarrelCluster,
+  drawCrateStack,
+  drawHdBox,
+  drawHdDoor,
+  drawHdGableRoof,
+  drawHdGroundPad,
+  drawHdWindow,
+  drawPennantBanner,
+  drawSpokedWheel,
+  poly,
+  pt,
+} from './ArchitecturalForms';
 
 export function bakeRiverDock(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(148, 128);
-  const ax = 74;
-  const ay = 46;
-  drawGroundPad(ctx, ax, ay, 2, 2, '#5c6b57', '#495745');
+  const hd = makeHdCanvas(158, 146, 79, 68);
+  const { ctx, ax, ay } = hd;
 
-  // Timber pier deck extending along waterfront edge
-  drawPixelIsoBox(ctx, ax, ay, 0.1, 0.12, 1.8, 1.76, 0, 5, 'wood', '#8d643d');
-  // Pier pilings along front edges
-  for (const [px, py] of [
-    [0.14, 1.76],
-    [0.7, 1.76],
-    [1.3, 1.76],
-    [1.78, 1.76],
-    [1.78, 1.15],
-    [1.78, 0.55],
-  ]) {
-    drawPixelIsoBox(ctx, ax, ay, px, py, 0.14, 0.14, 0, 9, 'wood', '#5a3a21');
+  // Shimmering blue river cove harbor water pad
+  drawHdGroundPad(ctx, ax, ay, 2, 2, '#3c86ab', '#245d7c', 'rgba(18,46,66,0.45)');
+  // Water ripples
+  ctx.strokeStyle = 'rgba(186, 230, 253, 0.55)';
+  ctx.lineWidth = 1;
+  const [wx, wy] = pt(ax, ay, 1.5, 1.68, 0);
+  ctx.beginPath();
+  ctx.moveTo(wx - 16, wy);
+  ctx.lineTo(wx + 6, wy);
+  ctx.moveTo(wx - 8, wy + 5);
+  ctx.lineTo(wx + 16, wy + 5);
+  ctx.stroke();
+
+  // Heavy timber wharf pier deck supported by pilings
+  drawHdBox(ctx, ax, ay, 0.08, 0.1, 1.78, 1.38, 3, 4.5, 'wood', '#a57543');
+  ctx.strokeStyle = '#4a2d15';
+  ctx.lineWidth = 2.6;
+  for (const [gx, gy] of [
+    [0.14, 1.48],
+    [0.72, 1.48],
+    [1.3, 1.48],
+    [1.82, 1.48],
+    [1.82, 0.9],
+    [1.82, 0.25],
+  ] as [number, number][]) {
+    const [px, py] = pt(ax, ay, gx, gy, 0);
+    ctx.beginPath();
+    ctx.moveTo(px, py + 3);
+    ctx.lineTo(px, py - 5);
+    ctx.stroke();
   }
 
-  // Harbor customs shed
-  drawPixelIsoBox(ctx, ax, ay, 0.2, 0.18, 0.95, 0.9, 5, 22, 'timber', '#d8cdb8');
-  drawPixelGableRoof(ctx, ax, ay, 0.16, 0.14, 1.03, 0.98, 27, 13, 'shingle_blue', 'timber');
-  const wDock = isoPt(ax, ay, 0.52, 1.08, 15);
-  drawPixelWindow(ctx, wDock[0], wDock[1], true);
+  // Harbor customs house with slate-blue roof & warm glowing window
+  drawHdBox(ctx, ax, ay, 0.18, 0.16, 0.96, 0.88, 7.5, 20, 'timber');
+  drawHdGableRoof(ctx, ax, ay, 0.18, 0.16, 0.96, 0.88, 27.5, 14, 'blue', 'timber', 'x');
+  drawHdDoor(ctx, ax, ay, 0.58, 1.04, 7.5, 8, 11.5, 'left', true);
+  drawHdWindow(ctx, ax, ay, 0.92, 1.04, 15, 6.5, 6.5, 'left', true);
 
-  // Wooden cargo crane / boom
-  drawPixelIsoBox(ctx, ax, ay, 1.28, 0.34, 0.16, 0.16, 5, 28, 'wood', '#6e4727');
-  const armBase = isoPt(ax, ay, 1.36, 0.42, 31);
-  const armTip = isoPt(ax, ay, 1.72, 1.08, 36);
-  ctx.strokeStyle = '#5c381c';
+  // Tall wooden swivel harbor cargo crane lifting a wooden crate!
+  const [cbx, cby] = pt(ax, ay, 1.42, 0.44, 7.5);
+  const [ctx2, cty2] = pt(ax, ay, 1.74, 1.08, 37);
+  ctx.strokeStyle = '#5c3618';
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.moveTo(armBase[0], armBase[1]);
-  ctx.lineTo(armTip[0], armTip[1]);
+  ctx.moveTo(cbx, cby);
+  ctx.lineTo(cbx, cby - 28);
+  ctx.lineTo(ctx2, cty2);
+  ctx.moveTo(cbx, cby - 16);
+  ctx.lineTo((cbx + ctx2) * 0.55, (cby - 28 + cty2) * 0.55);
   ctx.stroke();
-  // Hanging rope & cargo crate
-  ctx.strokeStyle = '#d6c39c';
-  ctx.lineWidth = 1;
+  // Crane rope & suspended crate
+  ctx.strokeStyle = '#dec494';
+  ctx.lineWidth = 1.1;
   ctx.beginPath();
-  ctx.moveTo(armTip[0], armTip[1]);
-  ctx.lineTo(armTip[0], armTip[1] + 12);
+  ctx.moveTo(ctx2, cty2);
+  ctx.lineTo(ctx2, cty2 + 16);
   ctx.stroke();
-  drawPixelIsoBox(ctx, ax, ay, 1.34, 1.18, 0.34, 0.34, 5, 9, 'wood', '#b6854c');
-  drawPixelIsoBox(ctx, ax, ay, 0.78, 1.28, 0.32, 0.32, 5, 8, 'wood', '#9f6e3a');
+  ctx.fillStyle = '#bd8547';
+  ctx.strokeStyle = '#23150b';
+  ctx.lineWidth = 0.85;
+  ctx.fillRect(ctx2 - 5, cty2 + 13, 10, 9);
+  ctx.strokeRect(ctx2 - 5, cty2 + 13, 10, 9);
 
-  // Blue harbor pennant
-  const pole = isoPt(ax, ay, 0.22, 0.22, 41);
-  ctx.fillStyle = '#4a321d';
-  ctx.fillRect(pole[0], pole[1] - 10, 2, 12);
-  ctx.fillStyle = '#38bdf8';
-  ctx.fillRect(pole[0] + 2, pole[1] - 10, 9, 5);
-  ctx.fillStyle = '#e0f2fe';
-  ctx.fillRect(pole[0] + 4, pole[1] - 8, 4, 2);
+  // Stacked harbor cargo crates & barrels on pier
+  const [kx, ky] = pt(ax, ay, 1.38, 1.14, 7.5);
+  drawCrateStack(ctx, kx, ky, 2);
+  const [bx, by] = pt(ax, ay, 0.86, 1.24, 7.5);
+  drawBarrelCluster(ctx, bx, by, 2);
 
-  return { canvas, anchorX: ax, anchorY: ay };
+  // Moored wooden river merchant barge beside front dock edge!
+  const [mx, my] = pt(ax, ay, 0.82, 1.76, 0);
+  ctx.fillStyle = '#7c4c23';
+  ctx.strokeStyle = '#23150b';
+  ctx.lineWidth = 0.95;
+  poly(ctx, [
+    [mx - 20, my - 1],
+    [mx - 10, my - 7],
+    [mx + 14, my - 5],
+    [mx + 20, my + 1],
+    [mx + 8, my + 6.5],
+    [mx - 14, my + 4.5],
+  ]);
+  ctx.fill();
+  ctx.stroke();
+  // Cream canvas cargo tarp on barge
+  ctx.fillStyle = '#f3e7cb';
+  poly(ctx, [
+    [mx - 8, my - 2],
+    [mx + 8, my - 3],
+    [mx + 6, my + 3],
+    [mx - 10, my + 2],
+  ]);
+  ctx.fill();
+  ctx.stroke();
+
+  // Azure harbor pennant fluttering on roof
+  const [fx, fy] = pt(ax, ay, 0.24, 0.24, 41);
+  drawPennantBanner(ctx, fx, fy, 14, '#0284c7', '#e0f2fe');
+
+  return hd.finish();
 }
 
 export function bakeWindPump(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(148, 134);
-  const ax = 74;
-  const ay = 50;
-  drawGroundPad(ctx, ax, ay, 2, 2, '#5a7d4a', '#48683b');
+  const hd = makeHdCanvas(156, 148, 78, 72);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 2, 2, '#69994a', '#4d7734');
 
-  // Stone irrigation basin & sluice channel
-  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.2, 1.72, 1.62, 0, 5, 'stone', '#8b949e');
-  drawPixelIsoBox(ctx, ax, ay, 0.26, 0.32, 1.48, 0.5, 4, 2, 'stone', '#38bdf8');
-  // Main stone pump house
-  drawPixelIsoBox(ctx, ax, ay, 0.26, 0.78, 0.96, 0.92, 5, 22, 'stone', '#9ca3af');
-  drawPixelGableRoof(ctx, ax, ay, 0.22, 0.74, 1.04, 1.0, 27, 12, 'shingle_brown', 'stone');
-  const wPump = isoPt(ax, ay, 0.62, 1.7, 16);
-  drawPixelWindow(ctx, wPump[0], wPump[1], false);
+  // Stone irrigation sluice basin brimming with shimmering turquoise water
+  drawHdBox(ctx, ax, ay, 0.14, 0.18, 1.72, 1.62, 0, 5.5, 'stone', '#a69d8f');
+  drawHdBox(ctx, ax, ay, 0.24, 0.28, 1.48, 0.56, 5, 2, 'stone', '#38bdf8');
 
-  // Large wooden waterwheel mounted on the east side
-  const wc = isoPt(ax, ay, 1.38, 1.14, 16);
-  ctx.strokeStyle = '#6b4222';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.ellipse(wc[0], wc[1], 14, 18, 0.15, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.strokeStyle = '#a47144';
-  ctx.lineWidth = 2;
-  for (let i = 0; i < 6; i++) {
-    const ang = (i * Math.PI) / 3;
+  // Main dressed-stone irrigation pump house with brown shingle roof
+  drawHdBox(ctx, ax, ay, 0.24, 0.78, 0.96, 0.9, 5.5, 21, 'stone');
+  drawHdGableRoof(ctx, ax, ay, 0.24, 0.78, 0.96, 0.9, 26.5, 13, 'brown', 'stone', 'x');
+  drawHdDoor(ctx, ax, ay, 0.7, 1.68, 5.5, 8, 11.5, 'left', true);
+  drawHdWindow(ctx, ax, ay, 0.44, 1.68, 14, 5.5, 5.5, 'left', false);
+
+  // Elevated wooden irrigation aqueduct flume pouring turquoise water!
+  drawHdBox(ctx, ax, ay, 0.2, 0.44, 1.56, 0.22, 11, 4, 'wood', '#38bdf8');
+
+  // Large iconic multi-spoked wooden waterwheel mounted on east side with splashing foam!
+  const [wcX, wcY] = pt(ax, ay, 1.44, 1.18, 17);
+  ctx.save();
+  ctx.translate(wcX, wcY);
+  ctx.scale(0.84, 1.18);
+  drawSpokedWheel(ctx, 0, 0, 14);
+  // Wooden water paddles around rim
+  ctx.strokeStyle = '#5c381a';
+  ctx.lineWidth = 2.2;
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4;
     ctx.beginPath();
-    ctx.moveTo(wc[0], wc[1]);
-    ctx.lineTo(wc[0] + Math.cos(ang) * 14, wc[1] + Math.sin(ang) * 18);
+    ctx.moveTo(Math.cos(a) * 12.5, Math.sin(a) * 12.5);
+    ctx.lineTo(Math.cos(a) * 16.5, Math.sin(a) * 16.5);
     ctx.stroke();
   }
-  // Water splash droplets at wheel base
-  ctx.fillStyle = '#bae6fd';
-  ctx.fillRect(wc[0] - 8, wc[1] + 14, 4, 2);
-  ctx.fillRect(wc[0] + 2, wc[1] + 16, 5, 2);
-  ctx.fillRect(wc[0] - 2, wc[1] + 12, 3, 2);
+  ctx.restore();
 
-  // Elevated irrigation aqueduct spout
-  drawPixelIsoBox(ctx, ax, ay, 0.2, 0.44, 1.56, 0.22, 10, 4, 'wood', '#7d5432');
+  // Foaming turquoise water splash droplets beneath waterwheel
+  ctx.fillStyle = '#e0f2fe';
+  ctx.beginPath();
+  ctx.arc(wcX - 6, wcY + 15, 2.4, 0, Math.PI * 2);
+  ctx.arc(wcX + 2, wcY + 17, 3, 0, Math.PI * 2);
+  ctx.arc(wcX + 8, wcY + 14, 2, 0, Math.PI * 2);
+  ctx.fill();
 
-  return { canvas, anchorX: ax, anchorY: ay };
+  return hd.finish();
 }
 
 export function bakeMountainBeacon(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(148, 146);
-  const ax = 74;
-  const ay = 64;
-  drawGroundPad(ctx, ax, ay, 2, 2, '#646e63', '#525b51');
+  const hd = makeHdCanvas(156, 168, 78, 92);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 2, 2, '#8b8a7d', '#68675c');
 
-  // Stepped stone plinth & tapered signal tower
-  drawPixelIsoBox(ctx, ax, ay, 0.18, 0.18, 1.64, 1.64, 0, 8, 'stone', '#7b848e');
-  drawPixelIsoBox(ctx, ax, ay, 0.36, 0.36, 1.28, 1.28, 8, 18, 'stone', '#8d96a0');
-  drawPixelIsoBox(ctx, ax, ay, 0.48, 0.48, 1.04, 1.04, 26, 16, 'stone', '#9ca5b0');
+  // Stepped highland stone plinth & tapering signal beacon tower
+  drawHdBox(ctx, ax, ay, 0.18, 0.18, 1.62, 1.62, 0, 9, 'dark_stone');
+  drawHdBox(ctx, ax, ay, 0.36, 0.36, 1.26, 1.26, 9, 19, 'stone');
+  drawHdBox(ctx, ax, ay, 0.48, 0.48, 1.02, 1.02, 28, 16, 'stone');
+  // Overhanging crenellated brazier gallery platform
+  drawHdBox(ctx, ax, ay, 0.38, 0.38, 1.22, 1.22, 44, 5, 'dark_stone', '#5e5b56');
+  for (const [mx, my] of [
+    [0.38, 0.38],
+    [1.38, 0.38],
+    [0.38, 1.38],
+    [1.38, 1.38],
+  ] as [number, number][]) {
+    drawHdBox(ctx, ax, ay, mx, my, 0.22, 0.22, 49, 4.5, 'stone', '#d6cfc2');
+  }
 
-  // Battlement platform rim
-  drawPixelIsoBox(ctx, ax, ay, 0.4, 0.4, 1.2, 1.2, 42, 4, 'stone', '#6b7280');
-  // Iron brazier & stacked firewood
-  drawPixelIsoBox(ctx, ax, ay, 0.64, 0.64, 0.72, 0.72, 46, 5, 'wood', '#3f2a1d');
+  // Iron brazier basket stacked with firewood logs
+  drawHdBox(ctx, ax, ay, 0.66, 0.66, 0.66, 0.66, 49, 5, 'wood', '#3d2412');
 
-  // Blazing beacon flame
-  const fp = isoPt(ax, ay, 1.0, 1.0, 52);
+  // Dramatic roaring multi-layered beacon fire!
+  const [fx, fy] = pt(ax, ay, 1.0, 1.0, 55);
+  ctx.save();
+  // Warm glow halo
+  const halo = ctx.createRadialGradient(fx, fy - 10, 2, fx, fy - 10, 24);
+  halo.addColorStop(0, 'rgba(251, 146, 60, 0.65)');
+  halo.addColorStop(1, 'rgba(251, 146, 60, 0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(fx, fy - 10, 24, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Outer crimson-orange flame tongue
   ctx.fillStyle = '#ea580c';
-  ctx.beginPath();
-  ctx.moveTo(fp[0] - 9, fp[1] + 2);
-  ctx.lineTo(fp[0] - 4, fp[1] - 14);
-  ctx.lineTo(fp[0] + 1, fp[1] - 20);
-  ctx.lineTo(fp[0] + 6, fp[1] - 11);
-  ctx.lineTo(fp[0] + 9, fp[1] + 2);
-  ctx.closePath();
+  poly(ctx, [
+    [fx - 10, fy + 2],
+    [fx - 7, fy - 12],
+    [fx - 2, fy - 24],
+    [fx + 3, fy - 16],
+    [fx + 7, fy - 22],
+    [fx + 10, fy + 2],
+  ]);
   ctx.fill();
-
+  // Mid bright-gold flame core
   ctx.fillStyle = '#facc15';
-  ctx.beginPath();
-  ctx.moveTo(fp[0] - 5, fp[1] + 1);
-  ctx.lineTo(fp[0], fp[1] - 13);
-  ctx.lineTo(fp[0] + 5, fp[1] + 1);
-  ctx.closePath();
+  poly(ctx, [
+    [fx - 6, fy + 1],
+    [fx - 2, fy - 14],
+    [fx + 2, fy - 16],
+    [fx + 6, fy + 1],
+  ]);
   ctx.fill();
-
+  // White-hot inner flame
   ctx.fillStyle = '#fef9c3';
-  ctx.fillRect(fp[0] - 2, fp[1] - 5, 4, 5);
+  ctx.beginPath();
+  ctx.ellipse(fx, fy - 3, 3.2, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 
-  return { canvas, anchorX: ax, anchorY: ay };
+  return hd.finish();
 }
 
 export function bakeBorderOutpost(): BakedSprite {
-  const { canvas, ctx } = makeCanvas(212, 164);
-  const ax = 106;
-  const ay = 62;
-  drawGroundPad(ctx, ax, ay, 3, 3, '#636c58', '#515a47');
+  const hd = makeHdCanvas(216, 186, 108, 84);
+  const { ctx, ax, ay } = hd;
+  drawHdGroundPad(ctx, ax, ay, 3, 3, '#888c74', '#666a56', undefined, true);
 
   // Outer stone curtain wall perimeter
-  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 2.72, 0.34, 0, 14, 'stone', '#8b939d');
-  drawPixelIsoBox(ctx, ax, ay, 0.14, 0.14, 0.34, 2.72, 0, 14, 'stone', '#838b95');
-  drawPixelIsoBox(ctx, ax, ay, 2.52, 0.14, 0.34, 2.72, 0, 14, 'stone', '#838b95');
-  drawPixelIsoBox(ctx, ax, ay, 0.14, 2.52, 0.86, 0.34, 0, 14, 'stone', '#8b939d');
-  drawPixelIsoBox(ctx, ax, ay, 2.0, 2.52, 0.86, 0.34, 0, 14, 'stone', '#8b939d');
+  drawHdBox(ctx, ax, ay, 0.14, 0.14, 2.72, 0.32, 0, 15, 'stone');
+  drawHdBox(ctx, ax, ay, 0.14, 0.14, 0.32, 2.72, 0, 15, 'stone');
+  drawHdBox(ctx, ax, ay, 2.54, 0.14, 0.32, 2.72, 0, 15, 'stone');
+  drawHdBox(ctx, ax, ay, 0.14, 2.54, 0.88, 0.32, 0, 15, 'stone');
+  drawHdBox(ctx, ax, ay, 1.98, 2.54, 0.88, 0.32, 0, 15, 'stone');
 
-  // Central keep & garrison hall
-  drawPixelIsoBox(ctx, ax, ay, 0.72, 0.68, 1.56, 1.48, 0, 28, 'stone', '#9ca3af');
-  drawPixelGableRoof(ctx, ax, ay, 0.68, 0.64, 1.64, 1.56, 28, 14, 'shingle_red', 'stone');
-  const wOut1 = isoPt(ax, ay, 1.15, 2.16, 16);
-  const wOut2 = isoPt(ax, ay, 1.75, 2.16, 16);
-  drawPixelWindow(ctx, wOut1[0], wOut1[1], true);
-  drawPixelWindow(ctx, wOut2[0], wOut2[1], true);
+  // Four corner stone watch turrets with crenellated parapets
+  for (const [tx, ty, th] of [
+    [0.08, 0.08, 25],
+    [2.3, 0.08, 25],
+    [0.08, 2.3, 23],
+    [2.3, 2.3, 23],
+  ] as [number, number, number][]) {
+    drawHdBox(ctx, ax, ay, tx, ty, 0.62, 0.62, 0, th, 'dark_stone', '#a69f95');
+    drawHdBox(ctx, ax, ay, tx + 0.04, ty + 0.04, 0.2, 0.2, th, 4, 'stone');
+    drawHdBox(ctx, ax, ay, tx + 0.38, ty + 0.38, 0.2, 0.2, th, 4, 'stone');
+  }
 
-  // Corner watch turrets
-  drawPixelIsoBox(ctx, ax, ay, 0.1, 0.1, 0.62, 0.62, 0, 24, 'stone', '#7c8590');
-  drawPixelIsoBox(ctx, ax, ay, 2.28, 0.1, 0.62, 0.62, 0, 24, 'stone', '#7c8590');
-  drawPixelIsoBox(ctx, ax, ay, 0.1, 2.28, 0.62, 0.62, 0, 22, 'stone', '#7c8590');
-  drawPixelIsoBox(ctx, ax, ay, 2.28, 2.28, 0.62, 0.62, 0, 22, 'stone', '#7c8590');
+  // Central fortified garrison keep with red shingle roof & glowing slits
+  drawHdBox(ctx, ax, ay, 0.72, 0.66, 1.54, 1.44, 0, 29, 'stone');
+  drawHdGableRoof(ctx, ax, ay, 0.72, 0.66, 1.54, 1.44, 29, 16, 'red', 'stone', 'x');
+  drawHdWindow(ctx, ax, ay, 1.14, 2.1, 16, 6.5, 7, 'left', true);
+  drawHdWindow(ctx, ax, ay, 1.84, 2.1, 16, 6.5, 7, 'left', true);
 
-  // Timber gate arch in front
-  drawPixelIsoBox(ctx, ax, ay, 1.0, 2.54, 1.0, 0.28, 0, 12, 'wood', '#6e4727');
+  // Heavy arched iron-banded timber outpost gate in front wall
+  drawHdBox(ctx, ax, ay, 1.0, 2.52, 1.0, 0.34, 0, 14, 'stone');
+  drawHdDoor(ctx, ax, ay, 1.5, 2.86, 0, 12, 12, 'left', true, true);
 
-  // Frontier crimson & gold war banner
-  const flagBase = isoPt(ax, ay, 1.5, 1.4, 42);
-  ctx.fillStyle = '#475569';
-  ctx.fillRect(flagBase[0], flagBase[1] - 18, 2, 20);
-  ctx.fillStyle = '#dc2626';
-  ctx.fillRect(flagBase[0] + 2, flagBase[1] - 18, 13, 8);
-  ctx.fillStyle = '#facc15';
-  ctx.fillRect(flagBase[0] + 5, flagBase[1] - 15, 6, 2);
+  // Fluttering crimson & gold frontier war banner atop central keep!
+  const [fx, fy] = pt(ax, ay, 1.5, 1.38, 45);
+  drawPennantBanner(ctx, fx, fy, 18, '#dc2626', '#facc15');
 
-  return { canvas, anchorX: ax, anchorY: ay };
+  return hd.finish();
 }

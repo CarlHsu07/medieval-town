@@ -1,508 +1,522 @@
 import { DepositType, ResourceType } from '../../core/types';
-import {
-  BakedSprite,
-  hash2d,
-  makeCanvas,
-  fillPixelPoly,
-} from './SpritePrimitives';
+import { BakedSprite, makeHdCanvas, shadeHex } from './SpritePrimitives';
+import { poly } from './ArchitecturalForms';
 
 export function bakeTree(isPine: boolean, scaleTier: number, winter = false): BakedSprite {
-  const { canvas, ctx } = makeCanvas(44, 52);
-  const ax = 22;
-  const ay = 40;
+  const hd = makeHdCanvas(48, 56, 24, 43);
+  const { ctx, ax, ay } = hd;
 
-  // Tier 0: Felled tree stump (treeHealth <= 15)
+  // Tier 0: Felled tree stump
   if (scaleTier === 0) {
-    // Contact shadow & sawdust chips
-    ctx.fillStyle = 'rgba(18,32,14,0.38)';
-    ctx.fillRect(ax - 5, ay + 1, 11, 3);
-    ctx.fillStyle = '#d4a76a';
-    ctx.fillRect(ax - 7, ay + 1, 2, 1);
-    ctx.fillRect(ax + 6, ay, 2, 1);
-    ctx.fillRect(ax + 4, ay + 3, 2, 1);
-    // Cut brown stump with root flares
-    ctx.fillStyle = '#2b180b';
-    ctx.fillRect(ax - 5, ay - 4, 10, 6);
-    ctx.fillRect(ax - 6, ay, 2, 2);
-    ctx.fillRect(ax + 4, ay, 2, 2);
-    ctx.fillStyle = '#6b4226';
-    ctx.fillRect(ax - 4, ay - 3, 4, 4);
-    ctx.fillStyle = '#4e2e18';
-    ctx.fillRect(ax, ay - 3, 4, 4);
-    // Pale cut wood-ring top (or snow-dusted in winter)
+    ctx.fillStyle = 'rgba(18, 28, 12, 0.34)';
+    ctx.beginPath();
+    ctx.ellipse(ax + 1, ay + 1.5, 6.5, 2.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Cut brown stump with flared roots
+    ctx.fillStyle = '#6c4223';
+    ctx.strokeStyle = '#23150b';
+    ctx.lineWidth = 0.8;
+    poly(ctx, [
+      [ax - 5.5, ay + 1.5],
+      [ax - 4.2, ay - 4.5],
+      [ax + 4.2, ay - 4.5],
+      [ax + 5.5, ay + 1.5],
+    ]);
+    ctx.fill();
+    ctx.stroke();
+    // Concentric wood-ring cut top (or snow cap)
     ctx.fillStyle = winter ? '#e2e8f0' : '#e5c185';
-    ctx.fillRect(ax - 4, ay - 5, 8, 2);
-    ctx.fillStyle = winter ? '#94a3b8' : '#b8884f';
-    ctx.fillRect(ax - 1, ay - 5, 2, 1);
-    return { canvas, anchorX: ax, anchorY: ay };
+    ctx.beginPath();
+    ctx.ellipse(ax, ay - 4.5, 4.3, 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    if (!winter) {
+      ctx.strokeStyle = '#a8753e';
+      ctx.lineWidth = 0.65;
+      ctx.beginPath();
+      ctx.ellipse(ax, ay - 4.5, 2.2, 1, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    return hd.finish();
   }
 
-  // Tier 1: Small regenerating sapling (treeHealth 16..49)
+  // Tier 1: Regenerating young sapling
   if (scaleTier === 1) {
-    ctx.fillStyle = 'rgba(18,32,14,0.32)';
-    ctx.fillRect(ax - 4, ay, 8, 2);
-    ctx.fillStyle = '#5c3a1e';
-    ctx.fillRect(ax - 1, ay - 7, 2, 8);
-    // Fresh bright-green sprout leaves (or frosted in winter)
-    ctx.fillStyle = winter ? '#475569' : '#1f4d1c';
-    ctx.fillRect(ax - 4, ay - 13, 8, 7);
-    ctx.fillStyle = winter ? '#cbd5e1' : '#65a30d';
-    ctx.fillRect(ax - 3, ay - 12, 6, 5);
-    ctx.fillStyle = winter ? '#f8fafc' : '#a3e635';
-    ctx.fillRect(ax - 2, ay - 12, 3, 2);
-    return { canvas, anchorX: ax, anchorY: ay };
+    ctx.fillStyle = 'rgba(18, 28, 12, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(ax + 1, ay + 1, 4.8, 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#5c3a1e';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay + 1);
+    ctx.lineTo(ax, ay - 8);
+    ctx.stroke();
+    ctx.fillStyle = winter ? '#cbd5e1' : '#5ea334';
+    ctx.strokeStyle = winter ? '#475569' : '#1f4419';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.arc(ax, ay - 10, 4.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = winter ? '#f8fafc' : '#96d856';
+    ctx.beginPath();
+    ctx.arc(ax - 1.4, ay - 11.5, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    return hd.finish();
   }
 
-  const scale = scaleTier === 2 ? 0.74 : 1.0;
+  const sc = scaleTier === 2 ? 0.76 : 1.0;
 
-  // Dithered ground shadow
-  for (let y = -4; y <= 4; y++) {
-    for (let x = -11; x <= 11; x++) {
-      if ((x * x) / (11 * 11 * scale * scale) + (y * y) / (4.5 * 4.5 * scale * scale) <= 1) {
-        if ((x + y) % 2 === 0) {
-          ctx.fillStyle = 'rgba(18,32,14,0.4)';
-          ctx.fillRect(ax + x + 2, ay + y + 1, 1, 1);
-        }
-      }
-    }
-  }
+  // Soft cast oval ground shadow
+  ctx.fillStyle = 'rgba(16, 26, 12, 0.28)';
+  ctx.beginPath();
+  ctx.ellipse(ax + 3.5 * sc, ay + 1.5, 12.5 * sc, 5.2 * sc, 0, 0, Math.PI * 2);
+  ctx.fill();
 
-  // Pixel bark trunk
-  const tw = Math.max(2, Math.round(4 * scale));
-  const th = Math.round(12 * scale);
-  for (let py = 0; py < th; py++) {
-    for (let px = -Math.floor(tw / 2); px < Math.ceil(tw / 2); px++) {
-      ctx.fillStyle = px < 0 ? '#734b2b' : '#52341c';
-      ctx.fillRect(ax + px, ay - py, 1, 1);
-    }
-  }
+  // Tapered textured bark trunk
+  const tGrad = ctx.createLinearGradient(ax - 3 * sc, ay, ax + 3 * sc, ay);
+  tGrad.addColorStop(0, '#855733');
+  tGrad.addColorStop(1, '#4a2d16');
+  ctx.fillStyle = tGrad;
+  ctx.strokeStyle = '#23150b';
+  ctx.lineWidth = 0.85;
+  poly(ctx, [
+    [ax - 3.2 * sc, ay + 1],
+    [ax - 2.1 * sc, ay - 13 * sc],
+    [ax + 2.1 * sc, ay - 13 * sc],
+    [ax + 3.2 * sc, ay + 1],
+  ]);
+  ctx.fill();
+  ctx.stroke();
 
   if (isPine) {
     const tiers = [
-      { y: -9, r: 12, h: 12 },
-      { y: -17, r: 9.5, h: 11 },
-      { y: -24, r: 6.5, h: 10 },
+      { y: -8, r: 13.5, h: 13 },
+      { y: -16.5, r: 10.5, h: 12 },
+      { y: -24, r: 7.4, h: 11 },
     ];
     for (const t of tiers) {
-      const topY = Math.round(ay + (t.y - t.h) * scale);
-      const botY = Math.round(ay + t.y * scale);
-      const halfW = Math.round(t.r * scale);
-      const midY = Math.round((topY + botY) * 0.55);
-      fillPixelPoly(
-        ctx,
-        [
+      const topY = ay + (t.y - t.h) * sc;
+      const botY = ay + t.y * sc;
+      const hw = t.r * sc;
+
+      const pGrad = ctx.createLinearGradient(ax - hw, topY, ax + hw, botY);
+      pGrad.addColorStop(0, winter ? '#94a3b8' : '#4f8f41');
+      pGrad.addColorStop(0.55, winter ? '#64748b' : '#356a2c');
+      pGrad.addColorStop(1, winter ? '#475569' : '#21451c');
+      poly(ctx, [
+        [ax, topY],
+        [ax + hw, botY],
+        [ax + hw * 0.45, botY - 1.5 * sc],
+        [ax, botY + 1.2 * sc],
+        [ax - hw * 0.45, botY - 1.5 * sc],
+        [ax - hw, botY],
+      ]);
+      ctx.fillStyle = pGrad;
+      ctx.fill();
+      ctx.strokeStyle = winter ? '#334155' : '#183014';
+      ctx.lineWidth = 0.85;
+      ctx.stroke();
+
+      if (winter) {
+        // Thick snow cap clinging to top half of each pine tier
+        poly(ctx, [
           [ax, topY],
-          [ax + halfW, botY],
-          [ax - halfW, botY],
-        ],
-        (x, y) => {
-          const n = hash2d(x, y);
-          const lit = x < ax + 1;
-          if (winter && (y < midY || (y < midY + 2 && n > 0.45))) {
-            return lit ? '#f8fafc' : '#cbd5e1';
-          }
-          if (lit) return n > 0.55 ? '#4c8c42' : '#3d7535';
-          return n > 0.6 ? '#33662c' : '#264d21';
-        },
-        winter ? '#334155' : '#1b3617'
-      );
+          [ax + hw * 0.68, topY + (botY - topY) * 0.62],
+          [ax, topY + (botY - topY) * 0.48],
+          [ax - hw * 0.68, topY + (botY - topY) * 0.62],
+        ]);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fill();
+      }
     }
   } else {
-    // Oak canopy with 4-tone dithered clusters (snow-dusted top in winter)
-    const blobs = [
-      { cx: -5, cy: -17, r: 8 },
-      { cx: 6, cy: -16, r: 7.5 },
-      { cx: 0, cy: -22, r: 9 },
+    // Painterly multi-clustered oak canopy with sunlit crown & deep underside!
+    const clusters: [number, number, number, string, string][] = [
+      [-6.5, -16, 8.2, winter ? '#cbd5e1' : '#3a7230', winter ? '#64748b' : '#234a1c'],
+      [6.8, -15.5, 7.8, winter ? '#cbd5e1' : '#326329', winter ? '#475569' : '#1d3f17'],
+      [0, -14.5, 8.6, winter ? '#e2e8f0' : '#447f35', winter ? '#64748b' : '#285220'],
+      [-4.2, -22, 8.0, winter ? '#f8fafc' : '#65aa47', winter ? '#cbd5e1' : '#3d7430'],
+      [4.2, -21, 7.4, winter ? '#f1f5f9' : '#55963c', winter ? '#94a3b8' : '#316227'],
+      [0, -25.5, 7.8, winter ? '#ffffff' : '#78be52', winter ? '#dbeafe' : '#4a8836'],
     ];
-    for (const b of blobs) {
-      const bcx = Math.round(ax + b.cx * scale);
-      const bcy = Math.round(ay + b.cy * scale);
-      const r = Math.round(b.r * scale);
-      for (let dy = -r; dy <= r; dy++) {
-        for (let dx = -r; dx <= r; dx++) {
-          const d2 = dx * dx + dy * dy;
-          if (d2 > r * r) continue;
-          const x = bcx + dx;
-          const y = bcy + dy;
-          if (d2 >= (r - 1.1) * (r - 1.1)) {
-            ctx.fillStyle = winter ? '#475569' : '#1d3819';
-          } else {
-            const n = hash2d(x, y);
-            const sun = dx + dy < -1;
-            if (winter) {
-              if (dy < -1 || (dy < 2 && n > 0.4)) {
-                ctx.fillStyle = sun ? '#f8fafc' : '#dbeafe';
-              } else {
-                ctx.fillStyle = n > 0.5 ? '#64748b' : '#475569';
-              }
-            } else {
-              if (sun) ctx.fillStyle = n > 0.5 ? '#61a34b' : '#4f8c3d';
-              else ctx.fillStyle = n > 0.55 ? '#3e7532' : '#2e5925';
-            }
-          }
-          ctx.fillRect(x, y, 1, 1);
-        }
-      }
+    for (const [cx, cy, r, cLight, cDark] of clusters) {
+      const bx = ax + cx * sc;
+      const by = ay + cy * sc;
+      const rr = r * sc;
+      const g = ctx.createRadialGradient(bx - rr * 0.35, by - rr * 0.35, rr * 0.15, bx, by, rr);
+      g.addColorStop(0, cLight);
+      g.addColorStop(1, cDark);
+      ctx.fillStyle = g;
+      ctx.strokeStyle = winter ? '#475569' : '#1a3316';
+      ctx.lineWidth = 0.75;
+      ctx.beginPath();
+      ctx.arc(bx, by, rr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
     }
   }
 
-  return { canvas, anchorX: ax, anchorY: ay };
+  return hd.finish();
 }
 
 export function bakeTownie(tunicColor: string, stepFrame: number): BakedSprite {
-  const { canvas, ctx } = makeCanvas(18, 26);
-  const ax = 9;
-  const ay = 22;
-
-  // Ground contact shadow
-  ctx.fillStyle = 'rgba(0,0,0,0.32)';
-  ctx.fillRect(ax - 4, ay, 8, 2);
-  ctx.fillRect(ax - 3, ay - 1, 6, 1);
-
+  const hd = makeHdCanvas(22, 30, 11, 25);
+  const { ctx, ax, ay } = hd;
   const bob = stepFrame === 1 ? -1 : 0;
 
-  // Legs / boots
+  // Soft ground shadow
+  ctx.fillStyle = 'rgba(18, 12, 6, 0.32)';
+  ctx.beginPath();
+  ctx.ellipse(ax, ay, 4.8, 2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Boots with stride
   ctx.fillStyle = '#3b2414';
   if (stepFrame === 0) {
-    ctx.fillRect(ax - 2, ay - 3, 2, 3);
-    ctx.fillRect(ax + 1, ay - 3, 2, 3);
+    ctx.fillRect(ax - 2.8, ay - 4, 2.2, 4);
+    ctx.fillRect(ax + 0.6, ay - 4, 2.2, 4);
   } else {
-    ctx.fillRect(ax - 3, ay - 3, 2, 3);
-    ctx.fillRect(ax + 2, ay - 4, 2, 3);
+    ctx.fillRect(ax - 3.4, ay - 3.8, 2.2, 3.8);
+    ctx.fillRect(ax + 1.4, ay - 4.8, 2.2, 3.8);
   }
 
-  // Tunic body with 1px dark outline & belt
-  ctx.fillStyle = '#24140a';
-  ctx.fillRect(ax - 4, ay - 11 + bob, 8, 9);
-  ctx.fillStyle = tunicColor;
-  ctx.fillRect(ax - 3, ay - 10 + bob, 6, 7);
-  // Leather belt
+  // Rounded shaded tunic + leather belt & brass buckle
+  const grad = ctx.createLinearGradient(ax - 3.8, ay - 12, ax + 3.8, ay - 3);
+  grad.addColorStop(0, shadeHex(tunicColor, 1.15));
+  grad.addColorStop(1, shadeHex(tunicColor, 0.78));
+  ctx.fillStyle = grad;
+  ctx.strokeStyle = '#23150b';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.roundRect(ax - 3.8, ay - 12 + bob, 7.6, 8.8, 2.2);
+  ctx.fill();
+  ctx.stroke();
+
   ctx.fillStyle = '#4a2e16';
-  ctx.fillRect(ax - 3, ay - 6 + bob, 6, 1);
-  ctx.fillStyle = '#eab308';
-  ctx.fillRect(ax, ay - 6 + bob, 1, 1);
+  ctx.fillRect(ax - 3.4, ay - 6.8 + bob, 6.8, 1.4);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(ax - 0.8, ay - 6.8 + bob, 1.6, 1.4);
 
-  // Head + hair/cap
-  ctx.fillStyle = '#24140a';
-  ctx.fillRect(ax - 3, ay - 16 + bob, 6, 6);
+  // Warm head + medieval hair/cap
   ctx.fillStyle = '#f2cfa9';
-  ctx.fillRect(ax - 2, ay - 14 + bob, 4, 3);
+  ctx.strokeStyle = '#23150b';
+  ctx.lineWidth = 0.75;
+  ctx.beginPath();
+  ctx.arc(ax, ay - 15 + bob, 3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
   ctx.fillStyle = '#5c3b20';
-  ctx.fillRect(ax - 2, ay - 15 + bob, 4, 2);
+  ctx.beginPath();
+  ctx.arc(ax, ay - 15.8 + bob, 3.2, Math.PI, 0);
+  ctx.fill();
 
-  return { canvas, anchorX: ax, anchorY: ay };
+  return hd.finish();
 }
 
 export function bakeDepositVein(variant: number, deposit: DepositType = 'stone'): BakedSprite {
-  const { canvas, ctx } = makeCanvas(56, 44);
-  const ax = 28;
-  const ay = 28;
+  const hd = makeHdCanvas(60, 48, 30, 30);
+  const { ctx, ax, ay } = hd;
 
   if (deposit === 'clay') {
-    // Terraced muddy terracotta riverbank clay mound & excavation pit
-    for (let y = -7; y <= 6; y++) {
-      for (let x = -16; x <= 16; x++) {
-        const d = (x * x) / 256 + (y * y) / 36;
-        if (d <= 1) {
-          const n = hash2d(x + variant * 7, y);
-          if (d > 0.85) ctx.fillStyle = '#451a03';
-          else if (y < -1 && x < 2) ctx.fillStyle = n > 0.5 ? '#d97706' : '#c2410c';
-          else ctx.fillStyle = n > 0.5 ? '#9a3412' : '#7c2d12';
-          ctx.fillRect(ax + x, ay + y, 1, 1);
-        }
-      }
+    // Terraced rich reddish terracotta riverbank clay deposit
+    ctx.fillStyle = 'rgba(28, 16, 8, 0.25)';
+    ctx.beginPath();
+    ctx.ellipse(ax + 2, ay + 2, 18, 7.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const g = ctx.createRadialGradient(ax - 5, ay - 3, 2, ax, ay, 18);
+    g.addColorStop(0, '#e07a47');
+    g.addColorStop(0.55, '#b8502a');
+    g.addColorStop(1, '#7c2d12');
+    ctx.fillStyle = g;
+    ctx.strokeStyle = '#451a03';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.ellipse(ax, ay, 17, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Wet clay lumps & highlight sheen
+    ctx.fillStyle = '#f59e6c';
+    ctx.beginPath();
+    ctx.ellipse(ax - 5, ay - 2, 5.5, 2.2, -0.15, 0, Math.PI * 2);
+    ctx.ellipse(ax + 5, ay - 1, 4.2, 1.8, 0.15, 0, Math.PI * 2);
+    ctx.fill();
+    return hd.finish();
+  }
+
+  // Soft cast shadow beneath mineral rocks
+  ctx.fillStyle = 'rgba(18, 22, 26, 0.34)';
+  ctx.beginPath();
+  ctx.ellipse(ax + 2.5, ay + 2.5, 17, 6.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const rockLight = deposit === 'iron' ? '#7a7571' : deposit === 'gold' ? '#9c927d' : '#b8c0c9';
+  const rockDark = deposit === 'iron' ? '#434144' : deposit === 'gold' ? '#5c5344' : '#586472';
+
+  const drawRock = (cx: number, cy: number, rx: number, ry: number): void => {
+    // Left sunlit facet
+    poly(ctx, [
+      [cx - rx, cy + 2],
+      [cx - rx * 0.45, cy - ry],
+      [cx + rx * 0.15, cy - ry * 0.78],
+      [cx - rx * 0.05, cy + 3.5],
+    ]);
+    ctx.fillStyle = rockLight;
+    ctx.fill();
+    // Right shaded facet
+    poly(ctx, [
+      [cx + rx * 0.15, cy - ry * 0.78],
+      [cx + rx, cy + 1],
+      [cx + rx * 0.3, cy + 4.5],
+      [cx - rx * 0.05, cy + 3.5],
+    ]);
+    ctx.fillStyle = rockDark;
+    ctx.fill();
+    // Crisp rock outline
+    ctx.strokeStyle = '#1e242b';
+    ctx.lineWidth = 0.9;
+    poly(ctx, [
+      [cx - rx, cy + 2],
+      [cx - rx * 0.45, cy - ry],
+      [cx + rx * 0.15, cy - ry * 0.78],
+      [cx + rx, cy + 1],
+      [cx + rx * 0.3, cy + 4.5],
+      [cx - rx * 0.05, cy + 3.5],
+    ]);
+    ctx.stroke();
+  };
+
+  if (variant % 2 === 0) {
+    drawRock(ax - 3, ay, 12, 13);
+    drawRock(ax + 7, ay + 2, 8.5, 8.5);
+  } else {
+    drawRock(ax + 1, ay, 13.5, 14);
+    drawRock(ax - 9, ay + 2.5, 7, 7);
+  }
+
+  // Distinct ore crystalline veins for iron & gold
+  if (deposit === 'iron' || deposit === 'gold') {
+    const veinCol = deposit === 'gold' ? '#f59e0b' : '#d97706';
+    const shineCol = deposit === 'gold' ? '#fef08a' : '#fdba74';
+    const flecks: [number, number, number][] = [
+      [ax - 5, ay - 5, 2.4],
+      [ax + 3, ay - 3, 2.2],
+      [ax + 8, ay, 1.9],
+      [ax - 1, ay + 1, 2.1],
+    ];
+    for (const [fx, fy, r] of flecks) {
+      ctx.fillStyle = veinCol;
+      ctx.beginPath();
+      ctx.arc(fx, fy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = shineCol;
+      ctx.fillRect(fx - 0.8, fy - 0.9, 1.5, 1.5);
     }
-    ctx.fillStyle = '#fb923c';
-    ctx.fillRect(ax - 7, ay - 3, 5, 2);
-    ctx.fillRect(ax + 1, ay - 2, 4, 2);
-    return { canvas, anchorX: ax, anchorY: ay };
   }
 
-  // Dithered shadow
-  for (let y = -5; y <= 5; y++) {
-    for (let x = -16; x <= 16; x++) {
-      if ((x * x) / 256 + (y * y) / 25 <= 1 && (x + y) % 2 === 0) {
-        ctx.fillStyle = 'rgba(20,24,28,0.42)';
-        ctx.fillRect(ax + x + 2, ay + y + 2, 1, 1);
-      }
-    }
-  }
-
-  const rocks =
-    variant % 2 === 0
-      ? [
-          [
-            [ax - 13, ay + 2],
-            [ax - 6, ay - 12],
-            [ax + 5, ay - 10],
-            [ax + 12, ay + 1],
-            [ax + 2, ay + 5],
-          ],
-          [
-            [ax - 4, ay + 3],
-            [ax + 3, ay - 6],
-            [ax + 14, ay - 2],
-            [ax + 11, ay + 5],
-          ],
-        ]
-      : [
-          [
-            [ax - 12, ay + 1],
-            [ax - 2, ay - 14],
-            [ax + 10, ay - 7],
-            [ax + 13, ay + 3],
-            [ax - 1, ay + 5],
-          ],
-        ];
-
-  for (const poly of rocks) {
-    fillPixelPoly(
-      ctx,
-      poly as [number, number][],
-      (x, y) => {
-        const n = hash2d(x, y);
-        if (deposit === 'iron' && n > 0.8) {
-          return x < ax ? '#ea580c' : '#9a3412';
-        }
-        if (deposit === 'gold' && n > 0.82) {
-          return x < ax ? '#fef08a' : '#eab308';
-        }
-        if (deposit === 'iron') {
-          return x < ax ? (n > 0.6 ? '#78716c' : '#57534e') : '#3f3f46';
-        }
-        if (deposit === 'gold') {
-          return x < ax ? (n > 0.65 ? '#94a3b8' : '#64748b') : '#334155';
-        }
-        if (x < ax) return n > 0.72 ? '#cbd5e1' : n > 0.3 ? '#94a3b8' : '#7c8a99';
-        return n > 0.65 ? '#64748b' : '#475569';
-      },
-      '#1e293b'
-    );
-  }
-  return { canvas, anchorX: ax, anchorY: ay };
+  return hd.finish();
 }
 
 export function bakeWildlife(species: 'deer' | 'boar', frame: number): BakedSprite {
-  const { canvas, ctx } = makeCanvas(18, 18);
-  const ax = 9;
-  const ay = 14;
-  const bob = frame === 1 ? -1 : 0;
+  const hd = makeHdCanvas(24, 24, 12, 18);
+  const { ctx, ax, ay } = hd;
+  const bob = frame === 1 ? -0.9 : 0;
 
-  ctx.fillStyle = 'rgba(0,0,0,0.28)';
-  ctx.fillRect(ax - 4, ay, 8, 2);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+  ctx.beginPath();
+  ctx.ellipse(ax, ay, 5.5, 2, 0, 0, Math.PI * 2);
+  ctx.fill();
 
   if (species === 'deer') {
-    // Slender legs
-    ctx.fillStyle = '#5c381c';
-    ctx.fillRect(ax - 3, ay - 3, 1, 3);
-    ctx.fillRect(ax + 2, ay - 3 - (frame % 2), 1, 3);
-    // Russet body + white tail
-    ctx.fillStyle = '#24140a';
-    ctx.fillRect(ax - 4, ay - 7 + bob, 8, 5);
+    // Graceful legs
+    ctx.strokeStyle = '#5c381c';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(ax - 3.5, ay - 4);
+    ctx.lineTo(ax - 3.5, ay + 0.5);
+    ctx.moveTo(ax + 2.5, ay - 4);
+    ctx.lineTo(ax + 2.5 + (frame % 2), ay + 0.5);
+    ctx.stroke();
+    // Warm russet deer body + white tail tuft
     ctx.fillStyle = '#b45309';
-    ctx.fillRect(ax - 3, ay - 6 + bob, 6, 3);
+    ctx.strokeStyle = '#23150b';
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.ellipse(ax, ay - 5.5 + bob, 4.8, 2.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
     ctx.fillStyle = '#fef3c7';
-    ctx.fillRect(ax - 4, ay - 6 + bob, 1, 2);
-    // Neck, head & tiny antlers
-    ctx.fillStyle = '#92400e';
-    ctx.fillRect(ax + 2, ay - 10 + bob, 3, 4);
-    ctx.fillStyle = '#d97706';
-    ctx.fillRect(ax + 3, ay - 10 + bob, 2, 2);
-    ctx.fillStyle = '#e5c185';
-    ctx.fillRect(ax + 2, ay - 12 + bob, 1, 2);
-    ctx.fillRect(ax + 4, ay - 12 + bob, 1, 2);
+    ctx.beginPath();
+    ctx.arc(ax - 4.8, ay - 6 + bob, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+    // Neck, head & branching antlers
+    ctx.fillStyle = '#b45309';
+    ctx.beginPath();
+    ctx.ellipse(ax + 4.5, ay - 9.5 + bob, 2.2, 1.6, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#e5c185';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(ax + 4, ay - 11 + bob);
+    ctx.lineTo(ax + 2.5, ay - 14.5 + bob);
+    ctx.moveTo(ax + 5, ay - 11 + bob);
+    ctx.lineTo(ax + 7, ay - 14.2 + bob);
+    ctx.stroke();
   } else {
-    // Wild boar: stocky dark brown body + snout + ivory tusks
-    ctx.fillStyle = '#27272a';
-    ctx.fillRect(ax - 3, ay - 2, 2, 2);
-    ctx.fillRect(ax + 2, ay - 2 - (frame % 2), 2, 2);
-    ctx.fillStyle = '#18181b';
-    ctx.fillRect(ax - 5, ay - 6 + bob, 10, 5);
-    ctx.fillStyle = '#574336';
-    ctx.fillRect(ax - 4, ay - 5 + bob, 8, 3);
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(ax + 4, ay - 4 + bob, 2, 1);
+    // Stocky bristled woodland boar with ivory tusks!
+    ctx.strokeStyle = '#27272a';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(ax - 3.2, ay - 3);
+    ctx.lineTo(ax - 3.2, ay + 0.5);
+    ctx.moveTo(ax + 2.8, ay - 3);
+    ctx.lineTo(ax + 2.8 + (frame % 2), ay + 0.5);
+    ctx.stroke();
+    ctx.fillStyle = '#5c4638';
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.ellipse(ax, ay - 4.8 + bob, 5.6, 3.3, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Ivory tusk
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(ax + 5, ay - 4 + bob);
+    ctx.lineTo(ax + 7.5, ay - 5.8 + bob);
+    ctx.stroke();
   }
-  return { canvas, anchorX: ax, anchorY: ay };
+
+  return hd.finish();
 }
 
 export function bakeCarryBundle(res: ResourceType): BakedSprite {
-  const { canvas, ctx } = makeCanvas(14, 10);
-  const ax = 7;
-  const ay = 8;
+  const hd = makeHdCanvas(16, 12, 8, 9);
+  const { ctx } = hd;
 
-  ctx.fillStyle = '#24140a';
-  ctx.fillRect(2, 2, 10, 6);
-
+  let main = '#c87d32';
+  let top = '#f5c069';
   if (res === 'water') {
-    ctx.fillStyle = '#0284c7';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#7dd3fc';
-    ctx.fillRect(4, 3, 6, 2);
+    main = '#0284c7';
+    top = '#7dd3fc';
   } else if (res === 'log') {
-    ctx.fillStyle = '#784824';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#c4935a';
-    ctx.fillRect(3, 4, 2, 2);
+    main = '#784824';
+    top = '#c4935a';
   } else if (res === 'plank') {
-    ctx.fillStyle = '#e5c185';
-    ctx.fillRect(3, 3, 8, 2);
-    ctx.fillStyle = '#c99b59';
-    ctx.fillRect(3, 5, 8, 2);
+    main = '#c99b59';
+    top = '#e5c185';
   } else if (res === 'stone') {
-    ctx.fillStyle = '#94a3b8';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#cbd5e1';
-    ctx.fillRect(3, 3, 4, 2);
+    main = '#94a3b8';
+    top = '#cbd5e1';
   } else if (res === 'charcoal') {
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#475569';
-    ctx.fillRect(4, 3, 3, 2);
+    main = '#1e293b';
+    top = '#475569';
   } else if (res === 'iron_ore') {
-    ctx.fillStyle = '#475569';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#94a3b8';
-    ctx.fillRect(4, 3, 4, 2);
-    ctx.fillStyle = '#f97316';
-    ctx.fillRect(7, 5, 2, 1);
-  } else if (res === 'tools') {
-    ctx.fillStyle = '#cbd5e1';
-    ctx.fillRect(3, 3, 8, 2);
-    ctx.fillStyle = '#855a32';
-    ctx.fillRect(6, 5, 2, 2);
-  } else if (res === 'wheat') {
-    ctx.fillStyle = '#eab308';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#fef08a';
-    ctx.fillRect(4, 3, 3, 2);
-    ctx.fillStyle = '#854d0e';
-    ctx.fillRect(6, 3, 2, 4);
-  } else if (res === 'flour') {
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#cbd5e1';
-    ctx.fillRect(3, 6, 8, 1);
+    main = '#475569';
+    top = '#f97316';
+  } else if (res === 'tools' || res === 'iron_ingot' || res === 'iron_goods' || res === 'sword' || res === 'armor') {
+    main = '#475569';
+    top = '#cbd5e1';
+  } else if (res === 'wheat' || res === 'gold_ore' || res === 'gold_bar' || res === 'jewelry' || res === 'cheese') {
+    main = '#ca8a04';
+    top = '#fef08a';
+  } else if (res === 'flour' || res === 'wool' || res === 'milk' || res === 'candles' || res === 'soap') {
+    main = '#cbd5e1';
+    top = '#f8fafc';
   } else if (res === 'fish') {
-    ctx.fillStyle = '#60a5fa';
-    ctx.fillRect(3, 3, 7, 4);
-    ctx.fillStyle = '#dbeafe';
-    ctx.fillRect(4, 4, 4, 2);
-  } else if (res === 'raw_meat') {
-    ctx.fillStyle = '#dc2626';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#fca5a5';
-    ctx.fillRect(4, 4, 4, 2);
-  } else if (res === 'cured_meat') {
-    ctx.fillStyle = '#7c2d12';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#d97706';
-    ctx.fillRect(4, 4, 5, 2);
-  } else if (res === 'smoked_fish') {
-    ctx.fillStyle = '#d97706';
-    ctx.fillRect(3, 4, 7, 3);
-    ctx.fillStyle = '#78350f';
-    ctx.fillRect(10, 3, 2, 5);
-  } else if (res === 'ale') {
-    ctx.fillStyle = '#d97706';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#fef3c7';
-    ctx.fillRect(3, 3, 8, 1);
-  } else if (res === 'wool') {
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#cbd5e1';
-    ctx.fillRect(5, 5, 4, 2);
+    main = '#3b82f6';
+    top = '#dbeafe';
+  } else if (res === 'raw_meat' || res === 'sausage' || res === 'clothes') {
+    main = '#b91c1c';
+    top = '#fca5a5';
+  } else if (res === 'cured_meat' || res === 'smoked_fish' || res === 'ale' || res === 'furniture') {
+    main = '#92400e';
+    top = '#f59e0b';
   } else if (res === 'fabric') {
-    ctx.fillStyle = '#0d9488';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#5eead4';
-    ctx.fillRect(3, 3, 8, 2);
-  } else if (res === 'clothes') {
-    ctx.fillStyle = '#9f1239';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#fde047';
-    ctx.fillRect(6, 3, 2, 4);
-  } else if (res === 'hide') {
-    ctx.fillStyle = '#c28e5c';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#a16c3e';
-    ctx.fillRect(5, 4, 4, 2);
-  } else if (res === 'leather' || res === 'boots') {
-    ctx.fillStyle = '#78350f';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#b45309';
-    ctx.fillRect(4, 3, 5, 2);
+    main = '#0d9488';
+    top = '#5eead4';
+  } else if (res === 'hide' || res === 'leather' || res === 'boots') {
+    main = '#78350f';
+    top = '#c28e5c';
   } else if (res === 'clay' || res === 'pottery') {
-    ctx.fillStyle = '#c2410c';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#fb923c';
-    ctx.fillRect(4, 3, 5, 2);
-  } else if (res === 'iron_ingot' || res === 'iron_goods' || res === 'sword' || res === 'armor') {
-    ctx.fillStyle = '#475569';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#cbd5e1';
-    ctx.fillRect(4, 3, 6, 2);
-  } else if (res === 'gold_ore' || res === 'gold_bar' || res === 'jewelry') {
-    ctx.fillStyle = '#ca8a04';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#fef08a';
-    ctx.fillRect(4, 3, 5, 2);
+    main = '#c2410c';
+    top = '#fb923c';
   } else if (res === 'herbs') {
-    ctx.fillStyle = '#15803d';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#86efac';
-    ctx.fillRect(4, 3, 5, 2);
+    main = '#15803d';
+    top = '#86efac';
+  } else if (res === 'grapes' || res === 'wine' || res === 'grape_juice') {
+    main = '#6b21a8';
+    top = '#c084fc';
   } else if (res === 'pig') {
-    ctx.fillStyle = '#f472b6';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#fbcfe8';
-    ctx.fillRect(4, 3, 5, 2);
-  } else if (res === 'sausage') {
-    ctx.fillStyle = '#991b1b';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#fca5a5';
-    ctx.fillRect(4, 4, 5, 1);
-  } else if (res === 'furniture') {
-    ctx.fillStyle = '#92400e';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#d97706';
-    ctx.fillRect(4, 3, 6, 2);
+    main = '#ec4899';
+    top = '#fbcfe8';
   } else if (res === 'arrows') {
-    ctx.fillStyle = '#78350f';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#e2e8f0';
-    ctx.fillRect(8, 3, 3, 2);
-  } else {
-    ctx.fillStyle = '#c87d32';
-    ctx.fillRect(3, 3, 8, 4);
-    ctx.fillStyle = '#f5c069';
-    ctx.fillRect(4, 3, 6, 2);
+    main = '#78350f';
+    top = '#e2e8f0';
   }
 
-  return { canvas, anchorX: ax, anchorY: ay };
+  ctx.fillStyle = main;
+  ctx.strokeStyle = '#24140a';
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.roundRect(3, 3, 10, 6, 1.8);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = top;
+  ctx.fillRect(4.2, 3.8, 7.6, 2.2);
+
+  return hd.finish();
 }
 
 export function bakeFireFlame(frame: number): BakedSprite {
-  const { canvas, ctx } = makeCanvas(28, 32);
-  const ax = 14;
-  const ay = 28;
-  const shift = frame % 2 === 0 ? -1 : 1;
+  const hd = makeHdCanvas(32, 36, 16, 30);
+  const { ctx, ax, ay } = hd;
+  const shift = frame % 2 === 0 ? -1.4 : 1.4;
 
+  // Radial warm fire glow
+  const glow = ctx.createRadialGradient(ax, ay - 10, 2, ax, ay - 10, 16);
+  glow.addColorStop(0, 'rgba(249, 115, 22, 0.55)');
+  glow.addColorStop(1, 'rgba(249, 115, 22, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(ax, ay - 10, 16, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Outer crimson-orange tongues
   ctx.fillStyle = '#dc2626';
-  ctx.fillRect(ax - 7, ay - 12, 14, 11);
-  ctx.fillRect(ax - 5 + shift, ay - 19, 10, 8);
-  ctx.fillRect(ax - 2 - shift, ay - 24, 5, 6);
+  poly(ctx, [
+    [ax - 8, ay],
+    [ax - 6, ay - 14],
+    [ax - 1 + shift, ay - 26],
+    [ax + 4, ay - 16],
+    [ax + 7 - shift * 0.5, ay - 20],
+    [ax + 8, ay],
+  ]);
+  ctx.fill();
 
+  // Mid orange-gold flame
   ctx.fillStyle = '#f97316';
-  ctx.fillRect(ax - 5, ay - 10, 10, 9);
-  ctx.fillRect(ax - 3 + shift, ay - 16, 6, 7);
+  poly(ctx, [
+    [ax - 5.5, ay],
+    [ax - 3.5, ay - 11],
+    [ax + shift * 0.6, ay - 20],
+    [ax + 4.5, ay - 10],
+    [ax + 5.5, ay],
+  ]);
+  ctx.fill();
 
+  // Bright yellow-white core
   ctx.fillStyle = '#facc15';
-  ctx.fillRect(ax - 3, ay - 7, 6, 6);
-  ctx.fillRect(ax - 1, ay - 12, 3, 5);
+  ctx.beginPath();
+  ctx.ellipse(ax, ay - 5.5, 3.5, 6.2, 0, 0, Math.PI * 2);
+  ctx.fill();
   ctx.fillStyle = '#fef9c3';
-  ctx.fillRect(ax - 1, ay - 5, 2, 3);
+  ctx.beginPath();
+  ctx.ellipse(ax, ay - 3.8, 1.8, 3.2, 0, 0, Math.PI * 2);
+  ctx.fill();
 
-  return { canvas, anchorX: ax, anchorY: ay };
+  return hd.finish();
 }

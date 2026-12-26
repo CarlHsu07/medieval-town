@@ -321,8 +321,6 @@ export class IsoRenderer {
           const c = gridCenterToWorld(tx, ty);
           if (!inView(c.x, c.y)) continue;
           const sprite = this.sprites.getTree(tile.variant, tile.treeHealth, season);
-          const dx = Math.round(c.x - sprite.anchorX);
-          const dy = Math.round(c.y - sprite.anchorY);
           items.push({
             minX: tx,
             maxX: tx + 1,
@@ -330,7 +328,7 @@ export class IsoRenderer {
             maxY: ty + 1,
             depth: tx + ty + 1.5,
             draw: (ctx2) => {
-              ctx2.drawImage(sprite.canvas, dx, dy);
+              drawBakedSprite(ctx2, sprite, c.x, c.y);
             },
           });
         }
@@ -339,8 +337,6 @@ export class IsoRenderer {
           const c = gridCenterToWorld(tx, ty);
           if (!inView(c.x, c.y)) continue;
           const sprite = this.sprites.getDepositVein(tile.variant, dep);
-          const dx = Math.round(c.x - sprite.anchorX);
-          const dy = Math.round(c.y - sprite.anchorY);
           items.push({
             minX: tx,
             maxX: tx + 1,
@@ -349,8 +345,8 @@ export class IsoRenderer {
             depth: tx + ty + 0.35,
             draw: (ctx2) => {
               ctx2.save();
-              ctx2.globalAlpha = 0.85;
-              ctx2.drawImage(sprite.canvas, dx, dy);
+              ctx2.globalAlpha = 0.88;
+              drawBakedSprite(ctx2, sprite, c.x, c.y);
               ctx2.restore();
             },
           });
@@ -500,18 +496,10 @@ export class IsoRenderer {
           if (b.isOnFire) {
             const flame = this.sprites.getFireFlame(flameFrame);
             const fCenter = gridCenterToWorld(b.x + b.width * 0.5 - 0.5, b.y + b.height * 0.5 - 0.5);
-            ctx2.drawImage(
-              flame.canvas,
-              Math.round(fCenter.x - flame.anchorX),
-              Math.round(fCenter.y - flame.anchorY - 6)
-            );
+            drawBakedSprite(ctx2, flame, fCenter.x, fCenter.y - 6);
             if (lod === 'full' && b.width > 1) {
               const flame2 = this.sprites.getFireFlame((flameFrame + 1) % 2);
-              ctx2.drawImage(
-                flame2.canvas,
-                Math.round(fCenter.x - flame2.anchorX + 12),
-                Math.round(fCenter.y - flame2.anchorY + 2)
-              );
+              drawBakedSprite(ctx2, flame2, fCenter.x + 12, fCenter.y + 2);
             }
             const barW = 38;
             const bx = Math.round(anchor.x - barW * 0.5);
@@ -687,15 +675,11 @@ export class IsoRenderer {
               ctx2.ellipse(px, py, 8, 4, 0, 0, Math.PI * 2);
               ctx2.stroke();
             }
-            ctx2.drawImage(sprite.canvas, px - sprite.anchorX, py - sprite.anchorY);
+            drawBakedSprite(ctx2, sprite, px, py);
             if (lod === 'full') {
               if (t.carrying) {
                 const bundle = this.sprites.getBundle(t.carrying.resource);
-                ctx2.drawImage(
-                  bundle.canvas,
-                  px - bundle.anchorX,
-                  py - 18 - (stepFrame === 1 ? 1 : 0) - bundle.anchorY
-                );
+                drawBakedSprite(ctx2, bundle, px, py - 18 - (stepFrame === 1 ? 1 : 0));
               } else if (t.isSick) {
                 ctx2.font = '9px system-ui, sans-serif';
                 ctx2.textAlign = 'center';
@@ -731,7 +715,7 @@ export class IsoRenderer {
           maxY: iy + 0.65,
           depth: ix + iy + 0.9,
           draw: (ctx2) => {
-            ctx2.drawImage(sprite.canvas, px - sprite.anchorX, py - sprite.anchorY);
+            drawBakedSprite(ctx2, sprite, px, py);
           },
         });
       }
@@ -756,7 +740,7 @@ export class IsoRenderer {
         maxY: iy + 0.65,
         depth: ix + iy + 1.05,
         draw: (ctx2) => {
-          ctx2.drawImage(sprite.canvas, px - sprite.anchorX, py - sprite.anchorY);
+          drawBakedSprite(ctx2, sprite, px, py);
           if (s.hp < s.maxHp) {
             ctx2.fillStyle = '#1f140c';
             ctx2.fillRect(px - 8, py - 24, 16, 3);
@@ -786,7 +770,7 @@ export class IsoRenderer {
         maxY: iy + 0.65,
         depth: ix + iy + 1.1,
         draw: (ctx2) => {
-          ctx2.drawImage(sprite.canvas, px - sprite.anchorX, py - sprite.anchorY);
+          drawBakedSprite(ctx2, sprite, px, py);
           ctx2.fillStyle = '#1f140c';
           ctx2.fillRect(px - 9, py - 25, 18, 3.5);
           ctx2.fillStyle = '#ef4444';

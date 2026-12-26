@@ -2303,6 +2303,7 @@ import './v38_endgame_and_polish.test';
 import './v39_perf_and_fixes.test';
 import './v40_art_and_controls.test';
 import './v41_building_art.test';
+import './v42_full_hd_world.test';
 
 
 
