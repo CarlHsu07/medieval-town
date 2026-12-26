@@ -21,6 +21,21 @@ export function hash2d(x: number, y: number): number {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
 }
 
+const SHADE_CACHE = new Map<string, string>();
+
+function shadeHex(hex: string, factor: number): string {
+  if (hex.length !== 7 || hex[0] !== '#') return hex;
+  const key = `${hex}_${Math.round(factor * 100)}`;
+  const cached = SHADE_CACHE.get(key);
+  if (cached) return cached;
+  const r = Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(1, 3), 16) * factor)));
+  const g = Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(3, 5), 16) * factor)));
+  const b = Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(5, 7), 16) * factor)));
+  const out = `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+  SHADE_CACHE.set(key, out);
+  return out;
+}
+
 export function makeCanvas(
   w: number,
   h: number
@@ -122,65 +137,93 @@ export function textureColor(
   switch (kind) {
     case 'stone': {
       const row = Math.floor(y / 4);
-      const col = Math.floor((x + (row % 2) * 3) / 6);
-      const isMortar = y % 4 === 0 || (x + (row % 2) * 3) % 6 === 0;
-      if (isMortar) return shade === 'dark' ? '#4a433b' : '#5e564c';
+      const sx = x + (row % 2) * 3;
+      const col = Math.floor(sx / 6);
+      const isMortar = y % 4 === 0 || sx % 6 === 0;
+      if (isMortar) return shade === 'dark' ? '#3d3732' : '#574f47';
+      const isTopBevel = y % 4 === 1;
       const brickTone = hash2d(col, row);
-      if (shade === 'dark') return brickTone > 0.5 ? '#6e665c' : '#635b52';
-      return brickTone > 0.65 ? '#9c9387' : brickTone > 0.3 ? '#8c8377' : '#7d756a';
+      if (shade === 'dark') {
+        if (isTopBevel && brickTone > 0.35) return '#7c7369';
+        return brickTone > 0.65 ? '#6e665e' : brickTone > 0.3 ? '#615952' : '#58514b';
+      }
+      if (isTopBevel && brickTone > 0.3) return '#b5ab9d';
+      return brickTone > 0.68 ? '#a49a8c' : brickTone > 0.32 ? '#92887b' : '#82796e';
     }
     case 'timber': {
-      const beamY = y % 11 === 0 || y % 11 === 1;
-      const beamX = x % 12 === 0 || x % 12 === 1;
-      if (beamY || beamX) return shade === 'dark' ? '#422b18' : '#593b22';
-      if (shade === 'dark') return n > 0.7 ? '#c2b398' : '#b8a88c';
-      return n > 0.75 ? '#efe4cc' : n > 0.3 ? '#e4d6bb' : '#d8c9ac';
+      const my = ((y % 11) + 11) % 11;
+      const mx = ((x % 12) + 12) % 12;
+      const beamY = my === 0 || my === 1;
+      const beamX = mx === 0 || mx === 1;
+      const diag = Math.abs(mx - my) === 0 || Math.abs(11 - mx - my) === 0;
+      if (beamY || beamX) {
+        if (my === 0 || mx === 0) return shade === 'dark' ? '#3b2514' : '#57371e';
+        return shade === 'dark' ? '#4a2f1a' : '#6b4628';
+      }
+      if (diag && mx > 2 && mx < 10 && my > 2 && my < 9) {
+        return shade === 'dark' ? '#4d331d' : '#6e4a2b';
+      }
+      if (shade === 'dark') return n > 0.72 ? '#cabba0' : n > 0.3 ? '#beae92' : '#b2a185';
+      return n > 0.76 ? '#f6ecd7' : n > 0.3 ? '#ebdec3' : '#dfd0b2';
     }
     case 'wood': {
       const plankSeam = y % 3 === 0;
-      if (plankSeam) return shade === 'dark' ? '#472d18' : '#5c3c21';
-      if (shade === 'dark') return n > 0.6 ? '#6b4728' : '#5e3e22';
-      return n > 0.65 ? '#96683c' : '#855a32';
+      if (plankSeam) return shade === 'dark' ? '#3e2613' : '#57361c';
+      const isHighlight = y % 3 === 1 && n > 0.45;
+      if (shade === 'dark') return isHighlight ? '#78502e' : n > 0.5 ? '#694425' : '#5c3b1f';
+      return isHighlight ? '#ad7b49' : n > 0.55 ? '#98693b' : '#855930';
     }
     case 'shingle_red': {
       const r = Math.floor(y / 3);
-      const seam = y % 3 === 0 || (x + (r % 2) * 2) % 4 === 0;
-      if (seam) return shade === 'dark' ? '#541a13' : '#6e231a';
-      if (shade === 'dark') return n > 0.5 ? '#802b21' : '#73251c';
-      return n > 0.6 ? '#b54233' : '#a1372a';
+      const sx = x + (r % 2) * 2;
+      const seam = y % 3 === 0 || sx % 4 === 0;
+      if (seam) return shade === 'dark' ? '#4a1610' : '#692017';
+      const tip = y % 3 === 1;
+      if (shade === 'dark') return tip ? '#8f3226' : n > 0.5 ? '#7c291f' : '#6e231a';
+      return tip ? '#cc5241' : n > 0.55 ? '#b84333' : '#a43729';
     }
     case 'shingle_orange': {
       const r = Math.floor(y / 3);
-      const seam = y % 3 === 0 || (x + (r % 2) * 2) % 4 === 0;
-      if (seam) return shade === 'dark' ? '#692a14' : '#85361b';
-      if (shade === 'dark') return n > 0.5 ? '#9e4322' : '#8f3a1c';
-      return n > 0.6 ? '#d46438' : '#bf532a';
+      const sx = x + (r % 2) * 2;
+      const seam = y % 3 === 0 || sx % 4 === 0;
+      if (seam) return shade === 'dark' ? '#5e2410' : '#803318';
+      const tip = y % 3 === 1;
+      if (shade === 'dark') return tip ? '#b04d28' : n > 0.5 ? '#9c401f' : '#8a371a';
+      return tip ? '#e57747' : n > 0.55 ? '#d46336' : '#bf5228';
     }
     case 'shingle_green': {
       const r = Math.floor(y / 3);
-      const seam = y % 3 === 0 || (x + (r % 2) * 2) % 4 === 0;
-      if (seam) return shade === 'dark' ? '#2c3b1c' : '#3a4d25';
-      if (shade === 'dark') return n > 0.5 ? '#465c2d' : '#3d5226';
-      return n > 0.6 ? '#648040' : '#567036';
+      const sx = x + (r % 2) * 2;
+      const seam = y % 3 === 0 || sx % 4 === 0;
+      if (seam) return shade === 'dark' ? '#243317' : '#354822';
+      const tip = y % 3 === 1;
+      if (shade === 'dark') return tip ? '#536d35' : n > 0.5 ? '#465d2d' : '#3b4f25';
+      return tip ? '#77984c' : n > 0.55 ? '#658240' : '#567036';
     }
     case 'shingle_brown': {
       const r = Math.floor(y / 3);
-      const seam = y % 3 === 0 || (x + (r % 2) * 2) % 4 === 0;
-      if (seam) return shade === 'dark' ? '#3d2511' : '#523318';
-      if (shade === 'dark') return n > 0.5 ? '#613d1e' : '#573619';
-      return n > 0.6 ? '#875930' : '#784d27';
+      const sx = x + (r % 2) * 2;
+      const seam = y % 3 === 0 || sx % 4 === 0;
+      if (seam) return shade === 'dark' ? '#36200e' : '#4e3016';
+      const tip = y % 3 === 1;
+      if (shade === 'dark') return tip ? '#704724' : n > 0.5 ? '#613c1d' : '#543317';
+      return tip ? '#9e6b3d' : n > 0.55 ? '#8a5b31' : '#784d27';
     }
     case 'shingle_blue': {
       const r = Math.floor(y / 3);
-      const seam = y % 3 === 0 || (x + (r % 2) * 2) % 4 === 0;
-      if (seam) return shade === 'dark' ? '#1e2c3d' : '#2a3d54';
-      if (shade === 'dark') return n > 0.5 ? '#354d6b' : '#2d425c';
-      return n > 0.6 ? '#4e6f96' : '#415e80';
+      const sx = x + (r % 2) * 2;
+      const seam = y % 3 === 0 || sx % 4 === 0;
+      if (seam) return shade === 'dark' ? '#192636' : '#26394f';
+      const tip = y % 3 === 1;
+      if (shade === 'dark') return tip ? '#425e80' : n > 0.5 ? '#354d6b' : '#2c4059';
+      return tip ? '#6389b5' : n > 0.55 ? '#507299' : '#415f82';
     }
     case 'thatch': {
       const streak = (x + y * 2) % 3 === 0;
-      if (shade === 'dark') return streak ? '#9e741c' : '#b38624';
-      return streak ? '#c99b2c' : n > 0.5 ? '#e0b443' : '#d4a635';
+      const bundle = y % 4 === 0;
+      if (bundle) return shade === 'dark' ? '#876116' : '#ad8022';
+      if (shade === 'dark') return streak ? '#9c731c' : '#b58724';
+      return streak ? '#cfa12f' : n > 0.55 ? '#ecc354' : '#dbb03c';
     }
   }
 }
@@ -211,9 +254,48 @@ export function drawPixelIsoBox(
   const b1 = isoPt(ax, ay, gx + w, gy + h, baseElev + heightPx);
   const l1 = isoPt(ax, ay, gx, gy + h, baseElev + heightPx);
 
-  fillPixelPoly(ctx, [l0, b0, b1, l1], (x, y) => textureColor(wallTex, x, y, 'light'), '#2a1b10');
-  fillPixelPoly(ctx, [b0, r0, r1, b1], (x, y) => textureColor(wallTex, x, y, 'dark'), '#24160c');
-  fillPixelPoly(ctx, [t1, r1, b1, l1], () => topColor, '#2a1b10');
+  const wallH = Math.max(4, heightPx);
+
+  // Sunlit left-front face with eave AO at top & ground contact AO at bottom
+  fillPixelPoly(
+    ctx,
+    [l0, b0, b1, l1],
+    (x, y, _rx, ry) => {
+      const base = textureColor(wallTex, x, y, 'light');
+      if (ry <= 2) return shadeHex(base, 0.84);
+      if (ry >= wallH - 1 && baseElev <= 1) return shadeHex(base, 0.88);
+      return base;
+    },
+    '#2a1b10'
+  );
+
+  // Shaded right-front face with deeper eave AO
+  fillPixelPoly(
+    ctx,
+    [b0, r0, r1, b1],
+    (x, y, _rx, ry) => {
+      const base = textureColor(wallTex, x, y, 'dark');
+      if (ry <= 2) return shadeHex(base, 0.82);
+      if (ry >= wallH - 1 && baseElev <= 1) return shadeHex(base, 0.86);
+      return base;
+    },
+    '#22140b'
+  );
+
+  // Top surface with warm-sunlight subtle dither
+  fillPixelPoly(
+    ctx,
+    [t1, r1, b1, l1],
+    (x, y) => ((x + y) % 3 === 0 ? shadeHex(topColor, 0.96) : topColor),
+    '#2a1b10'
+  );
+
+  // Crisp 1px sunlit vertical corner bevel where light face meets shadow face
+  const cornerSteps = Math.max(1, Math.abs(b0[1] - b1[1]));
+  ctx.fillStyle = 'rgba(255, 245, 220, 0.24)';
+  for (let i = 2; i < cornerSteps - 1; i++) {
+    ctx.fillRect(b1[0] - 1, b1[1] + i, 1, 1);
+  }
 }
 
 export function drawPixelGableRoof(
@@ -229,24 +311,66 @@ export function drawPixelGableRoof(
   roofTex: TextureKind,
   gableTex: TextureKind
 ): void {
-  const t = isoPt(ax, ay, gx - 0.02, gy - 0.02, baseElev);
-  const r = isoPt(ax, ay, gx + w + 0.02, gy - 0.02, baseElev);
-  const b = isoPt(ax, ay, gx + w + 0.02, gy + h + 0.02, baseElev);
-  const l = isoPt(ax, ay, gx - 0.02, gy + h + 0.02, baseElev);
+  const t = isoPt(ax, ay, gx - 0.03, gy - 0.03, baseElev);
+  const r = isoPt(ax, ay, gx + w + 0.03, gy - 0.03, baseElev);
+  const b = isoPt(ax, ay, gx + w + 0.03, gy + h + 0.03, baseElev);
+  const l = isoPt(ax, ay, gx - 0.03, gy + h + 0.03, baseElev);
 
   const ridgeBack: [number, number] = [Math.round((t[0] + l[0]) * 0.5), Math.round((t[1] + l[1]) * 0.5 - ridgePx)];
   const ridgeFront: [number, number] = [Math.round((r[0] + b[0]) * 0.5), Math.round((r[1] + b[1]) * 0.5 - ridgePx)];
 
-  fillPixelPoly(ctx, [t, r, ridgeFront, ridgeBack], (x, y) => textureColor(roofTex, x, y, 'light'), '#29140c');
-  fillPixelPoly(ctx, [l, b, ridgeFront, ridgeBack], (x, y) => textureColor(roofTex, x, y, 'dark'), '#24110a');
-  fillPixelPoly(ctx, [b, r, ridgeFront], (x, y) => textureColor(gableTex, x, y, 'dark'), '#2a1b10');
+  const roofMinY = Math.min(ridgeBack[1], ridgeFront[1]);
+  const roofSpan = Math.max(6, Math.max(b[1], l[1]) - roofMinY);
 
-  ctx.fillStyle = '#e8c49a';
+  // Sunlit roof slope with ridge-to-eave lighting gradient
+  fillPixelPoly(
+    ctx,
+    [t, r, ridgeFront, ridgeBack],
+    (x, y) => {
+      const base = textureColor(roofTex, x, y, 'light');
+      const tNorm = Math.max(0, Math.min(1, (y - roofMinY) / roofSpan));
+      return shadeHex(base, 1.07 - tNorm * 0.14);
+    },
+    '#29140c'
+  );
+
+  // Shaded roof slope with rich cool depth near eaves
+  fillPixelPoly(
+    ctx,
+    [l, b, ridgeFront, ridgeBack],
+    (x, y) => {
+      const base = textureColor(roofTex, x, y, 'dark');
+      const tNorm = Math.max(0, Math.min(1, (y - roofMinY) / roofSpan));
+      return shadeHex(base, 1.04 - tNorm * 0.16);
+    },
+    '#221009'
+  );
+
+  // Gable triangle wall with subtle timber bargeboard outline
+  fillPixelPoly(ctx, [b, r, ridgeFront], (x, y) => textureColor(gableTex, x, y, 'dark'), '#2b1a0e');
+
+  // Sculpted timber bargeboard along front gable edges
+  const drawEdgeLine = (p0: [number, number], p1: [number, number], col: string) => {
+    ctx.fillStyle = col;
+    const st = Math.max(Math.abs(p1[0] - p0[0]), Math.abs(p1[1] - p0[1]));
+    for (let i = 0; i <= st; i++) {
+      const px = Math.round(p0[0] + ((p1[0] - p0[0]) * i) / Math.max(1, st));
+      const py = Math.round(p0[1] + ((p1[1] - p0[1]) * i) / Math.max(1, st));
+      ctx.fillRect(px, py, 1, 1);
+    }
+  };
+  drawEdgeLine(b, ridgeFront, '#5c391e');
+  drawEdgeLine(r, ridgeFront, '#754b28');
+
+  // Warm sunlit terracotta ridge cap + dark base seam
   const steps = Math.max(Math.abs(ridgeFront[0] - ridgeBack[0]), Math.abs(ridgeFront[1] - ridgeBack[1]));
   for (let i = 0; i <= steps; i++) {
     const px = Math.round(ridgeBack[0] + ((ridgeFront[0] - ridgeBack[0]) * i) / Math.max(1, steps));
     const py = Math.round(ridgeBack[1] + ((ridgeFront[1] - ridgeBack[1]) * i) / Math.max(1, steps));
+    ctx.fillStyle = i % 3 === 0 ? '#f6d8ae' : '#e0b37e';
     ctx.fillRect(px, py, 1, 1);
+    ctx.fillStyle = 'rgba(42, 22, 12, 0.55)';
+    ctx.fillRect(px, py + 1, 1, 1);
   }
 }
 
@@ -259,49 +383,137 @@ export function drawGroundPad(
   padColor: string,
   ditherColor: string
 ): void {
-  const pts = [
+  // Soft directional cast ground shadow shifted slightly right-down so buildings sit firmly on terrain
+  const shadowPts: [number, number][] = [
+    isoPt(ax + 5, ay + 3, 0.08, 0.08),
+    isoPt(ax + 5, ay + 3, w + 0.06, 0.08),
+    isoPt(ax + 5, ay + 3, w + 0.06, h + 0.04),
+    isoPt(ax + 5, ay + 3, 0.08, h + 0.04),
+  ];
+  fillPixelPoly(ctx, shadowPts, () => 'rgba(16, 20, 28, 0.24)');
+
+  const pts: [number, number][] = [
     isoPt(ax, ay, 0.04, 0.04),
     isoPt(ax, ay, w - 0.04, 0.04),
     isoPt(ax, ay, w - 0.04, h - 0.04),
     isoPt(ax, ay, 0.04, h - 0.04),
   ];
-  fillPixelPoly(ctx, pts, (x, y) => ((x + y) % 2 === 0 ? padColor : ditherColor));
+  fillPixelPoly(
+    ctx,
+    pts,
+    (x, y) => {
+      const n = hash2d(x, y);
+      if (n > 0.92) return 'rgba(44, 34, 22, 0.35)';
+      return (x + y) % 2 === 0 ? padColor : ditherColor;
+    },
+    'rgba(38, 28, 18, 0.28)'
+  );
 }
 
 export function drawPixelDoor(ctx: CanvasRenderingContext2D, x: number, y: number, w = 6, h = 10): void {
-  ctx.fillStyle = '#2b180b';
-  ctx.fillRect(x - 1, y - 1, w + 2, h + 1);
-  ctx.fillStyle = '#5c381c';
+  // Stone doorstep threshold
+  ctx.fillStyle = '#8b8175';
+  ctx.fillRect(x - 1, y + h, w + 2, 1);
+  // Arched dark oak casing
+  ctx.fillStyle = '#241308';
+  ctx.fillRect(x - 1, y, w + 2, h);
+  ctx.fillRect(x, y - 1, w, 1);
+  // Warm oak door planks
+  ctx.fillStyle = '#633c1e';
   ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = '#472a13';
+  ctx.fillStyle = '#7a4c28';
+  ctx.fillRect(x + 1, y + 1, Math.max(1, w - 2), Math.max(1, h - 2));
+  // Center plank seam & iron strap hinges
+  ctx.fillStyle = '#402510';
   ctx.fillRect(x + Math.floor(w / 2), y, 1, h);
-  ctx.fillStyle = '#eab308';
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(x, y + 2, 2, 1);
+  ctx.fillRect(x, y + h - 3, 2, 1);
+  // Brass ring handle
+  ctx.fillStyle = '#facc15';
   ctx.fillRect(x + w - 2, y + Math.floor(h / 2), 1, 1);
 }
 
 export function drawPixelWindow(ctx: CanvasRenderingContext2D, x: number, y: number, lit = true): void {
-  ctx.fillStyle = '#3b2412';
+  // Wooden frame + lintel sill
+  ctx.fillStyle = '#331e0f';
   ctx.fillRect(x - 1, y - 1, 6, 7);
-  ctx.fillStyle = lit ? '#facc15' : '#4a6073';
+  ctx.fillStyle = '#734b29';
+  ctx.fillRect(x - 1, y + 5, 6, 1);
+  // Glass panes with warm candlelit glow or cool sky reflection
+  ctx.fillStyle = lit ? '#eab308' : '#4a657d';
   ctx.fillRect(x, y, 4, 5);
+  if (lit) {
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(x, y, 4, 3);
+    ctx.fillStyle = '#fef9c3';
+    ctx.fillRect(x, y, 2, 2);
+  } else {
+    ctx.fillStyle = '#7da0bd';
+    ctx.fillRect(x, y, 2, 2);
+  }
+  // Leaded mullion cross
   ctx.fillStyle = '#3b2412';
   ctx.fillRect(x + 2, y, 1, 5);
   ctx.fillRect(x, y + 2, 4, 1);
-  if (lit) {
-    ctx.fillStyle = '#fef9c3';
-    ctx.fillRect(x, y, 1, 1);
-  }
 }
 
 export function drawPixelChimney(ctx: CanvasRenderingContext2D, x: number, y: number, h = 14): void {
-  ctx.fillStyle = '#2a1b10';
+  // Stone/brick chimney shaft
+  ctx.fillStyle = '#241710';
   ctx.fillRect(x - 4, y - h - 1, 8, h + 2);
   for (let py = 0; py < h; py++) {
     for (let px = -3; px < 3; px++) {
-      ctx.fillStyle = (px + py) % 3 === 0 ? '#5c4b42' : px < 0 ? '#8c7669' : '#705d52';
+      const mortar = py % 3 === 0;
+      ctx.fillStyle = mortar
+        ? '#4e3f38'
+        : px < 0
+        ? '#9c8577'
+        : '#756156';
       ctx.fillRect(x + px, y - h + py, 1, 1);
     }
   }
-  ctx.fillStyle = '#241710';
-  ctx.fillRect(x - 3, y - h, 6, 1);
+  // Protruding stone crown cap & dark flue
+  ctx.fillStyle = '#2a1b10';
+  ctx.fillRect(x - 5, y - h - 2, 10, 3);
+  ctx.fillStyle = '#b3a598';
+  ctx.fillRect(x - 4, y - h - 1, 8, 1);
+  ctx.fillStyle = '#1c120c';
+  ctx.fillRect(x - 3, y - h - 1, 6, 1);
 }
+
+export function drawBannerFlag(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  poleH: number,
+  primary: string,
+  stripe: string
+): void {
+  ctx.fillStyle = '#3b2412';
+  ctx.fillRect(x, y - poleH, 2, poleH);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(x, y - poleH - 1, 2, 1);
+  ctx.fillStyle = '#241308';
+  ctx.fillRect(x + 2, y - poleH, 9, 6);
+  ctx.fillStyle = primary;
+  ctx.fillRect(x + 2, y - poleH + 1, 8, 4);
+  ctx.fillStyle = stripe;
+  ctx.fillRect(x + 2, y - poleH + 2, 8, 2);
+  // Swallowtail notch
+  ctx.clearRect(x + 9, y - poleH + 2, 2, 2);
+}
+
+export function drawFlowerBox(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  ctx.fillStyle = '#4a2c15';
+  ctx.fillRect(x - 1, y, 6, 2);
+  ctx.fillStyle = '#4d7c0f';
+  ctx.fillRect(x - 1, y - 1, 6, 1);
+  ctx.fillStyle = '#f43f5e';
+  ctx.fillRect(x, y - 2, 1, 1);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(x + 2, y - 2, 1, 1);
+  ctx.fillStyle = '#fb7185';
+  ctx.fillRect(x + 4, y - 2, 1, 1);
+}
+

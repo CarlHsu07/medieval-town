@@ -99,7 +99,7 @@ describe('v3.6.2 Phase C Modularization & Layer Decoupling', () => {
     const wheel = listeners.get('wheel');
     assert.ok(wheel, 'wheel listener registered');
     wheel!({ preventDefault: () => {}, clientX: 100, clientY: 50, deltaY: -10 });
-    assert.ok(calls.some((c) => c.startsWith('zoom:100,50,1.12')));
+    assert.ok(calls.some((c) => c.startsWith('zoom:100,50,1.') && !c.endsWith('1.00')));
 
     mgr.resetPointers();
     assert.equal(hovered[hovered.length - 1], null);

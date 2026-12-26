@@ -530,9 +530,9 @@ export class InspectorPanel {
       const repairCost = getManualRepairCost(b, state);
       const repairAffordable = canManualRepair && canAfford(state, repairCost);
       const repairCostParts: string[] = [];
-      if (repairCost.log) repairCostParts.push(`🪵${repairCost.log}`);
-      if (repairCost.plank) repairCostParts.push(`🟫${repairCost.plank}`);
-      if (repairCost.stone) repairCostParts.push(`🪨${repairCost.stone}`);
+      if (repairCost.log) repairCostParts.push(`${RESOURCES.log.htmlIcon}${repairCost.log}`);
+      if (repairCost.plank) repairCostParts.push(`${RESOURCES.plank.htmlIcon}${repairCost.plank}`);
+      if (repairCost.stone) repairCostParts.push(`${RESOURCES.stone.htmlIcon}${repairCost.stone}`);
       if (repairCost.gold) repairCostParts.push(`💰${repairCost.gold}`);
       const repairCostText = repairCostParts.join(' ');
 
@@ -546,9 +546,14 @@ export class InspectorPanel {
             .join(' ')
         : '';
 
+      const bThumb = this.deps.cb.getBuildingThumb?.(b.type) ?? null;
+      const headerThumbHtml = bThumb
+        ? `<span class="insp-thumb-frame"><img class="insp-thumb" src="${bThumb}" alt="${escapeHtml(def.name)}" width="34" height="34" /></span>`
+        : `${def.icon}`;
+
       const html = `
         <div class="insp-header">
-          <span>${def.icon} ${def.name} <small style="color:var(--parchment-dim)">${b.isConstructed ? `Lv.${lvl}` : '藍圖工地'}</small></span>
+          <span class="insp-title-with-thumb">${headerThumbHtml} <span>${def.name} <small style="color:var(--parchment-dim)">${b.isConstructed ? `Lv.${lvl}` : '藍圖工地'}</small></span></span>
           <button class="insp-close" id="insp-close-btn">✕</button>
         </div>
         <div class="insp-desc">${def.shortDesc}</div>

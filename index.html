@@ -15,9 +15,9 @@
   <!-- Home / Title Screen -->
   <section id="home-screen">
     <div class="home-card">
-      <div class="home-emblem">🏰</div>
+      <div id="home-emblem" class="home-emblem">🏰</div>
       <h1 class="home-title">中世紀小鎮</h1>
-      <div class="home-subtitle">MEDIEVAL TOWN · 等角城鎮經營 <span id="home-version" class="ver-badge">v3.9.0</span></div>
+      <div class="home-subtitle">MEDIEVAL TOWN · 等角城鎮經營 <span id="home-version" class="ver-badge">v4.0.0</span></div>
 
       <div id="home-cloud-bar" class="home-cloud-bar"></div>
 
@@ -83,17 +83,17 @@
     <!-- Top Resource & Control Bar -->
     <header id="top-bar">
       <div class="res-strip">
-        <div class="res-pill" title="金幣"><span>💰</span><strong id="res-gold">0</strong></div>
+        <div class="res-pill" title="金幣"><span id="icon-gold">💰</span><strong id="res-gold">0</strong></div>
         <button id="btn-workforce" class="res-pill res-pill-btn" title="總人口與自由搬運工（點擊開啟人力配置）">
-          <span>🧑</span><strong id="res-pop">0</strong><small id="res-carriers" class="carrier-badge">📦0</small>
+          <span id="icon-pop">🧑</span><strong id="res-pop">0</strong><small id="res-carriers" class="carrier-badge">📦0</small>
         </button>
-        <button id="btn-happy-pill" class="res-pill res-pill-btn" title="居民滿意度（點擊檢視六大民心明細與衛生／稅制）"><span>😊</span><strong id="res-happy">75%</strong></button>
+        <button id="btn-happy-pill" class="res-pill res-pill-btn" title="居民滿意度（點擊檢視六大民心明細與衛生／稅制）"><span id="icon-happy">😊</span><strong id="res-happy">75%</strong></button>
         <div class="res-sep"></div>
-        <div class="res-pill" title="原木"><span>🪵</span><strong id="res-log">0</strong></div>
+        <div class="res-pill" title="原木"><span id="icon-log">🪵</span><strong id="res-log">0</strong></div>
         <div class="res-pill" title="木板"><span id="icon-plank"></span><strong id="res-plank">0</strong></div>
-        <div class="res-pill" title="石材"><span>🪨</span><strong id="res-stone">0</strong></div>
-        <button id="btn-food-pill" class="res-pill res-pill-btn" title="總糧食庫存（點擊查看明細）"><span>🌾</span><strong id="res-food">0</strong></button>
-        <button id="btn-resources" class="res-more-btn" title="查看所有物資、分區儲量、丟棄與停產設定">📦 物資</button>
+        <div class="res-pill" title="石材"><span id="icon-stone">🪨</span><strong id="res-stone">0</strong></div>
+        <button id="btn-food-pill" class="res-pill res-pill-btn" title="總糧食庫存（點擊查看明細）"><span id="icon-food">🌾</span><strong id="res-food">0</strong></button>
+        <button id="btn-resources" class="res-more-btn" title="查看所有物資、分區儲量、丟棄與停產設定"><span id="icon-more-res">📦</span> 物資</button>
       </div>
 
       <div class="ctrl-strip">
@@ -123,7 +123,7 @@
         <span class="msg-bar-hint">日誌 ▾</span>
       </button>
       <button id="btn-hotspots" type="button" class="hotspot-pill" title="巡檢失火、受損、老化或卡料建築">
-        ⚠️ <strong id="hotspot-count">0</strong>
+        <span id="icon-hotspot">⚠️</span> <strong id="hotspot-count">0</strong>
       </button>
     </div>
 
@@ -137,7 +137,7 @@
 
       <div id="minimap-wrap">
         <button id="btn-minimap-toggle" type="button" class="minimap-head" title="收合/展開小地圖">
-          <span>🗺️ 小地圖</span>
+          <span style="display:inline-flex;align-items:center;gap:4px"><span id="icon-minimap">🗺️</span> 小地圖</span>
           <span id="minimap-toggle-arrow">▾</span>
         </button>
         <canvas id="minimap-canvas" width="104" height="104"></canvas>
@@ -151,10 +151,17 @@
     <!-- Seasonal Transition Parchment Banner -->
     <div id="season-banner" class="season-banner hidden" aria-live="polite"></div>
 
+    <!-- Floating On-Map Build/Road Quick Confirm Pill -->
+    <div id="map-quick-confirm" class="map-quick-confirm hidden">
+      <button id="btn-map-quick-ok" type="button" class="mqc-btn mqc-ok">✓ 鋪設</button>
+      <button id="btn-map-quick-reset" type="button" class="mqc-btn mqc-cancel" title="重設起訖點">✕</button>
+    </div>
+
     <!-- Option A Compact Bottom Quick Bar + Thumb-Friendly Build Confirm Banner -->
     <nav id="build-dock-wrap">
       <div id="mode-banner" class="hidden">
         <span id="mode-banner-text">建造模式</span>
+        <button id="btn-road-brush-mode" class="btn-small hidden" title="切換單指拖曳拉線或移動地圖">✋ 移圖模式</button>
         <div id="nudge-group" class="nudge-group hidden" title="微調一格位置">
           <button id="btn-nudge-ul" class="nudge-btn" title="往左上移一格">↖</button>
           <button id="btn-nudge-ur" class="nudge-btn" title="往右上移一格">↗</button>

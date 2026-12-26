@@ -45,6 +45,26 @@ export function worldToGrid(wx: number, wy: number): GridPoint {
 }
 
 /**
+ * Single source of truth for resolving a building or road footprint anchor from world coordinates.
+ * Guarantees hover preview, click/tap placement, and drag placement land on the exact same grid cell.
+ */
+export function resolvePlacementAnchor(
+  wx: number,
+  wy: number,
+  width: number,
+  height: number,
+  mapSize: number
+): GridPoint {
+  const f = worldToGridFloat(wx, wy);
+  const rawX = width <= 1 ? Math.floor(f.x) : Math.floor(f.x - (width - 1) * 0.5);
+  const rawY = height <= 1 ? Math.floor(f.y) : Math.floor(f.y - (height - 1) * 0.5);
+  return {
+    x: Math.max(0, Math.min(mapSize - width, rawX)),
+    y: Math.max(0, Math.min(mapSize - height, rawY)),
+  };
+}
+
+/**
  * Computes the four diamond vertices (top, right, bottom, left) of a tile or multi-tile footprint.
  */
 export function getFootprintDiamond(

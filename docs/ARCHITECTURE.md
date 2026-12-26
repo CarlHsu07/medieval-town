@@ -1,6 +1,6 @@
 # 《中世紀小鎮 Medieval Town》完整技術架構與開發指南 (Architecture & Developer Spec)
 
-> 本文件整併原設計文件與 `v1.0–v3.9.0` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
+> 本文件整併原設計文件與 `v1.0–v4.0.0` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
 
 ---
 
@@ -9,10 +9,10 @@
 | 項目 | 說明 |
 | :--- | :--- |
 | **遊戲類型** | 2D 等角（2:1 Isometric）中世紀城鎮模擬經營與防衛遊戲 |
-| **技術架構** | Zero-Framework Vanilla **TypeScript**（`109` 檔全數 `< 900` 行、`0` 循環相依、`0` `any`、`0` 分層越界、嚴格 `noUnusedLocals/Parameters`）+ **HTML5 Canvas 2D** + **Vite 5**（PWA 多 chunk 分包 ＋ 6 大重型彈窗動態按需載入與模組快取：`TradeModal` / `DefenseModal` / `SaveModal` / `BuildCatalogModal` / `ManualModal` / `ChartersModal`） |
-| **核心規模** | **80 種建築（9 大目錄分類，含 4 座地貌特色建築與 6 種免老化裝飾造景）**、**47 種物資**、**領主典章（8 項永久解鎖、金條消耗出口）與城鎮政令（3 項互斥切換、2 天冷卻）**、**季節慶典三選一與工匠任職熟練度（⭐熟手 +8% / 👑匠師 +16%）**、**軍事城防系統（4-bit 自動連通可升級木柵/石牆/城門、兵營3兵種內聯調整、箭塔/邊境哨站駐防模式、烽火台 2 天預警、攻城工兵、外交買路退敵、四向集結令與一鍵修牆）**、**64–160 格 2× 擴展地形與局部區塊失效／分塊 LRU（`36` 塊上限）3 段 LOD 無濾鏡渲染**、單幀合併 HUD 刷新與小地圖離屏道路快取、電腦版鍵盤快捷鍵與金幣／糧食日淨趨勢、選配極簡效能浮標（FPS / tick ms）、軍事／工坊自取優先物流與雙崗位輪班、自家遠征商隊與河岸碼頭協同、六大民心維度（含造景魅力光環）、衛生堆肥與公共澡堂、4 大專屬倉儲池、倍增金庫容量與公職薪俸制度 |
-| **部署模式** | 1) PWA 靜態站台（`dist/` + `sw.js` + `version.json`，含 `vendor-firestore` / `vendor-firebase-core` / `game-sprites` ＋ 6 大懶載彈窗分包，主包 `< 460 kB`）<br/>2) 單檔離線版（`dist-single/index.html` via `vite-plugin-singlefile`） |
-| **品質把關** | `125` 項無頭模擬整合測試（`39` 測試套件 `node:test`）、嚴格型別檢查（`tsc --noEmit` 含 `noUnusedLocals/Parameters` ＋ `npm run typecheck:tests`）、`0` 循環 / `0` `any` / `0` 分層越界靜態檢核、`390×844` 行動端＋`1440×900` 電腦端雙視口 Playwright E2E 驗證 |
+| **技術架構** | Zero-Framework Vanilla **TypeScript**（`112` 檔全數 `< 900` 行、`0` 循環相依、`0` `any`、`0` 分層越界、嚴格 `noUnusedLocals/Parameters`）+ **HTML5 Canvas 2D** + **Vite 5**（PWA 多 chunk 分包 ＋ 6 大重型彈窗動態按需載入與模組快取：`TradeModal` / `DefenseModal` / `SaveModal` / `BuildCatalogModal` / `ManualModal` / `ChartersModal`） |
+| **核心規模** | **80 種建築（升級繪畫光影著色器＋UI 離屏實景縮圖、9 大目錄分類，含 4 座地貌特色建築與 6 種免老化裝飾造景）**、**47 種全手繪 SVG 物資**、**中世紀王國盾徽與銅雕 HUD SVG**、**統一精準落點與反縮放大準心一筆畫道路／城牆鋪設**、**平滑縮放與 85ms 慣性鏡頭**、**領主典章（8 項永久解鎖、金條消耗出口）與城鎮政令（3 項互斥切換、2 天冷卻）**、**季節慶典三選一與工匠任職熟練度（⭐熟手 +8% / 👑匠師 +16%）**、**軍事城防系統**、**64–160 格 2× 擴展地形與局部區塊失效／分塊 LRU（`36` 塊上限）3 段 LOD 無濾鏡渲染**、單幀合併 HUD 刷新與小地圖離屏道路快取、電腦版鍵盤快捷鍵與金幣／糧食日淨趨勢、選配極簡效能浮標（FPS / tick ms）、軍事／工坊自取優先物流與雙崗位輪班、自家遠征商隊與河岸碼頭協同、六大民心維度、衛生堆肥與公共澡堂、4 大專屬倉儲池、倍增金庫容量與公職薪俸制度 |
+| **部署模式** | 1) PWA 靜態站台（`dist/` + `sw.js` + `version.json`，含 `vendor-firestore` / `vendor-firebase-core` / `game-sprites` ＋ 6 大懶載彈窗分包，主包 `< 490 kB`）<br/>2) 單檔離線版（`dist-single/index.html` via `vite-plugin-singlefile`） |
+| **品質把關** | `128` 項無頭模擬整合測試（`40` 測試套件 `node:test`）、嚴格型別檢查（`tsc --noEmit` 含 `noUnusedLocals/Parameters` ＋ `npm run typecheck:tests`）、`0` 循環 / `0` `any` / `0` 分層越界靜態檢核、`390×844` 行動端＋`1440×900` 電腦端雙視口 Playwright E2E 驗證 |
 
 ---
 
@@ -20,13 +20,13 @@
 
 ```text
 medieval-town/
-├── index.html                  # HUD 框架、精簡頂部列(#top-bar，留 🛡️/🔔/🐎/⚙️)、小地圖與選配效能浮標(#perf-hud)、方案A 底部快捷列與開局設定
+├── index.html                  # HUD 框架、精簡頂部列(#top-bar，留 🛡️/🔔/🐎/⚙️)、浮動地圖確認鈕(#map-quick-confirm)、小地圖與選配效能浮標(#perf-hud)、方案A 底部快捷列與開局設定
 ├── public/
 │   ├── manifest.webmanifest    # PWA 設定
 │   ├── sw.js                   # Service Worker（Cache-Control / version.json no-store / 非導航離線回傳 503）
 │   └── version.json            # 線上版本檢查端點（須與 src/core/version.ts 同步）
 ├── src/
-│   ├── main.ts                 # 進入點：初始化 Engine、Canvas、MiniMap、HUD、PointerViewportAdapter、KeyboardShortcuts、單幀共享 SimIndex 調度與局部地塊快取失效
+│   ├── main.ts                 # 進入點：初始化 Engine、Canvas、MiniMap、BuildingThumbnails、HUD、PointerViewportAdapter、KeyboardShortcuts、單幀共享 SimIndex 調度與局部地塊快取失效
 │   ├── style.css               # 樣式匯入入口（@import ./styles/{tokens,hud,modals,responsive}.css）
 │   ├── styles/                 # 模組化 CSS 樣式（tokens.css / hud.css / modals.css 含 @starting-style 合成層無閃爍動畫 / responsive.css）
 │   ├── core/
@@ -36,9 +36,10 @@ medieval-town/
 │   │   ├── EventBus.ts         # 零 any 發布訂閱總線（快照迭代防回呼中途退訂漏發，支援局部 terrain:dirty { gx, gy, minimapOnly }）
 │   │   ├── MessageLog.ts       # 歷史日誌佇列與分類篩選（alert/economy/production/info）
 │   │   ├── UpdateManager.ts    # /version.json 自動與手動版本比對、SW SKIP_WAITING + controllerchange 同步重載
-│   │   └── version.ts          # APP_VERSION (3.9.0) 與玩家向更新亮點（APP_RELEASE_HIGHLIGHTS）
+│   │   └── version.ts          # APP_VERSION (4.0.0) 與玩家向更新亮點（APP_RELEASE_HIGHLIGHTS）
 │   ├── data/                   # 模組化靜態定義表（自 ResourceDef.ts 拆出）
-│   │   ├── svgIcons.ts         # 17 組內嵌微像素物資圖示 SVG
+│   │   ├── svgIcons.ts         # 全套 47 組內嵌中世紀手繪物資圖示 SVG（零遺留裸 Emoji）
+│   │   ├── uiIcons.ts          # 首頁王國盾徽、頂部 HUD、快捷列與 9 大建造分類手繪中世紀 SVG
 │   │   ├── resources.ts        # 47 種 RESOURCES 定義與重貨/輕貨/專倉分類集合
 │   │   ├── charters.ts         # 8 項領主典章與 3 項城鎮政令規格定義
 │   │   ├── festivals.ts        # 換季慶典三選一規格與零循環加成係數查詢函式
@@ -50,7 +51,7 @@ medieval-town/
 │   │       ├── decor.ts            # 6 座免工人裝飾造景建築（花圃/樹籬/路燈/旗門/噴泉/石像）
 │   │       └── catalog.ts          # 統整 80 建築與 9 大 UI 目錄分類（BUILDINGS / BUILD_UI_CATEGORIES）
 │   ├── world/
-│   │   ├── IsoMath.ts          # 2:1 等角投影與逆變換（gridCenterToWorld / worldToGrid）
+│   │   ├── IsoMath.ts          # 2:1 等角投影、逆變換與唯一權威 resolvePlacementAnchor()
 │   │   ├── WorldMap.ts         # 五地形（含 borderlands）、64–160 格多階 fBm 生成、城門友敵差異化通行（isTileWalkableForRaider）與上限 48 野生動物
 │   │   ├── Pathfinder.ts       # Zero-GC Epoch 複用式 A* 尋路（共用 MinHeap）、planRoadPath 與 planWallPath 連續築牆規劃
 │   │   ├── IsoSort.ts          # u-區間掃描裁剪 ＋ 共用 MinHeap 拓樸深度排序 O(N log N + E)

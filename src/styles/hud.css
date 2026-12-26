@@ -612,8 +612,54 @@
 }
 
 .b-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
   font-size: 19px;
   line-height: 1.1;
+}
+
+.b-thumb-frame {
+  width: 32px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 60%, rgba(232, 184, 75, 0.16), rgba(20, 12, 6, 0.45));
+  border: 1px solid rgba(180, 138, 86, 0.42);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.b-thumb {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.45));
+}
+
+.ui-svg {
+  width: 15px;
+  height: 15px;
+  vertical-align: -2.5px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.ui-svg-lg {
+  width: 24px;
+  height: 24px;
+  vertical-align: middle;
+}
+
+.home-crest-svg {
+  width: 74px;
+  height: 74px;
+  display: block;
+  margin: 0 auto 2px;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.55));
 }
 
 .b-name {
@@ -622,7 +668,67 @@
 }
 
 .b-cost {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   font-size: 10px;
   color: var(--parchment-dim);
   white-space: nowrap;
 }
+
+/* Floating On-Map Quick Confirm Pill (next to road endpoint or building anchor) */
+.map-quick-confirm {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 21;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 5px;
+  background: rgba(34, 21, 11, 0.94);
+  border: 1.5px solid var(--gold);
+  border-radius: 999px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+  pointer-events: auto;
+  will-change: transform;
+}
+
+.mqc-btn {
+  border: none;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  line-height: 1;
+  transition: transform 0.1s ease, filter 0.12s ease;
+}
+
+.mqc-btn:active {
+  transform: scale(0.95);
+}
+
+.mqc-ok {
+  padding: 7px 13px;
+  background: linear-gradient(180deg, #4ade80, #16a34a);
+  color: #052e16;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.mqc-ok:disabled {
+  background: #645548;
+  color: #cbd5e1;
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+.mqc-cancel {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(127, 29, 29, 0.85);
+  color: #fecaca;
+}
+

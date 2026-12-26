@@ -109,6 +109,10 @@
 .tab-btn {
   flex: 1;
   min-width: 72px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   padding: 6px 8px;
   border-radius: 8px;
   border: 1px solid var(--oak-border);
@@ -117,6 +121,55 @@
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
+}
+
+.catalog-thumb-frame {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 62%, rgba(232, 184, 75, 0.2), rgba(20, 12, 6, 0.58));
+  border: 1.5px solid rgba(205, 160, 96, 0.55);
+  border-radius: 10px;
+  box-shadow: inset 0 1px 0 rgba(255, 244, 214, 0.16), 0 3px 8px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+.catalog-thumb {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
+}
+
+.insp-title-with-thumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.insp-thumb-frame {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 62%, rgba(232, 184, 75, 0.18), rgba(20, 12, 6, 0.55));
+  border: 1.5px solid rgba(205, 160, 96, 0.55);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.insp-thumb {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.45));
 }
 
 .tab-btn.active {

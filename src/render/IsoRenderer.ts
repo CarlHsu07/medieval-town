@@ -6,6 +6,7 @@ import {
   isWallLineBuildingType,
   ToolMode,
   TownieInstance,
+  WorldPoint,
 } from '../core/types';
 import { gridCenterToWorld, gridToWorld, worldToGrid } from '../world/IsoMath';
 import {
@@ -32,7 +33,9 @@ import {
   drawBuildingPlacementPreview,
   drawFootprintBorder,
   drawProtectionRadius,
-  drawRoadPlanOverlay,
+  drawRoadPlanForegroundOverlay,
+  drawRoadPlanGroundOverlay,
+  drawTapRipple,
   drawTileOutline,
 } from './IsoOverlays';
 
@@ -63,6 +66,15 @@ export class IsoRenderer {
   private cachedWallBuildingsLen = -1;
   private cachedWallDirty = true;
   private warmGlowCanvas: HTMLCanvasElement | null = null;
+  private tapRipple: { gx: number; gy: number; age: number } | null = null;
+
+  getSpriteBank(): SpriteBank {
+    return this.sprites;
+  }
+
+  triggerTapRipple(gx: number, gy: number): void {
+    this.tapRipple = { gx, gy, age: 0 };
+  }
 
   private getWarmGlowCanvas(): HTMLCanvasElement | null {
     if (this.warmGlowCanvas) return this.warmGlowCanvas;
@@ -153,12 +165,17 @@ export class IsoRenderer {
     hoverTile: GridPoint | null,
     preview: BuildPreviewState,
     selectedBuildingId: string | null,
-    selectedTownieId: string | null
+    selectedTownieId: string | null,
+    hoverWorld: WorldPoint | null = null
   ): void {
     const lod: 'full' | 'medium' | 'overview' =
       camera.zoom >= 0.52 ? 'full' : camera.zoom >= 0.32 ? 'medium' : 'overview';
 
     this.timeSec += realDt;
+    if (this.tapRipple) {
+      this.tapRipple.age += realDt;
+      if (this.tapRipple.age >= 0.3) this.tapRipple = null;
+    }
     this.particles.update(
       state,
       realDt,
@@ -266,18 +283,12 @@ export class IsoRenderer {
       }
     }
 
-    // 3. Road / Wall Line Start-to-End Plan Overlay or Demolish/Hover outline
-    if (
+    // 3. Ground-layer Road / Wall Line Plan Overlay or Demolish/Hover outline
+    const isLineBuild =
       toolMode.kind === 'build' &&
-      (isRoadBuildingType(toolMode.buildingType) || isWallLineBuildingType(toolMode.buildingType))
-    ) {
-      drawRoadPlanOverlay(
-        ctx,
-        state,
-        preview,
-        hoverTile,
-        toolMode.buildingType === 'cobble_road' ? 2 : 1
-      );
+      (isRoadBuildingType(toolMode.buildingType) || isWallLineBuildingType(toolMode.buildingType));
+    if (isLineBuild && toolMode.kind === 'build') {
+      drawRoadPlanGroundOverlay(ctx, state, preview, hoverTile, toolMode.buildingType);
     } else if (
       hoverTile &&
       isInBounds(hoverTile.x, hoverTile.y, state.mapSize) &&
@@ -791,8 +802,31 @@ export class IsoRenderer {
       item.draw(ctx);
     }
 
-    // 5. Building Placement Ghost Preview (delegated to IsoOverlays)
-    drawBuildingPlacementPreview(ctx, state, toolMode, hoverTile, preview, this.sprites);
+    // 5. Foreground Placement Overlays (drawn ABOVE buildings & trees for zero occlusion)
+    if (isLineBuild && toolMode.kind === 'build') {
+      drawRoadPlanForegroundOverlay(
+        ctx,
+        state,
+        preview,
+        hoverTile,
+        toolMode.buildingType,
+        camera.zoom
+      );
+    } else {
+      drawBuildingPlacementPreview(
+        ctx,
+        state,
+        toolMode,
+        hoverTile,
+        preview,
+        this.sprites,
+        hoverWorld,
+        camera.zoom
+      );
+    }
+    if (this.tapRipple) {
+      drawTapRipple(ctx, this.tapRipple.gx, this.tapRipple.gy, this.tapRipple.age / 0.3);
+    }
 
     // 6. World-space particles (smoke, combat projectiles, floating texts)
     this.particles.drawWorldSpace(ctx, lod);

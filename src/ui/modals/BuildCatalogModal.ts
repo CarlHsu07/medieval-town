@@ -14,6 +14,7 @@ import {
   RESOURCES,
 } from '../../simulation/ResourceDef';
 import { canAfford } from '../../simulation/BuildingSystem';
+import { BUILD_CAT_SVGS, SVG_UI_CATALOG, SVG_UI_GOLD } from '../../data/uiIcons';
 import { preserveModalScroll } from './modalUtils';
 import { escapeHtml } from '../escapeHtml';
 
@@ -26,6 +27,7 @@ export interface BuildCatalogModalDeps {
   isAffordableOnly: () => boolean;
   setAffordableOnly: (v: boolean) => void;
   onSelectBuilding: (type: BuildingType) => void;
+  getBuildingThumb?: (type: BuildingType) => string | null;
   onOpenManual: () => void;
   onClose: () => void;
   onPlayClick: () => void;
@@ -48,7 +50,7 @@ function formatCostBadges(state: GameState, def: BuildingDef): string {
     if (!v) continue;
     if (k === 'gold') {
       const ok = state.resources.gold >= v;
-      parts.push(`<span class="cost-badge ${ok ? '' : 'missing'}">💰${v}</span>`);
+      parts.push(`<span class="cost-badge ${ok ? '' : 'missing'}">${SVG_UI_GOLD}${v}</span>`);
     } else {
       const r = k as ResourceType;
       const ok = (state.resources[r] ?? 0) >= v;
@@ -86,7 +88,7 @@ function formatRecipeSummary(rec: BuildingRecipe | NamedBuildingRecipe): string 
     outs.push(`${RESOURCES[rec.extraOutput.resource].htmlIcon}${RESOURCES[rec.extraOutput.resource].name}×${rec.extraOutput.amount}`);
   }
   if (rec.goldOutput) {
-    outs.push(`💰${rec.goldOutput}`);
+    outs.push(`${SVG_UI_GOLD}${rec.goldOutput}`);
   }
 
   const inStr = ins.length > 0 ? ins.join(' ＋ ') : '採集 / 無前置消耗';
@@ -102,7 +104,7 @@ export function buildBuildingDetailHtml(def: BuildingDef): string {
   if (def.type === 'road' || def.type === 'cobble_road') {
     placementRules.push('不可建於水域、礦脈或已有建築地塊');
   } else if (def.type === 'palisade' || def.type === 'stone_wall') {
-    placementRules.push('1×1 支援兩點連線拖曳築牆（石城牆可直接覆蓋木柵升級）；阻擋山賊通行');
+    placementRules.push('1×1 支援拖曳拉線築牆（石城牆可直接覆蓋木柵升級）；阻擋山賊通行');
   } else if (def.isGate) {
     placementRules.push('1×1 城門：友軍與商隊自由通行，山賊視同封閉城牆阻隔');
   } else {
@@ -173,7 +175,7 @@ export function renderBuildCatalogModal(
 
   const tabsHtml = BUILD_UI_CATEGORIES.map(
     (c) =>
-      `<button class="tab-btn ${!query && c.id === activeCat ? 'active' : ''}" data-cat-tab="${c.id}" title="${c.desc}">${c.icon} ${c.label}</button>`
+      `<button class="tab-btn ${!query && c.id === activeCat ? 'active' : ''}" data-cat-tab="${c.id}" title="${c.desc}">${BUILD_CAT_SVGS[c.id]} ${c.label}</button>`
   ).join('');
 
   const filtered = BUILD_MENU_ORDER.filter((type) => {
@@ -205,14 +207,18 @@ export function renderBuildCatalogModal(
             const ok = canAfford(state, def.cost);
             const builtCnt = countByType.get(type) ?? 0;
             const isOpen = expandedSet.has(type);
+            const thumb = deps.getBuildingThumb?.(type) ?? null;
+            const iconHtml = thumb
+              ? `<span class="catalog-thumb-frame"><img class="catalog-thumb" src="${thumb}" alt="${escapeHtml(def.name)}" width="44" height="44" /></span>`
+              : `<span class="catalog-icon">${def.icon}</span>`;
             return `
               <div class="catalog-card ${ok ? '' : 'unaffordable'}">
                 <div class="catalog-card-top">
                   <div class="catalog-title-wrap">
-                    <span class="catalog-icon">${def.icon}</span>
+                    ${iconHtml}
                     <div>
                       <div class="catalog-name">${def.name}</div>
-                      <div class="catalog-meta">${def.width}×${def.height}${builtCnt > 0 ? ` · 已建 ${builtCnt}` : ''} · ${def.workersNeeded > 0 ? `👷${def.workersNeeded}` : '自動'}</div>
+                      <div class="catalog-meta">${def.width}×${def.height}${builtCnt > 0 ? ` · 已建 ${builtCnt}` : ''} · ${def.workersNeeded > 0 ? `崗位 ${def.workersNeeded}` : '自動'}</div>
                     </div>
                   </div>
                   <button class="cat-help-btn ${isOpen ? 'active' : ''}" data-help-btn="${type}" title="展開詳細用途、耗用與產出說明">？</button>
@@ -224,7 +230,7 @@ export function renderBuildCatalogModal(
                 </div>
                 <div class="catalog-card-actions">
                   <button class="btn-small btn-primary catalog-pick-btn" data-pick-building="${type}">
-                    🏗️ 選擇建造
+                    選擇建造
                   </button>
                 </div>
               </div>
@@ -236,7 +242,7 @@ export function renderBuildCatalogModal(
   content.classList.add('modal-wide');
   content.innerHTML = `
     <div class="modal-header">
-      <h3>🏗️ 城鎮建築目錄（共 ${BUILD_MENU_ORDER.length} 種建築）</h3>
+      <h3 style="display:flex;align-items:center;gap:6px">${SVG_UI_CATALOG} 城鎮建築目錄（共 ${BUILD_MENU_ORDER.length} 種建築）</h3>
       <div style="display:flex;gap:6px;align-items:center">
         <button class="btn-small" id="cat-open-manual-btn" title="開啟完整遊戲百科手冊">📘 遊戲手冊</button>
         <button class="insp-close" id="modal-close-btn">✕</button>
@@ -244,13 +250,13 @@ export function renderBuildCatalogModal(
     </div>
     <div class="modal-sticky-top">
       <div class="catalog-toolbar">
-        <input id="cat-search-input" class="catalog-search" type="search" placeholder="🔍 搜尋建築、產品、功能（例如：香腸 / 鐵礦 / 醫療）" value="${escapeHtml(deps.getSearch())}" />
-        <button id="cat-afford-toggle" class="btn-small ${affordableOnly ? 'btn-primary' : ''}">💰 僅可負擔</button>
+        <input id="cat-search-input" class="catalog-search" type="search" placeholder="搜尋建築、產品、功能（例如：香腸 / 鐵礦 / 醫療）" value="${escapeHtml(deps.getSearch())}" />
+        <button id="cat-afford-toggle" class="btn-small ${affordableOnly ? 'btn-primary' : ''}">${SVG_UI_GOLD} 僅可負擔</button>
       </div>
       <div class="modal-tabs catalog-cat-tabs">${tabsHtml}</div>
       ${
         !query && activeCatMeta
-          ? `<div style="font-size:11px;color:var(--parchment-dim);margin-bottom:6px">${activeCatMeta.icon} <strong>${activeCatMeta.label}</strong>：${activeCatMeta.desc}</div>`
+          ? `<div style="font-size:11px;color:var(--parchment-dim);margin-bottom:6px;display:flex;align-items:center;gap:5px">${BUILD_CAT_SVGS[activeCatMeta.id]} <strong>${activeCatMeta.label}</strong>：${activeCatMeta.desc}</div>`
           : ''
       }
     </div>

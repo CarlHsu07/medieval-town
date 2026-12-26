@@ -1,5 +1,19 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v4.0.0 (美術大改版、UI 全面去 Emoji 化與地圖／道路建造手感徹底重構)
+- **Art Shader & Isometric Sprite Overhaul (`SpritePrimitives.ts` / `HousingSprites.ts` / `CivicSprites.ts`)**:
+  - 升級底層等角像素繪畫原語，80 座建築自動享有**地面斜投軟陰影**、**屋簷遮蔽陰影（AO）與接地陰影**、**1px 受光立體轉角高光**、**屋脊至屋簷冷暖瓦片漸層**、**斜撐都鐸交叉木樑（X-bracing）**、**屋頂雕飾木山牆邊條**、**帶門檻與鐵鉸鏈的拱頂木門**、**暖光花格窗與石帽煙囪**。
+  - 為民宅群（茅屋／鎮民宅／莊園宅邸）與後期市政建築（公共澡堂／穀倉／地窖／金庫／度支署）補齊窗台花箱、庭院水池、木桶與皇家紋章旗幟細節。
+- **Zero-Emoji UI Overhaul & Real Building Thumbnails (`BuildingThumbnails.ts` / `svgIcons.ts` / `uiIcons.ts` / `HudIconMount.ts` / `BuildCatalogModal.ts` / `InspectorPanel.ts` / `HudController.ts`)**:
+  - 新增 [`BuildingThumbnails`](file:///home/antigravity/CarlHsu07/medieval-town/src/render/BuildingThumbnails.ts)，延遲裁切並快取全 80 座建築（含土路與石板路專屬菱形地磚、連通城牆段）之 `48×48` 實景等角縮圖，直接展示於 **建造目錄 80 張卡片**、**底部快捷列** 與 **建築檢視面板**（由 `main.ts` 透過 `HudCallbacks.getBuildingThumb` 注入，維持零跨層循環）。
+  - 補齊其餘 30 種物資之手繪中世紀 SVG，達成 **47 / 47 全物資 100% 手繪 SVG**；新增 [uiIcons.ts](file:///home/antigravity/CarlHsu07/medieval-town/src/data/uiIcons.ts) 繪製首頁王國盾徽、頂部資源列、四大行動鈕、9 大建造分類分頁與工具列圖示，徹底告別系統 Emoji。
+- **Precision Placement, Smooth Camera & Road/Wall Building Redesign (`IsoMath.ts` / `Camera2D.ts` / `PointerManager.ts` / `IsoOverlays.ts` / `IsoRenderer.ts` / `BuildBannerHelper.ts` / `main.ts`)**:
+  - 抽出唯一權威 [`resolvePlacementAnchor()`](file:///home/antigravity/CarlHsu07/medieval-town/src/world/IsoMath.ts)，讓 Hover 預覽、點擊選址與拖曳預覽共用同一公式，根治 2×2 建築跳偏 1 格與隱藏 `roadGrabOffsetY = 23` 偏移；新增 `0.3s` 金色菱形點擊回饋波紋（`drawTapRipple`）。
+  - 徹底廢除 `36×13` 迷你 `✥ 瞄準` 膠囊，改將道路預覽拆為地表層（繪製半透明土路／石板／木橋／石橋／城牆實體預覽＋方向中脊線）與前景層（畫在建築與樹冠之上，含反縮放高對比大尺寸菱形準心、3 格等角對齊軸、尖端精準插在格心的大木牌起終點旗標與浮動費用標籤）。
+  - 桌機支援左鍵一筆畫直接拖曳拉路、右鍵／中鍵拖曳隨時移動地圖；手機保留流暢單指滑圖與 32px 螢幕空間熱區拖曳起終點旗標，並於工具列新增「`✏️ 拉線:開 / ✋ 移圖模式`」切換與終點旁浮動快速確認鈕（`#map-quick-confirm`）。
+  - 重構 `PointerManager` 導入 85ms 滑動視窗慣性採樣、停頓超過 65ms 歸零速度（根治甩尾暴衝）、4px/6px 低死區平滑接軌、120ms 雙指縮放結束防誤甩冷卻、按 `deltaY` 等比例平滑滾輪縮放與觸控板雙指平移；升級 `Camera2D` 指數平滑縮放插值（`zoomAtSmooth`）與菱形投影動態地圖邊界。
+- **Tests**: 新增 `tests/v40_art_and_controls.test.ts`（全套達 `128` 項測試 / `40` 套件）。
+
 ## v3.9.0 (大圖效能引擎重構、4 項缺陷修復、架構瘦身與營運便利升級)
 - **5 Core Performance Engine Optimizations**:
   - **P1 — Coalesced HUD Refreshes (`HudController.ts`)**: `hud:update` 改以 [`scheduleRefresh()`](file:///home/antigravity/CarlHsu07/medieval-town/src/ui/HudController.ts) 透過 `requestAnimationFrame` 單幀合併刷新（消除 3× 速同幀數十次同步 DOM/熱點重算）；快取 `#build-dock` 按鈕節點取代每輪兩次 `document.querySelectorAll()`。

@@ -33,6 +33,8 @@ import { DialogManager } from './DialogManager';
 import { InspectorPanel } from './InspectorPanel';
 import { HomeScreenController } from './HomeScreenController';
 import { ModalKind, ModalRouter } from './ModalRouter';
+import { mountHudMedievalIcons } from './HudIconMount';
+import { SVG_UI_CATALOG, SVG_UI_DEMOLISH, SVG_UI_GOLD } from '../data/uiIcons';
 
 const PERF_HUD_KEY = 'medieval_town_perf_hud_v1';
 
@@ -50,6 +52,9 @@ export interface HudCallbacks {
   setSeasonFxEnabled: (enabled: boolean) => void;
   isContinuousBuild: () => boolean;
   setContinuousBuild: (enabled: boolean) => void;
+  isRoadBrushMode?: () => boolean;
+  setRoadBrushMode?: (enabled: boolean) => void;
+  getBuildingThumb?: (type: BuildingType) => string | null;
   onCenterCamera: () => void;
   onPanToGrid: (gx: number, gy: number) => void;
   onZoomStep: (factor: number) => void;
@@ -251,8 +256,7 @@ export class HudController {
     });
 
     this.el('home-version').textContent = `v${APP_VERSION}`;
-    const plankIconEl = this.el('icon-plank');
-    if (plankIconEl) plankIconEl.innerHTML = RESOURCES.plank.htmlIcon;
+    mountHudMedievalIcons();
     void this.home.refreshContinueButton();
     this.home.refreshCloudBar();
     this.unsubCloudAuth = subscribeCloudAuth(() => {
@@ -421,7 +425,7 @@ export class HudController {
     catalogBtn.id = 'btn-open-build-catalog';
     catalogBtn.className = 'build-btn build-btn-catalog';
     catalogBtn.innerHTML = `
-      <span class="b-icon">🏗️</span>
+      <span class="b-icon">${SVG_UI_CATALOG}</span>
       <span class="b-name">建造目錄</span>
       <span class="b-cost">${BUILD_UI_CATEGORIES.length}類 · ${Object.keys(BUILDINGS).length}座</span>
     `;
@@ -446,13 +450,18 @@ export class HudController {
       }
 
       const costParts: string[] = [];
-      if (def.cost.gold) costParts.push(`💰${def.cost.gold}`);
-      if (def.cost.log) costParts.push(`🪵${def.cost.log}`);
+      if (def.cost.gold) costParts.push(`${SVG_UI_GOLD}${def.cost.gold}`);
+      if (def.cost.log) costParts.push(`${RESOURCES.log.htmlIcon}${def.cost.log}`);
       if (def.cost.plank) costParts.push(`${RESOURCES.plank.htmlIcon}${def.cost.plank}`);
-      if (def.cost.stone) costParts.push(`🪨${def.cost.stone}`);
+      if (def.cost.stone) costParts.push(`${RESOURCES.stone.htmlIcon}${def.cost.stone}`);
+
+      const thumb = this.cb.getBuildingThumb?.(type) ?? null;
+      const iconHtml = thumb
+        ? `<span class="b-thumb-frame"><img class="b-thumb" src="${thumb}" alt="${def.name}" width="30" height="30" /></span>`
+        : `<span class="b-icon">${def.icon}</span>`;
 
       btn.innerHTML = `
-        <span class="b-icon">${def.icon}</span>
+        ${iconHtml}
         <span class="b-name">${def.name}</span>
         <span class="b-cost">${costParts.slice(0, 2).join(' ')}</span>
       `;
@@ -476,7 +485,7 @@ export class HudController {
     demoBtn.className = 'build-btn build-btn-danger';
     demoBtn.dataset.tool = 'demolish';
     demoBtn.innerHTML = `
-      <span class="b-icon">🔨</span>
+      <span class="b-icon">${SVG_UI_DEMOLISH}</span>
       <span class="b-name">拆除</span>
       <span class="b-cost">退還50%</span>
     `;
@@ -595,6 +604,20 @@ export class HudController {
       this.cb.setContinuousBuild(!this.cb.isContinuousBuild());
       this.refreshDockActiveState();
     });
+    document.getElementById('btn-road-brush-mode')?.addEventListener('click', () => {
+      this.sound.playClick();
+      this.cb.setRoadBrushMode?.(!(this.cb.isRoadBrushMode?.() ?? false));
+      this.refreshDockActiveState();
+    });
+    document.getElementById('btn-map-quick-ok')?.addEventListener('click', () => {
+      this.cb.onConfirmBuild();
+      this.refreshDockActiveState();
+    });
+    document.getElementById('btn-map-quick-reset')?.addEventListener('click', () => {
+      this.sound.playClick();
+      this.cb.onResetBuildPreview();
+      this.refreshDockActiveState();
+    });
 
     this.el('btn-confirm-mode').addEventListener('click', () => {
       this.cb.onConfirmBuild();
@@ -657,7 +680,9 @@ export class HudController {
     if (alarmBtn) {
       alarmBtn.classList.toggle('active', defSum.alarmActive);
       alarmBtn.classList.toggle('alert-pulse', defSum.alarmActive);
-      alarmBtn.textContent = defSum.alarmActive ? '🚨' : '🔔';
+      alarmBtn.title = defSum.alarmActive
+        ? '城鎮警報鐘（警戒避險中，點擊解除）'
+        : '城鎮警報鐘（緊急避險）';
     }
 
     this.el('res-happy').textContent = `${Math.round(state.economy.happiness)}%`;
@@ -741,16 +766,19 @@ export class HudController {
     const confirmBtn = this.el<HTMLButtonElement>('btn-confirm-mode');
     const resetBtn = this.el<HTMLButtonElement>('btn-reset-mode');
     const contBtn = this.el<HTMLButtonElement>('btn-continuous-build');
+    const brushBtn = document.getElementById('btn-road-brush-mode');
     const nudgeGroup = this.el('nudge-group');
 
     if (mode.kind === 'inspect') {
       banner.classList.add('hidden');
+      brushBtn?.classList.add('hidden');
     } else if (mode.kind === 'demolish') {
       banner.classList.remove('hidden');
-      this.el('mode-banner-text').textContent = '🔨 拆除模式：點建築或道路拆除';
+      this.el('mode-banner-text').textContent = '拆除模式：點建築或道路拆除';
       confirmBtn.classList.add('hidden');
       resetBtn.classList.add('hidden');
       contBtn.classList.add('hidden');
+      brushBtn?.classList.add('hidden');
       nudgeGroup.classList.add('hidden');
     } else {
       banner.classList.remove('hidden');
@@ -763,7 +791,18 @@ export class HudController {
       confirmBtn.style.opacity = info.canConfirm ? '1' : '0.45';
       resetBtn.classList.toggle('hidden', !info.showReset);
 
-      const showContinuous = mode.kind === 'build' && !isRoadBuildingType(mode.buildingType);
+      const isLineType =
+        isRoadBuildingType(mode.buildingType) ||
+        mode.buildingType === 'palisade' ||
+        mode.buildingType === 'stone_wall';
+      if (brushBtn) {
+        brushBtn.classList.toggle('hidden', !isLineType);
+        const isBrush = this.cb.isRoadBrushMode?.() ?? false;
+        brushBtn.textContent = isBrush ? '✏️ 拉線:開' : '✋ 移圖模式';
+        brushBtn.classList.toggle('btn-primary', isBrush);
+      }
+
+      const showContinuous = mode.kind === 'build' && !isLineType;
       contBtn.classList.toggle('hidden', !showContinuous);
       const isCont = this.cb.isContinuousBuild();
       contBtn.textContent = isCont ? '📌 連建:開' : '📌 連建:關';

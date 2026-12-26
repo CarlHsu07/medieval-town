@@ -592,8 +592,16 @@ export function bakeBathhouse(): BakedSprite {
   drawGroundPad(ctx, ax, ay, 2, 2, '#6d655b', '#4d4740');
   drawPixelIsoBox(ctx, ax, ay, 0.16, 0.16, 1.48, 1.38, 0, 15, 'stone');
   drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 1.56, 1.46, 14, 10, 'shingle_blue', 'stone');
+  const ch = isoPt(ax, ay, 0.55, 0.55, 22);
+  drawPixelChimney(ctx, ch[0], ch[1], 11);
+  const door = isoPt(ax, ay, 0.72, 1.54, 0);
+  drawPixelDoor(ctx, door[0] - 2, door[1] - 9, 5, 9);
+  const w1 = isoPt(ax, ay, 1.2, 1.54, 7);
+  drawPixelWindow(ctx, w1[0] - 2, w1[1] - 3, true);
   // Steaming pool basin outside front-right
-  const pool = isoPt(ax, ay, 1.4, 1.4, 0);
+  const pool = isoPt(ax, ay, 1.48, 1.44, 0);
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(pool[0] - 8, pool[1] - 5, 16, 7);
   ctx.fillStyle = '#0ea5e9';
   ctx.fillRect(pool[0] - 7, pool[1] - 4, 14, 5);
   ctx.fillStyle = '#bae6fd';
@@ -607,10 +615,17 @@ export function bakeGranary(): BakedSprite {
   const ax = 68;
   const ay = 64;
   drawGroundPad(ctx, ax, ay, 2, 2, '#695339', '#4d3c27');
-  drawPixelIsoBox(ctx, ax, ay, 0.22, 0.22, 1.46, 1.46, 0, 22, 'timber');
+  drawPixelIsoBox(ctx, ax, ay, 0.22, 0.22, 1.46, 1.46, 0, 6, 'stone');
+  drawPixelIsoBox(ctx, ax, ay, 0.22, 0.22, 1.46, 1.46, 6, 16, 'timber');
   drawPixelGableRoof(ctx, ax, ay, 0.16, 0.16, 1.56, 1.56, 21, 16, 'shingle_orange', 'wood');
+  const door = isoPt(ax, ay, 0.92, 1.68, 0);
+  drawPixelDoor(ctx, door[0] - 3, door[1] - 10, 7, 10);
+  const w1 = isoPt(ax, ay, 0.92, 1.68, 14);
+  drawPixelWindow(ctx, w1[0] - 2, w1[1] - 3, false);
   // Wheat sacks outside
-  const p = isoPt(ax, ay, 1.65, 1.1, 0);
+  const p = isoPt(ax, ay, 1.65, 1.15, 0);
+  ctx.fillStyle = '#3b2412';
+  ctx.fillRect(p[0] - 5, p[1] - 6, 10, 6);
   ctx.fillStyle = '#d97706';
   ctx.fillRect(p[0] - 4, p[1] - 5, 8, 5);
   ctx.fillStyle = '#fde047';
@@ -625,10 +640,16 @@ export function bakeCellar(): BakedSprite {
   drawGroundPad(ctx, ax, ay, 2, 2, '#554d45', '#3d3731');
   drawPixelIsoBox(ctx, ax, ay, 0.2, 0.2, 1.46, 1.46, 0, 11, 'stone');
   drawPixelGableRoof(ctx, ax, ay, 0.16, 0.16, 1.54, 1.54, 10, 12, 'shingle_green', 'stone');
-  // Stone archway door
+  // Stone archway cellar door + wine barrel beside entrance
   const p = isoPt(ax, ay, 0.9, 1.68, 0);
-  ctx.fillStyle = '#1c1917';
-  ctx.fillRect(p[0] - 4, p[1] - 8, 8, 8);
+  drawPixelDoor(ctx, p[0] - 4, p[1] - 9, 8, 9);
+  const b = isoPt(ax, ay, 1.52, 1.45, 0);
+  ctx.fillStyle = '#29170b';
+  ctx.fillRect(b[0] - 3, b[1] - 6, 6, 6);
+  ctx.fillStyle = '#92400e';
+  ctx.fillRect(b[0] - 2, b[1] - 5, 4, 4);
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(b[0] - 2, b[1] - 4, 4, 1);
   return { canvas, anchorX: ax, anchorY: ay };
 }
 
@@ -639,12 +660,18 @@ export function bakeTreasuryVault(): BakedSprite {
   drawGroundPad(ctx, ax, ay, 2, 2, '#5a5652', '#3f3b37');
   drawPixelIsoBox(ctx, ax, ay, 0.16, 0.16, 1.56, 1.56, 0, 22, 'stone');
   drawPixelGableRoof(ctx, ax, ay, 0.14, 0.14, 1.6, 1.6, 21, 9, 'shingle_blue', 'stone');
-  // Gold crest & iron gate
-  const p = isoPt(ax, ay, 0.9, 1.72, 4);
-  ctx.fillStyle = '#334155';
-  ctx.fillRect(p[0] - 5, p[1] - 8, 10, 10);
+  // Iron vault gate & golden crown crest
+  const p = isoPt(ax, ay, 0.92, 1.72, 0);
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(p[0] - 6, p[1] - 12, 12, 12);
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(p[0] - 5, p[1] - 11, 10, 11);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(p[0] - 3, p[1] - 10, 1, 9);
+  ctx.fillRect(p[0] + 2, p[1] - 10, 1, 9);
   ctx.fillStyle = '#facc15';
-  ctx.fillRect(p[0] - 2, p[1] - 13, 4, 4);
+  ctx.fillRect(p[0] - 3, p[1] - 16, 6, 3);
+  ctx.fillRect(p[0] - 1, p[1] - 18, 2, 2);
   return { canvas, anchorX: ax, anchorY: ay };
 }
 
@@ -653,12 +680,21 @@ export function bakeExchequer(): BakedSprite {
   const ax = 68;
   const ay = 64;
   drawGroundPad(ctx, ax, ay, 2, 2, '#62584c', '#453d34');
-  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.16, 1.56, 1.56, 0, 24, 'stone');
+  drawPixelIsoBox(ctx, ax, ay, 0.16, 0.16, 1.56, 1.56, 0, 10, 'stone');
+  drawPixelIsoBox(ctx, ax, ay, 0.18, 0.18, 1.52, 1.52, 10, 14, 'timber');
   drawPixelGableRoof(ctx, ax, ay, 0.12, 0.12, 1.62, 1.62, 23, 14, 'shingle_red', 'stone');
+  const door = isoPt(ax, ay, 0.94, 1.72, 0);
+  drawPixelDoor(ctx, door[0] - 3, door[1] - 10, 6, 10);
+  const w1 = isoPt(ax, ay, 0.56, 1.72, 14);
+  drawPixelWindow(ctx, w1[0] - 2, w1[1] - 3, true);
+  const w2 = isoPt(ax, ay, 1.24, 1.72, 14);
+  drawPixelWindow(ctx, w2[0] - 2, w2[1] - 3, true);
   const p = isoPt(ax, ay, 0.9, 0.9, 36);
+  ctx.fillStyle = '#3b2412';
+  ctx.fillRect(p[0] - 1, p[1] - 12, 2, 12);
   ctx.fillStyle = '#facc15';
-  ctx.fillRect(p[0] - 1, p[1] - 7, 2, 7);
+  ctx.fillRect(p[0] + 1, p[1] - 12, 8, 5);
   ctx.fillStyle = '#991b1b';
-  ctx.fillRect(p[0] + 1, p[1] - 7, 6, 4);
+  ctx.fillRect(p[0] + 1, p[1] - 10, 8, 2);
   return { canvas, anchorX: ax, anchorY: ay };
 }

@@ -276,6 +276,7 @@ export class ModalRouter {
               this.catalogAffordableOnly = v;
             },
             onSelectBuilding: (type) => this.deps.selectBuildingForBuild(type),
+            getBuildingThumb: this.deps.cb.getBuildingThumb,
             onOpenManual: () => {
               this.manualChapter = 'buildings';
               this.open('manual');

@@ -6,6 +6,7 @@ import {
   isWallLineBuildingType,
   NewGameOptions,
   ToolMode,
+  WorldPoint,
 } from './core/types';
 import { EventBus } from './core/EventBus';
 import { GameLoop } from './core/GameLoop';
@@ -63,18 +64,19 @@ import {
   recalculateTargetHappiness,
   tickEconomy,
 } from './simulation/EconomySystem';
-import { gridCenterToWorld, worldToGrid, worldToGridFloat } from './world/IsoMath';
+import { gridCenterToWorld, resolvePlacementAnchor, worldToGrid, worldToGridFloat } from './world/IsoMath';
 import { getTile, getTileDepositType, isInBounds } from './world/WorldMap';
 import { planRoadPath, planWallPath } from './world/Pathfinder';
 import { Camera2D } from './render/Camera2D';
 import { BuildPreviewState, IsoRenderer } from './render/IsoRenderer';
+import { BuildingThumbnails } from './render/BuildingThumbnails';
 import { MiniMap } from './render/MiniMap';
 import { PointerManager } from './input/PointerManager';
 import { KeyboardShortcuts } from './input/KeyboardShortcuts';
 import { AUTOSAVE_SLOT, initSaveStorage, saveToSlot, syncAllPendingSlots } from './storage/SaveManager';
 import { initCloudSyncAdapter } from './storage/CloudSync';
 import { HudController } from './ui/HudController';
-import { computeBuildBannerState } from './ui/BuildBannerHelper';
+import { computeBuildBannerState, createMapQuickConfirmUpdater } from './ui/BuildBannerHelper';
 
 const POWER_SAVER_KEY = 'medieval_town_power_saver_v1';
 const SEASON_FX_KEY = 'medieval_town_season_fx_v1';
@@ -94,6 +96,7 @@ function bootstrap(): void {
   let state: GameState = createInitialGameState();
   let toolMode: ToolMode = { kind: 'inspect' };
   let hoverTile: GridPoint | null = null;
+  let hoverWorld: WorldPoint | null = null;
   let selectedBuildingId: string | null = null;
   let selectedTownieId: string | null = null;
   let selectedTile: GridPoint | null = null;
@@ -101,8 +104,9 @@ function bootstrap(): void {
   let powerSaver = false;
   let seasonFxEnabled = true;
   let continuousBuild = false;
+  let roadBrushMode = false;
   let isPlaying = false;
-  let roadGrabOffsetY = 0;
+  let draggingTarget: 'start' | 'end' | 'line' | 'building' | null = null;
 
   const preview: BuildPreviewState = {
     buildingAnchor: null,
@@ -118,6 +122,7 @@ function bootstrap(): void {
     preview.roadStart = null;
     preview.roadEnd = null;
     preview.roadPlan = null;
+    draggingTarget = null;
   };
 
   try {
@@ -130,6 +135,7 @@ function bootstrap(): void {
 
   const camera = new Camera2D();
   const renderer = new IsoRenderer();
+  const buildingThumbs = new BuildingThumbnails(renderer.getSpriteBank());
   renderer.setPowerSaver(powerSaver);
   renderer.setSeasonFxEnabled(seasonFxEnabled);
 
@@ -145,18 +151,18 @@ function bootstrap(): void {
     worldY: number,
     width: number,
     height: number
-  ): GridPoint => {
-    const f = worldToGridFloat(worldX, worldY);
-    const ax = width === 1 ? Math.floor(f.x) : Math.round(f.x - width * 0.5);
-    const ay = height === 1 ? Math.floor(f.y) : Math.round(f.y - height * 0.5);
-    return {
-      x: Math.max(0, Math.min(state.mapSize - width, ax)),
-      y: Math.max(0, Math.min(state.mapSize - height, ay)),
-    };
-  };
+  ): GridPoint => resolvePlacementAnchor(worldX, worldY, width, height, state.mapSize);
 
   const isLineDragType = (type: BuildingType) =>
     isRoadBuildingType(type) || isWallLineBuildingType(type);
+
+  const isValidLineTile = (bType: BuildingType, tile: GridPoint): boolean => {
+    if (!isInBounds(tile.x, tile.y, state.mapSize)) return false;
+    const t = getTile(state, tile.x, tile.y);
+    return Boolean(
+      t && (t.buildingId === null || (isWallLineBuildingType(bType) && t.terrain !== 'water'))
+    );
+  };
 
   const computeLinePlan = (bType: BuildingType, start: GridPoint, end: GridPoint) => {
     if (bType === 'palisade' || bType === 'stone_wall') {
@@ -166,12 +172,11 @@ function bootstrap(): void {
   };
 
   const spawnCenterPreviewForBuilding = (mode: ToolMode) => {
-    if (mode.kind !== 'build') return;
+    if (mode.kind !== 'build' || isLineDragType(mode.buildingType)) return;
+    const isTouchPrimary =
+      typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+    if (!isTouchPrimary) return;
     const centerWorld = camera.screenToWorld(camera.viewportW * 0.5, camera.viewportH * 0.45);
-    if (isLineDragType(mode.buildingType)) {
-      preview.roadCursor = computeAnchorFromWorld(centerWorld.x, centerWorld.y, 1, 1);
-      return;
-    }
     const def = BUILDINGS[mode.buildingType];
     preview.buildingAnchor = computeAnchorFromWorld(
       centerWorld.x,
@@ -218,19 +223,6 @@ function bootstrap(): void {
     if (toolMode.kind !== 'build') return;
 
     if (isLineDragType(toolMode.buildingType)) {
-      if (!preview.roadStart && preview.roadCursor) {
-        const t = getTile(state, preview.roadCursor.x, preview.roadCursor.y);
-        if (!t || (t.buildingId !== null && !(isWallLineBuildingType(toolMode.buildingType) && t.terrain !== 'water'))) {
-          bus.emit('log:message', { message: '起點不可設在此處', category: 'alert' });
-          sound.playAlert();
-          return;
-        }
-        preview.roadStart = { ...preview.roadCursor };
-        preview.roadPlan = computeLinePlan(toolMode.buildingType, preview.roadStart, preview.roadCursor);
-        sound.playClick();
-        return;
-      }
-
       if (preview.roadPlan && preview.roadPlan.reachable && preview.roadPlan.newTiles.length > 0) {
         if (isWallLineBuildingType(toolMode.buildingType)) {
           placeWallBatch(
@@ -248,7 +240,6 @@ function bootstrap(): void {
           );
         }
         clearPreview();
-        spawnCenterPreviewForBuilding(toolMode);
       }
       return;
     }
@@ -322,14 +313,25 @@ function bootstrap(): void {
         hoverTile,
         preview,
         selectedBuildingId,
-        selectedTownieId
+        selectedTownieId,
+        hoverWorld
       );
+      syncQuickConfirmPill(isPlaying, state, toolMode, preview, camera);
       if (isPlaying && minimapCanvas && !minimapWrap?.classList.contains('collapsed')) {
         minimap.render(minimapCanvas, state, camera);
       }
     }
   );
   loop.setPowerSaver(powerSaver);
+
+  const syncQuickConfirmPill = createMapQuickConfirmUpdater(gridCenterToWorld);
+
+  const isHitPinScreen = (pt: GridPoint | null, sx: number, sy: number): boolean => {
+    if (!pt) return false;
+    const wPt = gridCenterToWorld(pt.x, pt.y);
+    const sPt = camera.worldToScreen(wPt.x, wPt.y);
+    return Math.hypot(sx - sPt.x, sy - sPt.y) <= 32 || Math.hypot(sx - sPt.x, sy - (sPt.y - 26)) <= 30;
+  };
 
   const pointerMgr = new PointerManager(
     canvas,
@@ -338,6 +340,7 @@ function bootstrap(): void {
       worldToGrid,
       pan: (dx, dy) => camera.pan(dx, dy),
       zoomAt: (sx, sy, factor) => camera.zoomAt(sx, sy, factor),
+      zoomAtSmooth: (sx, sy, factor) => camera.zoomAtSmooth(sx, sy, factor),
       setVelocity: (vx, vy) => camera.setVelocity(vx, vy),
     },
     {
@@ -354,6 +357,9 @@ function bootstrap(): void {
         preview.roadPlan = computeLinePlan(toolMode.buildingType, preview.roadStart, tile);
       }
     },
+    onHoverWorld: (wx, wy, tile) => {
+      hoverWorld = tile ? { x: wx, y: wy } : null;
+    },
     onRightClick: () => {
       if (toolMode.kind !== 'inspect') {
         toolMode = { kind: 'inspect' };
@@ -361,46 +367,75 @@ function bootstrap(): void {
         hud.refreshDockActiveState();
       }
     },
-    shouldDragPreview: (worldX, worldY) => {
+    shouldDragPreview: (worldX, worldY, screenX, screenY, pointerType) => {
       if (!isPlaying || toolMode.kind !== 'build') return false;
-      const f = worldToGridFloat(worldX, worldY);
+      draggingTarget = null;
 
       if (isLineDragType(toolMode.buildingType)) {
-        if (!preview.roadCursor) return false;
-        const cc = gridCenterToWorld(preview.roadCursor.x, preview.roadCursor.y);
-        if (Math.hypot(worldX - cc.x, worldY - (cc.y + 23)) <= 24) {
-          roadGrabOffsetY = 23;
+        // Screen-space 32px hit zones for existing Start/End pins (always easy to grab regardless of zoom)
+        if (isHitPinScreen(preview.roadEnd, screenX, screenY)) {
+          draggingTarget = 'end';
           return true;
         }
-        if (
-          f.x >= preview.roadCursor.x - 0.65 &&
-          f.x <= preview.roadCursor.x + 1.65 &&
-          f.y >= preview.roadCursor.y - 0.65 &&
-          f.y <= preview.roadCursor.y + 1.65
-        ) {
-          roadGrabOffsetY = 0;
+        if (isHitPinScreen(preview.roadStart, screenX, screenY)) {
+          draggingTarget = 'start';
           return true;
+        }
+        // Desktop mouse always supports one-stroke left-drag road painting; touch uses brush toggle
+        if (pointerType !== 'touch' || roadBrushMode) {
+          const startTile = computeAnchorFromWorld(worldX, worldY, 1, 1);
+          if (isValidLineTile(toolMode.buildingType, startTile)) {
+            draggingTarget = 'line';
+            return true;
+          }
         }
         return false;
       }
 
       if (!preview.buildingAnchor) return false;
+      const f = worldToGridFloat(worldX, worldY);
       const def = BUILDINGS[toolMode.buildingType];
-      return (
+      const inFootprint =
         f.x >= preview.buildingAnchor.x - 0.35 &&
         f.x <= preview.buildingAnchor.x + def.width + 0.35 &&
         f.y >= preview.buildingAnchor.y - 0.35 &&
-        f.y <= preview.buildingAnchor.y + def.height + 0.35
-      );
+        f.y <= preview.buildingAnchor.y + def.height + 0.35;
+      if (inFootprint) {
+        draggingTarget = 'building';
+        return true;
+      }
+      return false;
+    },
+    onDragPreviewStart: (worldX, worldY) => {
+      if (toolMode.kind !== 'build') return;
+      if (draggingTarget === 'line' && isLineDragType(toolMode.buildingType)) {
+        const startTile = computeAnchorFromWorld(worldX, worldY, 1, 1);
+        if (isValidLineTile(toolMode.buildingType, startTile)) {
+          preview.roadStart = startTile;
+          preview.roadEnd = { ...startTile };
+          preview.roadCursor = { ...startTile };
+          preview.roadPlan = computeLinePlan(toolMode.buildingType, startTile, startTile);
+          sound.playClick();
+          hud.refreshDockActiveState();
+        }
+      }
     },
     onDragPreview: (worldX, worldY) => {
       if (toolMode.kind !== 'build') return;
       if (isLineDragType(toolMode.buildingType)) {
-        const next = computeAnchorFromWorld(worldX, worldY - roadGrabOffsetY, 1, 1);
+        const next = computeAnchorFromWorld(worldX, worldY, 1, 1);
         preview.roadCursor = next;
-        if (preview.roadStart) {
-          preview.roadEnd = { ...next };
-          preview.roadPlan = computeLinePlan(toolMode.buildingType, preview.roadStart, preview.roadEnd);
+        if (draggingTarget === 'start') {
+          if (isValidLineTile(toolMode.buildingType, next)) {
+            preview.roadStart = next;
+            const endPt = preview.roadEnd ?? next;
+            preview.roadPlan = computeLinePlan(toolMode.buildingType, preview.roadStart, endPt);
+          }
+        } else if (preview.roadStart) {
+          if (!preview.roadEnd || preview.roadEnd.x !== next.x || preview.roadEnd.y !== next.y) {
+            preview.roadEnd = { ...next };
+            preview.roadPlan = computeLinePlan(toolMode.buildingType, preview.roadStart, preview.roadEnd);
+          }
         }
         hud.refreshDockActiveState();
         return;
@@ -416,13 +451,18 @@ function bootstrap(): void {
         hud.refreshDockActiveState();
       }
     },
+    onDragPreviewEnd: () => {
+      draggingTarget = null;
+      hud.refreshDockActiveState();
+    },
     onTapWorld: (worldX, worldY, tile) => {
       if (!isPlaying) return;
+      if (isInBounds(tile.x, tile.y, state.mapSize)) {
+        renderer.triggerTapRipple(tile.x, tile.y);
+      }
       if (toolMode.kind === 'build') {
         if (isLineDragType(toolMode.buildingType)) {
-          if (!isInBounds(tile.x, tile.y, state.mapSize)) return;
-          const t = getTile(state, tile.x, tile.y);
-          if (!t || (t.buildingId !== null && !(isWallLineBuildingType(toolMode.buildingType) && t.terrain !== 'water'))) {
+          if (!isValidLineTile(toolMode.buildingType, tile)) {
             bus.emit('log:message', { message: '無法在既有建築上鋪設路徑', category: 'alert' });
             sound.playAlert();
             return;
@@ -433,6 +473,14 @@ function bootstrap(): void {
             preview.roadEnd = null;
             preview.roadPlan = computeLinePlan(toolMode.buildingType, tile, tile);
             sound.playClick();
+          } else if (
+            preview.roadEnd &&
+            preview.roadEnd.x === tile.x &&
+            preview.roadEnd.y === tile.y &&
+            preview.roadPlan?.reachable &&
+            preview.roadPlan.newTiles.length > 0
+          ) {
+            confirmCurrentBuild();
           } else {
             preview.roadEnd = { ...tile };
             preview.roadPlan = computeLinePlan(toolMode.buildingType, preview.roadStart, preview.roadEnd);
@@ -443,8 +491,17 @@ function bootstrap(): void {
         }
 
         const def = BUILDINGS[toolMode.buildingType];
-        preview.buildingAnchor = computeAnchorFromWorld(worldX, worldY, def.width, def.height);
-        sound.playClick();
+        const nextAnchor = computeAnchorFromWorld(worldX, worldY, def.width, def.height);
+        if (
+          preview.buildingAnchor &&
+          preview.buildingAnchor.x === nextAnchor.x &&
+          preview.buildingAnchor.y === nextAnchor.y
+        ) {
+          confirmCurrentBuild();
+        } else {
+          preview.buildingAnchor = nextAnchor;
+          sound.playClick();
+        }
         hud.refreshDockActiveState();
         return;
       }
@@ -552,12 +609,17 @@ function bootstrap(): void {
     setContinuousBuild: (enabled) => {
       continuousBuild = enabled;
     },
+    isRoadBrushMode: () => roadBrushMode,
+    setRoadBrushMode: (enabled) => {
+      roadBrushMode = enabled;
+    },
+    getBuildingThumb: (type) => buildingThumbs.getThumbnail(type),
     onCenterCamera: centerOnTown,
     onPanToGrid: (gx, gy) => {
       camera.centerOnGrid(gx, gy);
     },
     onZoomStep: (factor) => {
-      camera.zoomAt(camera.viewportW * 0.5, camera.viewportH * 0.5, factor);
+      camera.zoomAtSmooth(camera.viewportW * 0.5, camera.viewportH * 0.5, factor);
     },
     onDemolishBuilding: (gx, gy) => {
       demolishAt(state, bus, gx, gy, cancelTownieJob);
@@ -700,9 +762,11 @@ function bootstrap(): void {
       toolMode = { kind: 'inspect' };
       clearPreview();
       hoverTile = null;
+      hoverWorld = null;
       selectedBuildingId = null;
       selectedTownieId = null;
       selectedTile = null;
+      syncQuickConfirmPill(false, state, toolMode, preview, camera);
       renderer.clearFrameResources();
       renderer.clearScreen(ctx, camera.viewportW, camera.viewportH);
       minimap.invalidate();

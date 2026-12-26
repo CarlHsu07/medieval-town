@@ -8,6 +8,8 @@ import {
   drawPixelWindow,
   drawPixelDoor,
   drawPixelChimney,
+  drawBannerFlag,
+  drawFlowerBox,
 } from './SpritePrimitives';
 
 export function bakeCottage(): BakedSprite {
@@ -25,6 +27,7 @@ export function bakeCottage(): BakedSprite {
 
   const w1 = isoPt(ax, ay, 0.42, 0.86, 8);
   drawPixelWindow(ctx, w1[0] - 2, w1[1] - 3, true);
+  drawFlowerBox(ctx, w1[0] - 2, w1[1] + 3);
 
   const door = isoPt(ax, ay, 0.78, 0.64, 0);
   drawPixelDoor(ctx, door[0] - 2, door[1] - 8, 4, 8);
@@ -47,11 +50,22 @@ export function bakeTownhouse(): BakedSprite {
 
   const w1 = isoPt(ax, ay, 0.62, 1.72, 12);
   drawPixelWindow(ctx, w1[0] - 2, w1[1] - 3, true);
+  drawFlowerBox(ctx, w1[0] - 2, w1[1] + 3);
   const w2 = isoPt(ax, ay, 1.15, 1.72, 12);
   drawPixelWindow(ctx, w2[0] - 2, w2[1] - 3, true);
+  drawFlowerBox(ctx, w2[0] - 2, w2[1] + 3);
 
   const door = isoPt(ax, ay, 1.45, 1.25, 0);
   drawPixelDoor(ctx, door[0] - 2, door[1] - 10, 5, 9);
+
+  // Small wooden garden barrel beside front porch
+  const br = isoPt(ax, ay, 1.76, 1.55, 0);
+  ctx.fillStyle = '#2b180b';
+  ctx.fillRect(br[0] - 3, br[1] - 5, 6, 5);
+  ctx.fillStyle = '#8b5a2b';
+  ctx.fillRect(br[0] - 2, br[1] - 4, 4, 3);
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(br[0] - 2, br[1] - 3, 4, 1);
 
   return { canvas, anchorX: ax, anchorY: ay };
 }
@@ -68,6 +82,15 @@ export function bakeManorHouse(): BakedSprite {
   drawPixelIsoBox(ctx, ax, ay, 0.14, 2.52, 1.35, 0.24, 0, 5, 'stone');
   drawPixelIsoBox(ctx, ax, ay, 2.52, 0.18, 0.24, 1.12, 0, 5, 'stone');
 
+  // Courtyard decorative stone water basin
+  const pool = isoPt(ax, ay, 0.85, 2.05, 0);
+  ctx.fillStyle = '#5c544b';
+  ctx.fillRect(pool[0] - 8, pool[1] - 3, 16, 6);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(pool[0] - 6, pool[1] - 2, 12, 4);
+  ctx.fillStyle = '#e0f2fe';
+  ctx.fillRect(pool[0] - 2, pool[1] - 1, 4, 1);
+
   // Grand main estate wing (stone base + upper Tudor timber + slate-blue roof)
   drawPixelIsoBox(ctx, ax, ay, 0.22, 0.2, 2.15, 1.28, 0, 10, 'stone');
   drawPixelIsoBox(ctx, ax, ay, 0.22, 0.2, 2.15, 1.28, 10, 22, 'timber');
@@ -78,13 +101,15 @@ export function bakeManorHouse(): BakedSprite {
   drawPixelIsoBox(ctx, ax, ay, 1.56, 1.15, 1.16, 1.46, 8, 18, 'timber');
   drawPixelGableRoof(ctx, ax, ay, 1.52, 1.12, 1.24, 1.52, 25, 16, 'shingle_blue', 'timber');
 
-  // Dual Manor Chimneys
+  // Dual Manor Chimneys + Noble Heraldic Banner
   const ch1 = isoPt(ax, ay, 0.68, 0.55, 42);
   drawPixelChimney(ctx, ch1[0], ch1[1], 14);
   const ch2 = isoPt(ax, ay, 2.08, 1.55, 34);
   drawPixelChimney(ctx, ch2[0], ch2[1], 12);
+  const flagPt = isoPt(ax, ay, 1.25, 0.85, 50);
+  drawBannerFlag(ctx, flagPt[0], flagPt[1], 14, '#1d4ed8', '#facc15');
 
-  // Glowing estate windows
+  // Glowing estate windows + flower boxes
   for (const [wx, wy, wz] of [
     [0.58, 1.5, 14],
     [1.12, 1.5, 14],
@@ -94,6 +119,7 @@ export function bakeManorHouse(): BakedSprite {
   ] as const) {
     const pt = isoPt(ax, ay, wx, wy, wz);
     drawPixelWindow(ctx, pt[0] - 2, pt[1] - 3, true);
+    drawFlowerBox(ctx, pt[0] - 2, pt[1] + 3);
   }
 
   // Grand Manor Front Door
