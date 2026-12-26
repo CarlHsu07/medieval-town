@@ -27,6 +27,7 @@ import {
   applyTaxLevel,
   applyTaxRatePct,
   BASE_TAX_PER_RESIDENT,
+  FOOD_EAT_ORDER,
   getTotalFoodCount,
   getSafePantryBuffer,
   tickWeatherDaily,
@@ -532,9 +533,27 @@ export function tickEconomy(state: GameState, bus: EventBus, dt: number): void {
       state.prevDaySnapshot[r] = cur;
     }
     state.dailyNetDelta = newDelta;
+    const curGold = Math.floor(state.resources.gold ?? 0);
+    const prevGold = state.economy.prevDayGold ?? curGold;
+    state.economy.dailyGoldNetDelta = curGold - prevGold;
+    state.economy.prevDayGold = curGold;
 
     state.economy.fedCountThisDay = 0;
     state.economy.hungryCountThisDay = 0;
     bus.emit('hud:update');
   }
+}
+
+export function getTotalFoodDailyDelta(state: GameState): number | null {
+  if (!state.dailyNetDelta || state.day <= 1) return null;
+  let sum = 0;
+  let hasAny = false;
+  for (const r of FOOD_EAT_ORDER) {
+    const d = state.dailyNetDelta[r];
+    if (typeof d === 'number') {
+      sum += d;
+      hasAny = true;
+    }
+  }
+  return hasAny ? sum : null;
 }

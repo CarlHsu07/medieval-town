@@ -2300,6 +2300,7 @@ import './v361_arch_and_perf.test';
 import './v362_phase_c_modular.test';
 import './v37_terrain_buildings.test';
 import './v38_endgame_and_polish.test';
+import './v39_perf_and_fixes.test';
 
 
 

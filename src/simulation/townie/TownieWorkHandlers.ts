@@ -451,7 +451,7 @@ export function handleTownieWorkState(
                 break;
               }
               if (mined.depleted) {
-                bus.emit('terrain:dirty');
+                bus.emit('terrain:dirty', { gx: wb.x, gy: wb.y });
                 bus.emit('log:message', {
                   message: `⛏️ 「${def.name}」旁一處礦脈已開採完畢！`,
                   category: 'info',

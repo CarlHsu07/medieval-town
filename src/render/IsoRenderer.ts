@@ -58,6 +58,31 @@ export class IsoRenderer {
   private cachedHitBuildingsLen = -1;
   private cachedHitLastId = '';
   private cachedHitSorted: BuildingInstance[] = [];
+  private cachedWallSet = new Set<number>();
+  private cachedWallBuildingsRef: BuildingInstance[] | null = null;
+  private cachedWallBuildingsLen = -1;
+  private cachedWallDirty = true;
+  private warmGlowCanvas: HTMLCanvasElement | null = null;
+
+  private getWarmGlowCanvas(): HTMLCanvasElement | null {
+    if (this.warmGlowCanvas) return this.warmGlowCanvas;
+    if (typeof document === 'undefined') return null;
+    const sz = 80;
+    const c = document.createElement('canvas');
+    c.width = sz;
+    c.height = sz;
+    const gctx = c.getContext('2d');
+    if (!gctx) return null;
+    const half = sz * 0.5;
+    const grad = gctx.createRadialGradient(half, half, 2, half, half, half);
+    grad.addColorStop(0, 'rgba(253, 224, 71, 1)');
+    grad.addColorStop(0.55, 'rgba(251, 146, 60, 0.42)');
+    grad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+    gctx.fillStyle = grad;
+    gctx.fillRect(0, 0, sz, sz);
+    this.warmGlowCanvas = c;
+    return c;
+  }
 
   setPowerSaver(enabled: boolean): void {
     this.powerSaver = enabled;
@@ -73,8 +98,9 @@ export class IsoRenderer {
     }
   }
 
-  markTerrainDirty(): void {
-    this.terrainCache.markDirty();
+  markTerrainDirty(gx?: number, gy?: number): void {
+    this.terrainCache.markDirty(gx, gy);
+    this.cachedWallDirty = true;
   }
 
   spawnProjectile(fromGx: number, fromGy: number, toGx: number, toGy: number, color = '#fde047'): void {
@@ -92,6 +118,10 @@ export class IsoRenderer {
     this.cachedHitBuildingsLen = -1;
     this.cachedHitLastId = '';
     this.cachedHitSorted = [];
+    this.cachedWallSet.clear();
+    this.cachedWallBuildingsRef = null;
+    this.cachedWallBuildingsLen = -1;
+    this.cachedWallDirty = true;
     this.terrainCache.dispose();
   }
 
@@ -320,12 +350,23 @@ export class IsoRenderer {
     const windmillFrame = Math.floor(this.timeSec * 2.5) % 2;
     const fountainFrame = Math.floor(this.timeSec * 3.2) % 2;
     const flameFrame = Math.floor(this.timeSec * 6) % 2;
-    const wallTileSet = new Set<number>();
-    for (const wb of state.buildings) {
-      if (isWallBuildingType(wb.type)) {
-        wallTileSet.add((wb.x << 10) | wb.y);
+    if (
+      this.cachedWallDirty ||
+      this.cachedWallBuildingsRef !== state.buildings ||
+      this.cachedWallBuildingsLen !== state.buildings.length
+    ) {
+      this.cachedWallSet.clear();
+      for (const wb of state.buildings) {
+        if (isWallBuildingType(wb.type)) {
+          this.cachedWallSet.add((wb.x << 10) | wb.y);
+        }
       }
+      this.cachedWallBuildingsRef = state.buildings;
+      this.cachedWallBuildingsLen = state.buildings.length;
+      this.cachedWallDirty = false;
     }
+    const wallTileSet = this.cachedWallSet;
+    const glowSprite = lod === 'full' && !this.powerSaver ? this.getWarmGlowCanvas() : null;
     for (const b of state.buildings) {
       if (
         lod === 'overview' &&
@@ -394,44 +435,30 @@ export class IsoRenderer {
           if (selected) {
             drawFootprintBorder(ctx2, b.x, b.y, b.width, b.height, '#fde047');
           }
-          if (b.isConstructed && bDef.emitsWarmGlow && lod === 'full' && !this.powerSaver) {
+          if (b.isConstructed && bDef.emitsWarmGlow && glowSprite) {
             const gCenter = gridCenterToWorld(b.x + b.width * 0.5 - 0.5, b.y + b.height * 0.5 - 0.5);
             const pulse = 0.22 + Math.sin(this.timeSec * 2.6 + b.x * 1.7 + b.y * 2.3) * 0.04;
             const radius = b.type === 'banner_arch' ? 38 : 30;
-            const glow = ctx2.createRadialGradient(
-              gCenter.x,
-              gCenter.y - 4,
-              2,
-              gCenter.x,
-              gCenter.y - 4,
-              radius
-            );
-            glow.addColorStop(0, `rgba(253, 224, 71, ${pulse.toFixed(3)})`);
-            glow.addColorStop(0.55, `rgba(251, 146, 60, ${(pulse * 0.42).toFixed(3)})`);
-            glow.addColorStop(1, 'rgba(251, 146, 60, 0)');
             ctx2.save();
-            ctx2.fillStyle = glow;
-            ctx2.beginPath();
-            ctx2.arc(gCenter.x, gCenter.y - 4, radius, 0, Math.PI * 2);
-            ctx2.fill();
+            ctx2.globalAlpha = pulse;
+            ctx2.drawImage(
+              glowSprite,
+              Math.round(gCenter.x - radius),
+              Math.round(gCenter.y - 4 - radius),
+              radius * 2,
+              radius * 2
+            );
             ctx2.restore();
           }
           const cond = b.condition ?? 100;
           if (b.isDamaged) {
-            if (lod === 'full') {
-              ctx2.save();
-              ctx2.filter = 'brightness(0.62) sepia(0.45)';
-              ctx2.drawImage(sprite.canvas, dx, dy);
-              ctx2.restore();
-            } else {
-              ctx2.save();
-              ctx2.globalAlpha = 0.62;
-              ctx2.drawImage(sprite.canvas, dx, dy);
-              ctx2.restore();
-            }
+            ctx2.save();
+            ctx2.globalAlpha = 0.64;
+            ctx2.drawImage(sprite.canvas, dx, dy);
+            ctx2.restore();
           } else if (b.isConstructed && cond < 45 && lod === 'full') {
             ctx2.save();
-            ctx2.filter = cond < 20 ? 'brightness(0.72) sepia(0.45)' : 'brightness(0.84) sepia(0.26)';
+            ctx2.globalAlpha = cond < 20 ? 0.74 : 0.86;
             ctx2.drawImage(sprite.canvas, dx, dy);
             ctx2.restore();
           } else {

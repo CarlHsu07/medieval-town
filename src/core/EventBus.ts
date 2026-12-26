@@ -1,6 +1,12 @@
 import { FloatingText } from './types';
 import { LogCategory } from './MessageLog';
 
+export interface TerrainDirtyPayload {
+  gx?: number;
+  gy?: number;
+  minimapOnly?: boolean;
+}
+
 export interface GameEvents {
   'hud:update': void;
   'floating:spawn': { gx: number; gy: number; text: string; color: string };
@@ -16,7 +22,7 @@ export interface GameEvents {
     gy?: number;
   };
   'sound:play': 'click' | 'build' | 'demolish' | 'coin' | 'alert';
-  'terrain:dirty': void;
+  'terrain:dirty': TerrainDirtyPayload | undefined;
   'selection:changed': { buildingId: string | null; townieId: string | null };
   'state:loaded': void;
   'projectile:spawn': { fromGx: number; fromGy: number; toGx: number; toGy: number; color?: string };
@@ -42,7 +48,11 @@ export class EventBus {
 
   emit<K extends keyof GameEvents>(
     event: K,
-    ...args: GameEvents[K] extends void ? [] : [GameEvents[K]]
+    ...args: GameEvents[K] extends void
+      ? []
+      : undefined extends GameEvents[K]
+        ? [payload?: GameEvents[K]]
+        : [GameEvents[K]]
   ): void {
     const set = this.listeners.get(event);
     if (!set || set.size === 0) return;

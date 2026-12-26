@@ -6,6 +6,7 @@ import { ensureTradeState, getAvailableSellStock, getTradingPostStats, deductSta
 import { resolveArrivedExpeditions, tryDispatchAutoExpeditions } from './trade/TradeExpeditions';
 
 export * from './trade/TradeCaravanCore';
+export * from './trade/TradeAutoRules';
 export * from './trade/TradeExpeditions';
 export * from './trade/TradeDockHelpers';
 

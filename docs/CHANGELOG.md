@@ -1,5 +1,24 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v3.9.0 (大圖效能引擎重構、4 項缺陷修復、架構瘦身與營運便利升級)
+- **5 Core Performance Engine Optimizations**:
+  - **P1 — Coalesced HUD Refreshes (`HudController.ts`)**: `hud:update` 改以 [`scheduleRefresh()`](file:///home/antigravity/CarlHsu07/medieval-town/src/ui/HudController.ts) 透過 `requestAnimationFrame` 單幀合併刷新（消除 3× 速同幀數十次同步 DOM/熱點重算）；快取 `#build-dock` 按鈕節點取代每輪兩次 `document.querySelectorAll()`。
+  - **P2 — Zero-Scan MiniMap (`MiniMap.ts`)**: 將道路繪製併入離屏 `terrainCanvas`（僅於 `invalidate()`／換季／地圖尺寸變動時重繪），徹底移除 60 FPS 下每幀掃描 25,600 格 `state.tiles` 的熱迴圈；鏡頭靜止時動態標記節流至 ~12 FPS（鏡頭拖曳／縮放仍維持即時更新）。
+  - **P3 — Localized Terrain Cache Invalidation (`EventBus.ts` / `BuildingPlacement.ts` / `TownieWorkHandlers.ts` / `DefenseRaid.ts` / `IsoRenderer.ts` / `main.ts`)**: 擴充 `terrain:dirty` 支援可選 `{ gx, gy, minimapOnly }`，單格／批次鋪路築牆、建築建拆、礦脈枯竭與城牆破口改為局部髒化對應區塊（並以 chunk 去重），避免動輒重繪全圖 36 塊地表快取。
+  - **P4 — Filter-Free & Zero-GC Renderer (`IsoRenderer.ts`)**: 預烘焙單張 80×80 暖光貼圖改以 `globalAlpha` 繪製（零每幀 `createRadialGradient` 與字串配置）；以輕量透明度取代每幀高耗時 `ctx.filter`（消除行動端／Safari 軟體濾鏡管線停頓）；快取 `wallTileSet` 僅於建築變動時更新。
+  - **P5 — Combat Pathfinding Backoff (`DefenseCombat.ts` / `types.ts`)**: 為 `SoldierUnit` 新增可選 `pathRetryTick`，避免傷兵、哨站出擊兵與攔截兵面對被圍牆／水域隔開的不可達目標時每 tick 狂跑全圖 A*。
+- **4 Verified Bug Fixes & 2 Near-Limit File Splits**:
+  - **B1 (`DefenseState.ts` / `DefenseRaid.ts`)**: 新增 `raidCancelledByPeace`，戰時切換和平模式改以和平撤退結束，不再錯誤累加 `raidsDefended`、解鎖成就或歸零 `tributeCount`。
+  - **B2 (`DefenseRaid.ts`)**: `destroyBreachedWall()` 同步將被毀城牆自共享 `SimIndex.buildingsById` 移除並發出局部 `terrain:dirty`，杜絕同 tick 後續山賊攻擊幽靈牆體。
+  - **B3 (`TownieCommon.ts`)**: `getCropSiteModifiers()` 非土壤農作分支（`apiary` 養蜂場）補齊套用 `getFestivalCropMult(state)`（豐收祈福 `+20%`）。
+  - **B4 (`DefenseCombat.ts`)**: 傷兵無法抵達醫館時自動嘗試回退兵營，若皆不可達則啟動原地緩慢野戰救治（`2.5 HP/s`）永不卡死。
+  - **File Splits**: 自 `TradeCaravanCore.ts` 抽出 `src/simulation/trade/TradeAutoRules.ts`（`891 → ~790` 行，完整 Barrel 保留）；自 `main.ts` 抽出 `src/ui/BuildBannerHelper.ts`（`891 → ~775` 行），同時修復 `demolishAt` 拆除工坊時同步歸零工人 `tenureDays`。
+- **Module C — Operational UX Upgrades**:
+  - **Desktop Keyboard Shortcuts (`src/input/KeyboardShortcuts.ts` / `main.ts` / `HudController.ts` / `SettingsModal.ts`)**: 新增零跨層依賴鍵盤控制器，支援 `Space` 暫停/恢復、`0–3` 調速、`WASD`/方向鍵平滑移鏡、`B` 開關建造目錄、`M` 收合小地圖、`H` 置中、`Esc` 依序關閉對話框／彈窗／建造模式／選取（輸入框聚焦自動停用）。
+  - **Daily Gold & Food Net Trends (`EconomySystem.ts` / `HudController.ts` / `ResourcesModal.ts`)**: 換日同步計算 `economy.dailyGoldNetDelta` 與 `getTotalFoodDailyDelta(state)`，顯示於頂部金幣／糧食提示與倉庫金幣上限膠囊。
+  - **Workforce Mastery & Batch Wake (`WorkforceModal.ts`)**: 於工坊列表、多工位選單與居民名冊顯示 `⭐熟手` / `👑匠師` 徽章，並新增「`⚡ 喚醒全部停工工坊`」一鍵復工鈕。
+- **Tests**: 新增 `tests/v39_perf_and_fixes.test.ts`（全套達 `125` 項測試 / `39` 套件）。
+
 ## v3.8.0 (城防深化、中後期收官、介面動畫全面去閃與雲端錯誤引導)
 - **Modal, Dialog & Inspector Animation Overhaul (`modals.css` / `DialogManager.ts` / `ModalRouter.ts` / `InspectorPanel.ts`)**:
   - 根治 4 項造成彈窗與檢視面板「開啟閃一下／卡頓」之根因：

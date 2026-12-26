@@ -182,6 +182,10 @@ export function renderSettingsModal(
           礦脈埋藏於地表之下可跨格採集；民心分為飲食、安居衛生、日用器物、奢華雅賞、信仰庇佑、市井娛樂六大維度，可點擊頂部民心膠囊隨時查閱明細。
         </div>
         <div class="guide-card">
+          <strong>⌨️ 電腦版鍵盤快捷鍵</strong><br/>
+          <code>Space</code> 暫停／恢復、<code>0 / 1 / 2 / 3</code> 切換倍速、<code>WASD</code> 或方向鍵平滑移動鏡頭、<code>B</code> 開關建造目錄、<code>M</code> 收合小地圖、<code>H</code> 鏡頭回城鎮中心、<code>Esc</code> 關閉視窗或退出建造模式。
+        </div>
+        <div class="guide-card">
           <strong>🎪 建造目錄與連建流程</strong><br/>
           點擊底部「🏗️ 建造目錄」開啟分類建築總覽（附「？」詳細用途/耗用/產出）；選定後即可於預覽列使用「📌 連建」快速重複鋪設。
         </div>

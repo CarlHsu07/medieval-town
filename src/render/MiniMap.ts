@@ -6,7 +6,11 @@ export class MiniMap {
   private terrainCtx: CanvasRenderingContext2D;
   private lastMapSize = -1;
   private lastSeason: SeasonType | null = null;
-  private frameCounter = 0;
+  private dirty = true;
+  private lastRenderMs = 0;
+  private lastCamX = NaN;
+  private lastCamY = NaN;
+  private lastCamZoom = NaN;
 
   constructor(private readonly size = 104) {
     this.terrainCanvas = document.createElement('canvas');
@@ -18,7 +22,7 @@ export class MiniMap {
   }
 
   invalidate(): void {
-    this.lastSeason = null;
+    this.dirty = true;
   }
 
   private gridToMini(gx: number, gy: number, mapSize: number): { x: number; y: number } {
@@ -49,10 +53,19 @@ export class MiniMap {
     ctx.fill();
 
     const dot = Math.max(1.6, this.size / n + 0.7);
+    const dotFloor = Math.ceil(dot);
     for (let y = 0; y < n; y++) {
+      const rowOffset = y * n;
       for (let x = 0; x < n; x++) {
-        const t = state.tiles[y * n + x];
+        const t = state.tiles[rowOffset + x];
         if (!t) continue;
+        const roadTier = t.roadTier ?? (t.hasRoad ? 1 : 0);
+        if (roadTier > 0) {
+          const p = this.gridToMini(x + 0.5, y + 0.5, n);
+          ctx.fillStyle = roadTier === 2 ? '#e2e8f0' : '#d6b384';
+          ctx.fillRect(Math.round(p.x) - 1, Math.round(p.y) - 1, 2, 2);
+          continue;
+        }
         if (t.terrain === 'water') {
           ctx.fillStyle = winter ? '#1e40af' : '#2563eb';
         } else if (t.terrain === 'clay' || t.depositType === 'clay') {
@@ -76,7 +89,7 @@ export class MiniMap {
           continue;
         }
         const p = this.gridToMini(x + 0.5, y + 0.5, n);
-        ctx.fillRect(Math.floor(p.x - dot * 0.5), Math.floor(p.y - dot * 0.5), Math.ceil(dot), Math.ceil(dot));
+        ctx.fillRect(Math.floor(p.x - dot * 0.5), Math.floor(p.y - dot * 0.5), dotFloor, dotFloor);
       }
     }
 
@@ -93,9 +106,26 @@ export class MiniMap {
 
     this.lastMapSize = n;
     this.lastSeason = state.season;
+    this.dirty = false;
   }
 
   render(canvas: HTMLCanvasElement, state: GameState, camera: Camera2D): void {
+    const needsTerrainRebuild =
+      this.dirty || this.lastMapSize !== state.mapSize || this.lastSeason !== state.season;
+    const camMoved =
+      camera.offsetX !== this.lastCamX ||
+      camera.offsetY !== this.lastCamY ||
+      camera.zoom !== this.lastCamZoom;
+    const now = performance.now();
+    // Skip redundant 60fps redraws when camera is stationary and terrain unchanged (~12fps refresh for fire/raider pulses)
+    if (!needsTerrainRebuild && !camMoved && now - this.lastRenderMs < 80) {
+      return;
+    }
+    this.lastRenderMs = now;
+    this.lastCamX = camera.offsetX;
+    this.lastCamY = camera.offsetY;
+    this.lastCamZoom = camera.zoom;
+
     if (canvas.width !== this.size || canvas.height !== this.size) {
       canvas.width = this.size;
       canvas.height = this.size;
@@ -103,12 +133,7 @@ export class MiniMap {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    this.frameCounter++;
-    if (
-      this.lastMapSize !== state.mapSize ||
-      this.lastSeason !== state.season ||
-      this.frameCounter % 90 === 0
-    ) {
+    if (needsTerrainRebuild) {
       this.rebuildTerrain(state);
     }
 
@@ -117,15 +142,6 @@ export class MiniMap {
 
     const n = state.mapSize;
     const scale = this.size / n;
-
-    // Roads and buildings plotted in matching isometric screen orientation
-    for (const t of state.tiles) {
-      if ((t.roadTier ?? (t.hasRoad ? 1 : 0)) > 0) {
-        const p = this.gridToMini(t.x + 0.5, t.y + 0.5, n);
-        ctx.fillStyle = (t.roadTier ?? 0) === 2 ? '#e2e8f0' : '#d6b384';
-        ctx.fillRect(Math.round(p.x) - 1, Math.round(p.y) - 1, 2, 2);
-      }
-    }
 
     for (const b of state.buildings) {
       if (

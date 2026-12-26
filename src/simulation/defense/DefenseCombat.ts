@@ -140,8 +140,8 @@ export function tickSoldiers(state: GameState, bus: EventBus, dt: number, index:
 
     if (s.state === 'WOUNDED' || s.state === 'HEALING') {
       const infirmary = findNearestInfirmary(state, s.x, s.y);
-      const destBuilding =
-        infirmary ?? (s.barracksId ? lookupBuilding(state, s.barracksId, index) : undefined);
+      const barracks = s.barracksId ? lookupBuilding(state, s.barracksId, index) : undefined;
+      const destBuilding = infirmary ?? barracks;
       if (!destBuilding) {
         s.hp = Math.min(s.maxHp, s.hp + 5 * dt);
         if (s.hp >= s.maxHp * 0.9) s.state = s.stationBuildingId ? 'GARRISON' : 'PATROL';
@@ -153,19 +153,39 @@ export function tickSoldiers(state: GameState, bus: EventBus, dt: number, index:
       };
       const healReach = Math.max(destBuilding.width, destBuilding.height) * 0.75 + 1.5;
       if (Math.hypot(s.x - center.x, s.y - center.y) > healReach) {
-        if (s.path.length === 0) {
+        if (s.path.length === 0 && (s.pathRetryTick ?? 0) <= state.tick) {
+          const start = { x: Math.round(s.x), y: Math.round(s.y) };
           const acc = getBuildingAccessTiles(state, destBuilding);
-          if (acc.length > 0) {
-            s.path = findPathToAny(state, { x: Math.round(s.x), y: Math.round(s.y) }, acc.slice(0, 3)) ?? [];
+          let foundPath = acc.length > 0 ? findPathToAny(state, start, acc.slice(0, 3)) : null;
+          if (!foundPath && barracks && barracks.id !== destBuilding.id) {
+            const bAcc = getBuildingAccessTiles(state, barracks);
+            foundPath = bAcc.length > 0 ? findPathToAny(state, start, bAcc.slice(0, 3)) : null;
+          }
+          if (foundPath && foundPath.length > 0) {
+            s.path = foundPath;
+            s.pathRetryTick = undefined;
+          } else {
+            s.pathRetryTick = state.tick + 20;
           }
         }
-        stepEntityAlongPath(s, spec.moveSpeed * 0.85, dt);
+        if (s.path.length > 0) {
+          stepEntityAlongPath(s, spec.moveSpeed * 0.85, dt);
+        } else {
+          // Unreachable infirmary/barracks fallback: slow field triage so soldier never deadlocks
+          s.hp = Math.min(s.maxHp, s.hp + 2.5 * dt);
+          if (s.hp >= s.maxHp * 0.92) {
+            s.hp = s.maxHp;
+            s.pathRetryTick = undefined;
+            s.state = s.stationBuildingId ? 'GARRISON' : 'PATROL';
+          }
+        }
       } else {
         s.state = 'HEALING';
         const healRate = infirmary ? (infirmary.assignedWorkerIds.length > 0 ? 15 : 9) : 3.2;
         s.hp = Math.min(s.maxHp, s.hp + healRate * dt);
         if (s.hp >= s.maxHp * 0.92) {
           s.hp = s.maxHp;
+          s.pathRetryTick = undefined;
           s.state = s.stationBuildingId ? 'GARRISON' : 'PATROL';
         }
       }
@@ -206,15 +226,24 @@ export function tickSoldiers(state: GameState, bus: EventBus, dt: number, index:
               s.attackCooldown = spec.attackCooldownSec;
             }
           } else {
-            if (s.path.length === 0 || state.tick % 10 === 0) {
-              s.path =
-                findPathToAny(
-                  state,
-                  { x: Math.round(s.x), y: Math.round(s.y) },
-                  [{ x: Math.round(sallyTarget.x), y: Math.round(sallyTarget.y) }],
-                  undefined,
-                  isTileWalkable
-                ) ?? [];
+            const needRepath =
+              (s.path.length === 0 && (s.pathRetryTick ?? 0) <= state.tick) ||
+              (s.path.length > 0 && state.tick % 10 === 0);
+            if (needRepath) {
+              const p = findPathToAny(
+                state,
+                { x: Math.round(s.x), y: Math.round(s.y) },
+                [{ x: Math.round(sallyTarget.x), y: Math.round(sallyTarget.y) }],
+                undefined,
+                isTileWalkable
+              );
+              if (p && p.length > 0) {
+                s.path = p;
+                s.pathRetryTick = undefined;
+              } else {
+                s.path = [];
+                s.pathRetryTick = state.tick + 18;
+              }
             }
             stepEntityAlongPath(s, spec.moveSpeed * 1.1 * beaconSpeedMult, dt);
           }
@@ -224,9 +253,19 @@ export function tickSoldiers(state: GameState, bus: EventBus, dt: number, index:
 
       const distTower = Math.hypot(s.x - postX, s.y - postY);
       if (distTower > 1.2) {
-        if (s.path.length === 0) {
+        if (s.path.length === 0 && (s.pathRetryTick ?? 0) <= state.tick) {
           const acc = getBuildingAccessTiles(state, tower);
-          s.path = findPathToAny(state, { x: Math.round(s.x), y: Math.round(s.y) }, acc.length ? acc.slice(0, 3) : [{ x: Math.round(postX), y: Math.round(postY) }]) ?? [];
+          const p = findPathToAny(
+            state,
+            { x: Math.round(s.x), y: Math.round(s.y) },
+            acc.length ? acc.slice(0, 3) : [{ x: Math.round(postX), y: Math.round(postY) }]
+          );
+          if (p && p.length > 0) {
+            s.path = p;
+            s.pathRetryTick = undefined;
+          } else {
+            s.pathRetryTick = state.tick + 20;
+          }
         }
         stepEntityAlongPath(s, spec.moveSpeed * beaconSpeedMult, dt);
       } else {
@@ -282,14 +321,24 @@ export function tickSoldiers(state: GameState, bus: EventBus, dt: number, index:
           s.attackCooldown = spec.attackCooldownSec;
         }
       } else {
-        if (s.path.length === 0 || state.tick % 10 === 0) {
-          s.path = findPathToAny(
+        const needRepath =
+          (s.path.length === 0 && (s.pathRetryTick ?? 0) <= state.tick) ||
+          (s.path.length > 0 && state.tick % 10 === 0);
+        if (needRepath) {
+          const p = findPathToAny(
             state,
             { x: Math.round(s.x), y: Math.round(s.y) },
             [{ x: Math.round(targetRaider.x), y: Math.round(targetRaider.y) }],
             undefined,
             isTileWalkable
-          ) ?? [];
+          );
+          if (p && p.length > 0) {
+            s.path = p;
+            s.pathRetryTick = undefined;
+          } else {
+            s.path = [];
+            s.pathRetryTick = state.tick + 18;
+          }
         }
         stepEntityAlongPath(s, spec.moveSpeed * 1.1 * beaconSpeedMult, dt);
       }

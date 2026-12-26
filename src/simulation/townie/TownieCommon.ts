@@ -255,11 +255,12 @@ export function getCropSiteModifiers(
     };
   }
   if (!isSoil) {
+    const festCropMult = getFestivalCropMult(state);
     return {
       isCrop: true,
       isSoilCrop: false,
       seasonRate: baseSeasonRate * bloomMult,
-      speedMult: baseSeasonRate * bloomMult,
+      speedMult: baseSeasonRate * bloomMult * festCropMult,
       yieldMult: 1,
       hasWellIrrigation: false,
       hasWindPumpIrrigation: false,

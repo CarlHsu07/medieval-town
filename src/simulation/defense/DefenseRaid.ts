@@ -314,7 +314,7 @@ function tickRaiders(state: GameState, bus: EventBus, dt: number, index: SimInde
           targetB.wallHp = Math.max(0, (targetB.wallHp ?? 100) - wallDmg);
           r.attackCooldown = 1.1;
           if (targetB.wallHp <= 0) {
-            destroyBreachedWall(state, bus, targetB);
+            destroyBreachedWall(state, bus, targetB, index);
             r.targetBuildingId = null;
           }
         }
@@ -355,11 +355,18 @@ function tickRaiders(state: GameState, bus: EventBus, dt: number, index: SimInde
   }
 }
 
-function destroyBreachedWall(state: GameState, bus: EventBus, wall: BuildingInstance): void {
+function destroyBreachedWall(
+  state: GameState,
+  bus: EventBus,
+  wall: BuildingInstance,
+  index?: SimIndex
+): void {
   const idx = state.buildings.findIndex((b) => b.id === wall.id);
   if (idx >= 0) state.buildings.splice(idx, 1);
+  index?.buildingsById.delete(wall.id);
   const t = getTile(state, wall.x, wall.y);
   if (t && t.buildingId === wall.id) t.buildingId = null;
+  bus.emit('terrain:dirty', { gx: wall.x, gy: wall.y });
   bus.emit('floating:spawn', {
     gx: wall.x + 0.5,
     gy: wall.y + 0.5,
@@ -379,13 +386,19 @@ function finishRaid(state: GameState, bus: EventBus): void {
   const def = ensureDefenseState(state, false);
   const escapedWithLoot = def.raidEscapedWithLootCount ?? 0;
   const plunderCount = def.raidPlunderCount ?? 0;
+  const cancelledByPeace = Boolean(def.raidCancelledByPeace || def.peaceMode);
   def.raidActive = false;
+  def.raidCancelledByPeace = false;
   def.alarmActive = false;
-  def.threatLevel = 12;
+  def.threatLevel = cancelledByPeace ? 0 : 12;
   def.raidEscapedWithLootCount = 0;
   def.raidPlunderCount = 0;
 
-  if (escapedWithLoot > 0) {
+  if (cancelledByPeace) {
+    const msg = '🕊️ 和平模式已解除此次山賊襲擾（不計入守禦戰績）。';
+    addReport(def, `第 ${state.day} 天：${msg}`);
+    bus.emit('log:message', { message: msg, category: 'info' });
+  } else if (escapedWithLoot > 0) {
     def.raidsLost += 1;
     const msg = `🏴 襲擾失守：${escapedWithLoot} 名山賊攜贓逃離邊境（共遭掠 ${plunderCount} 處，累計失守 ${def.raidsLost} 次）。`;
     addReport(def, `第 ${state.day} 天：${msg}`);
@@ -413,6 +426,7 @@ export function spawnRaidWave(
 
   def.raidWaveCount += 1;
   def.raidActive = true;
+  def.raidCancelledByPeace = false;
   def.raidDayStarted = state.day;
   def.raidPlunderCount = 0;
   def.raidEscapedWithLootCount = 0;

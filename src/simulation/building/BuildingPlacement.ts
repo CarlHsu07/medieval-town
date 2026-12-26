@@ -317,7 +317,7 @@ export function placeBuilding(
     tile.hasRoad = true;
     tile.roadTier = targetTier;
     bus.emit('sound:play', 'build');
-    bus.emit('terrain:dirty');
+    bus.emit('terrain:dirty', { gx, gy });
     bus.emit('hud:update');
     return true;
   }
@@ -333,7 +333,7 @@ export function placeBuilding(
     state.buildings.push(wall);
     bus.emit('floating:spawn', { gx: gx + 0.5, gy: gy + 0.5, text: `${def.icon} ${def.name}`, color: '#cbd5e1' });
     bus.emit('sound:play', 'build');
-    bus.emit('terrain:dirty');
+    bus.emit('terrain:dirty', { gx, gy });
     bus.emit('hud:update');
     return true;
   }
@@ -379,9 +379,19 @@ export function placeBuilding(
   });
 
   bus.emit('sound:play', 'build');
-  bus.emit('terrain:dirty');
+  bus.emit('terrain:dirty', { gx, gy });
   bus.emit('hud:update');
   return true;
+}
+
+function emitBatchTerrainDirty(bus: EventBus, tiles: { x: number; y: number }[]): void {
+  const seenChunks = new Set<number>();
+  for (const pt of tiles) {
+    const ck = ((pt.y >> 4) << 8) | (pt.x >> 4);
+    if (seenChunks.has(ck)) continue;
+    seenChunks.add(ck);
+    bus.emit('terrain:dirty', { gx: pt.x, gy: pt.y });
+  }
 }
 
 export function placeWallBatch(
@@ -427,7 +437,7 @@ export function placeWallBatch(
       gy: last.y + 0.5,
     });
     bus.emit('sound:play', 'build');
-    bus.emit('terrain:dirty');
+    emitBatchTerrainDirty(bus, tiles);
     bus.emit('hud:update');
   } else {
     bus.emit('log:message', { message: `此區段無法築起「${def.name}」`, category: 'info' });
@@ -503,7 +513,7 @@ export function placeRoadBatch(
       gy: last.y + 0.5,
     });
     bus.emit('sound:play', 'build');
-    bus.emit('terrain:dirty');
+    emitBatchTerrainDirty(bus, tiles);
     bus.emit('hud:update');
   } else {
     bus.emit('log:message', { message: `此區段沒有可新鋪設的${label}`, category: 'info' });
@@ -525,7 +535,7 @@ export function demolishAt(
     tile.hasRoad = false;
     tile.roadTier = 0;
     bus.emit('sound:play', 'demolish');
-    bus.emit('terrain:dirty');
+    bus.emit('terrain:dirty', { gx, gy });
     bus.emit('hud:update');
     return true;
   }
@@ -579,6 +589,7 @@ export function demolishAt(
     }
     if (townie.workBuildingId === building.id) {
       townie.workBuildingId = null;
+      townie.tenureDays = 0;
       cancelTownieJob(state, townie.id);
     } else if (
       townie.job &&
@@ -681,7 +692,7 @@ export function demolishAt(
   }
 
   bus.emit('sound:play', 'demolish');
-  bus.emit('terrain:dirty');
+  bus.emit('terrain:dirty', { gx: building.x, gy: building.y });
   bus.emit('hud:update');
   return true;
 }

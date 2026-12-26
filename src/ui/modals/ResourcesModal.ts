@@ -52,6 +52,11 @@ function buildPoolPillsHtml(state: GameState): string {
   const b = getStoragePoolBreakdown(state);
   const goldCap = getGoldCapacity(state);
   const goldCur = Math.floor(state.resources.gold);
+  const goldDelta = state.day > 1 ? state.economy.dailyGoldNetDelta : undefined;
+  const goldDeltaTag =
+    typeof goldDelta === 'number'
+      ? ` <small style="color:${goldDelta > 0 ? '#4ade80' : goldDelta < 0 ? '#f87171' : '#cbd5e1'}">${goldDelta > 0 ? `▲+${goldDelta}` : goldDelta < 0 ? `▼${goldDelta}` : '•0'}/日</small>`
+      : '';
   const basket = getBasketLogisticsInfo(state);
   const cart = getCartLogisticsInfo(state);
   return `
@@ -60,7 +65,7 @@ function buildPoolPillsHtml(state: GameState): string {
       <div class="pool-pill"><span>🌾 糧穀專倉</span><strong>${b.grain.cap > 0 ? `${b.grain.used}/${b.grain.cap}` : '未建'}</strong></div>
       <div class="pool-pill"><span>🍷 陰涼地窖</span><strong>${b.cellar.cap > 0 ? `${b.cellar.used}/${b.cellar.cap}` : '未建'}</strong></div>
       <div class="pool-pill"><span>🏦 金庫礦藏</span><strong>${b.metal.cap > 0 ? `${b.metal.used}/${b.metal.cap}` : '未建'}</strong></div>
-      <div class="pool-pill"><span>💰 金幣上限</span><strong>${goldCur}/${goldCap}</strong></div>
+      <div class="pool-pill"><span>💰 金幣上限</span><strong>${goldCur}/${goldCap}${goldDeltaTag}</strong></div>
       <div class="pool-pill"><span>🧺 編織籃運力</span><strong>${basket.active ? `×${basket.carryMult} (${basket.stock})` : '×1 (0)'}</strong></div>
       <div class="pool-pill"><span>🛞 推車重運</span><strong>${cart.active ? `×${cart.heavyMult} · +12%速 (${cart.stock})` : '×1 (0)'}</strong></div>
     </div>

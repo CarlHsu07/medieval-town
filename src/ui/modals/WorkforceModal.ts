@@ -1,7 +1,7 @@
 import { GameState } from '../../core/types';
 import { BUILDINGS } from '../../simulation/ResourceDef';
 import { getBuildingMaxWorkers, getRecipeForSlot } from '../../simulation/BuildingSystem';
-import { getTownieStateLabel } from '../../simulation/TownieAI';
+import { getTownieStateLabel, getTownieTenureInfo } from '../../simulation/TownieAI';
 import { escapeHtml } from '../escapeHtml';
 import { preserveModalScroll } from './modalUtils';
 
@@ -34,6 +34,9 @@ export function renderWorkforceModal(
   const workplaces = state.buildings.filter(
     (b) => b.isConstructed && BUILDINGS[b.type].workersNeeded > 0
   );
+  const pausedWorkplaces = workplaces.filter(
+    (b) => (b.targetWorkers ?? BUILDINGS[b.type].workersNeeded) === 0
+  );
 
   const wpHtml =
     workplaces.length > 0
@@ -42,6 +45,21 @@ export function renderWorkforceModal(
             const def = BUILDINGS[b.type];
             const maxW = getBuildingMaxWorkers(b);
             const targetW = b.targetWorkers ?? def.workersNeeded;
+            let bestTierBadge = '';
+            for (const wid of b.assignedWorkerIds) {
+              const wt = townieMap.get(wid);
+              if (!wt) continue;
+              const ti = getTownieTenureInfo(wt.tenureDays);
+              if (ti.tier === 'master') {
+                bestTierBadge =
+                  '<span class="perish-badge" style="background:rgba(234,179,8,0.22);border-color:rgba(250,204,21,0.55);color:#fde047">👑匠師</span>';
+                break;
+              }
+              if (ti.tier === 'skilled' && !bestTierBadge) {
+                bestTierBadge =
+                  '<span class="perish-badge" style="background:rgba(56,189,248,0.2);border-color:rgba(56,189,248,0.5);color:#bae6fd">⭐熟手</span>';
+              }
+            }
             let slotsHtml = '';
             if (def.recipes && def.recipes.length > 1 && targetW > 0) {
               const slotRows = Array.from({ length: targetW }, (_, idx) => {
@@ -49,7 +67,10 @@ export function renderWorkforceModal(
                 const curId = curRec && 'id' in curRec ? curRec.id : def.recipes![0].id;
                 const workerId = b.assignedWorkerIds[idx];
                 const workerObj = workerId ? townieMap.get(workerId) : undefined;
-                const workerLabel = workerObj ? escapeHtml(workerObj.name) : '待補';
+                const workerTier = workerObj ? getTownieTenureInfo(workerObj.tenureDays) : null;
+                const workerLabel = workerObj
+                  ? `${escapeHtml(workerObj.name)}${workerTier?.badge ? ` ${workerTier.badge}` : ''}`
+                  : '待補';
                 const opts = def.recipes!
                   .map(
                     (rec) =>
@@ -72,7 +93,7 @@ export function renderWorkforceModal(
               <div class="wf-row-wrap">
                 <div class="wf-row">
                   <div>
-                    <strong>${def.icon} ${def.name} <small style="color:var(--parchment-dim)">Lv.${b.level ?? 1}</small></strong>
+                    <strong>${def.icon} ${def.name} <small style="color:var(--parchment-dim)">Lv.${b.level ?? 1}</small></strong> ${bestTierBadge}
                     <div style="font-size:10px;color:var(--parchment-dim)">${escapeHtml(b.statusText)}</div>
                   </div>
                   <span class="worker-ctrl">
@@ -97,13 +118,17 @@ export function renderWorkforceModal(
         : wb
           ? `${BUILDINGS[wb.type].icon} ${BUILDINGS[wb.type].name}`
           : '📦 自由搬運工';
+      const tenure = !isHome && t.workBuildingId ? getTownieTenureInfo(t.tenureDays) : null;
+      const tenureBadge = tenure?.badge
+        ? `<span class="perish-badge" style="background:rgba(250,204,21,0.18);border-color:rgba(250,204,21,0.48);color:#fde68a" title="在職 ${tenure.days} 天 · 產速 ×${tenure.mult.toFixed(2)}">${tenure.badge}</span>`
+        : '';
       const energyPct = Math.round(t.energy ?? 100);
       const hungerPct = Math.round(t.hunger);
       const leisurePct = Math.round(t.leisureNeed ?? 0);
       return `
         <div class="wf-row">
           <div>
-            <strong>${escapeHtml(t.name)}</strong> <span style="font-size:10px;color:${isHome ? '#86efac' : 'var(--gold)'}">${roleLabel}</span>
+            <strong>${escapeHtml(t.name)}</strong> <span style="font-size:10px;color:${isHome ? '#86efac' : 'var(--gold)'}">${roleLabel}</span> ${tenureBadge}
             ${t.isSick ? '<span class="perish-badge" style="background:rgba(185,28,28,0.45);border-color:#f87171;color:#fecaca">🤒生病</span>' : ''}
             <div style="font-size:10px;color:var(--parchment-dim)">${escapeHtml(getTownieStateLabel(t))}</div>
           </div>
@@ -116,6 +141,11 @@ export function renderWorkforceModal(
       `;
     })
     .join('');
+
+  const wakePausedBtn =
+    pausedWorkplaces.length > 0
+      ? `<button class="btn-small btn-primary" id="btn-wf-wake-paused" style="margin-bottom:6px">⚡ 喚醒全部停工工坊（${pausedWorkplaces.length} 座）</button>`
+      : '';
 
   content.classList.add('modal-wide', 'modal-fixed-height');
   content.innerHTML = `
@@ -133,8 +163,9 @@ export function renderWorkforceModal(
         <div class="wf-stat-card"><strong style="${sickCount > 0 ? 'color:#fca5a5' : ''}">${sickCount}</strong><span>生病中 🤒</span></div>
       </div>
       <div style="font-size:11px;color:var(--parchment-dim);margin-bottom:6px">
-        每戶約 1/3 為居家家眷（照料家務加速休息）；未指派工坊之勞工即為「自由搬運工」。
+        每戶約 1/3 為居家家眷（照料家務加速休息）；未指派工坊之勞工即為「自由搬運工」。同崗位累積天數可晉升 ⭐熟手 (+8%) / 👑匠師 (+16%)。
       </div>
+      ${wakePausedBtn}
     </div>
     <div class="modal-scroll-body">
       <div style="font-size:12px;font-weight:700;color:var(--gold);margin:4px 0">🏭 工坊人力分配</div>
@@ -145,6 +176,19 @@ export function renderWorkforceModal(
   `;
 
   content.querySelector('#modal-close-btn')?.addEventListener('click', deps.onClose);
+
+  content.querySelector('#btn-wf-wake-paused')?.addEventListener('click', () => {
+    deps.onPlayClick();
+    const curState = deps.getState();
+    for (const b of curState.buildings) {
+      if (!b.isConstructed) continue;
+      const baseNeed = BUILDINGS[b.type].workersNeeded;
+      if (baseNeed > 0 && (b.targetWorkers ?? baseNeed) === 0) {
+        deps.onSetTargetWorkers(b.id, baseNeed);
+      }
+    }
+    preserveModalScroll(content, () => renderWorkforceModal(content, deps));
+  });
 
   content.querySelectorAll<HTMLButtonElement>('[data-wf-minus]').forEach((btn) => {
     btn.addEventListener('click', () => {

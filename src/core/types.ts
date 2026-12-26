@@ -556,6 +556,8 @@ export interface EconomyState {
   lastWinterUnheated?: boolean; // true if previous winter day ran out of heating fuel
   totalTaxCollected?: number;
   totalTradeGold?: number;
+  dailyGoldNetDelta?: number;
+  prevDayGold?: number;
 }
 
 export interface AutoTradeRule {
@@ -717,6 +719,7 @@ export interface SoldierUnit {
   gearDurability: number;
   targetRaiderId?: string | null;
   patrolAngle?: number;
+  pathRetryTick?: number;
 }
 
 export type RaiderClass = 'bandit_scout' | 'raider_axe' | 'raider_chief' | 'raider_sapper';
@@ -763,6 +766,7 @@ export interface DefenseState {
   raidWarningDir?: RaidDirection;
   rallyDir?: RaidDirection | null;
   raidActive: boolean;
+  raidCancelledByPeace?: boolean;
   raidDayStarted?: number;
   raidWaveCount: number;
   tributeCount?: number;

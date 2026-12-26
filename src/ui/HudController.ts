@@ -26,7 +26,7 @@ import {
   scanBuildingHotspots,
 } from '../simulation/BuildingSystem';
 import { getSeasonModifiers } from '../simulation/SeasonSystem';
-import { getTotalFoodCount, getWeatherInfo } from '../simulation/EconomySystem';
+import { getTotalFoodCount, getTotalFoodDailyDelta, getWeatherInfo } from '../simulation/EconomySystem';
 import { AUTOSAVE_SLOT, saveAndSyncNow } from '../storage/SaveManager';
 import { subscribeCloudAuth } from '../storage/CloudSync';
 import { DialogManager } from './DialogManager';
@@ -120,6 +120,9 @@ export class HudController {
   private isOnHome = true;
   private perfHudEnabled = false;
   private perfHudTimer: number | null = null;
+  private hudRefreshRaf: number | null = null;
+  private dockButtons: HTMLButtonElement[] = [];
+  private dockBuildingButtons: HTMLButtonElement[] = [];
   private dialogs: DialogManager;
   private inspector: InspectorPanel;
   private home: HomeScreenController;
@@ -221,7 +224,7 @@ export class HudController {
     window.addEventListener('pointercancel', releaseInspectorPointer);
 
     this.updater.onUpdateStatus((info) => this.home.applyUpdateUI(info));
-    this.bus.on('hud:update', () => this.refresh());
+    this.bus.on('hud:update', () => this.scheduleRefresh());
     this.bus.on('selection:changed', () => {
       pointerDown = false;
       this.inspector.setPointerDown(false);
@@ -273,7 +276,23 @@ export class HudController {
     this.refresh();
   }
 
+  scheduleRefresh(): void {
+    if (this.hudRefreshRaf !== null) return;
+    if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+      this.refresh();
+      return;
+    }
+    this.hudRefreshRaf = window.requestAnimationFrame(() => {
+      this.hudRefreshRaf = null;
+      this.refresh();
+    });
+  }
+
   dispose(): void {
+    if (this.hudRefreshRaf !== null) {
+      window.cancelAnimationFrame(this.hudRefreshRaf);
+      this.hudRefreshRaf = null;
+    }
     if (this.unsubCloudAuth) {
       this.unsubCloudAuth();
       this.unsubCloudAuth = null;
@@ -395,6 +414,8 @@ export class HudController {
   private buildQuickDock(): void {
     const dock = this.el('build-dock');
     dock.innerHTML = '';
+    this.dockButtons = [];
+    this.dockBuildingButtons = [];
 
     const catalogBtn = document.createElement('button');
     catalogBtn.id = 'btn-open-build-catalog';
@@ -410,6 +431,7 @@ export class HudController {
       this.openModal('build_catalog');
     });
     dock.appendChild(catalogBtn);
+    this.dockButtons.push(catalogBtn);
 
     const quickTypes: BuildingType[] = ['road', 'townhouse', this.recentBuilding];
     for (const type of quickTypes) {
@@ -446,6 +468,8 @@ export class HudController {
         this.refreshDockActiveState();
       });
       dock.appendChild(btn);
+      this.dockButtons.push(btn);
+      this.dockBuildingButtons.push(btn);
     }
 
     const demoBtn = document.createElement('button');
@@ -468,6 +492,7 @@ export class HudController {
       this.refreshDockActiveState();
     });
     dock.appendChild(demoBtn);
+    this.dockButtons.push(demoBtn);
   }
 
   private bindControls(): void {
@@ -602,7 +627,12 @@ export class HudController {
     const goldCap = getGoldCapacity(state);
     goldEl.textContent = String(Math.floor(state.resources.gold));
     if (goldEl.parentElement) {
-      goldEl.parentElement.title = `金幣庫存 ${Math.floor(state.resources.gold)} / ${goldCap} · 通膨 ${Math.round(state.economy.inflationPct ?? 0)}%`;
+      const gDelta = state.day > 1 ? state.economy.dailyGoldNetDelta : undefined;
+      const gDeltaStr =
+        typeof gDelta === 'number'
+          ? ` · 近1日 ${gDelta > 0 ? `+${gDelta}` : String(gDelta)}`
+          : '';
+      goldEl.parentElement.title = `金幣庫存 ${Math.floor(state.resources.gold)} / ${goldCap} · 通膨 ${Math.round(state.economy.inflationPct ?? 0)}%${gDeltaStr}`;
     }
     this.el('res-pop').textContent = String(state.townies.length);
 
@@ -634,7 +664,16 @@ export class HudController {
     this.el('res-log').textContent = String(state.resources.log);
     this.el('res-plank').textContent = String(state.resources.plank);
     this.el('res-stone').textContent = String(state.resources.stone);
-    this.el('res-food').textContent = String(getTotalFoodCount(state));
+    const totalFood = getTotalFoodCount(state);
+    const foodEl = this.el('res-food');
+    foodEl.textContent = String(totalFood);
+    const foodPill = document.getElementById('btn-food-pill');
+    if (foodPill) {
+      const fDelta = getTotalFoodDailyDelta(state);
+      const fDeltaStr =
+        fDelta !== null ? ` · 近1日 ${fDelta > 0 ? `+${fDelta}` : String(fDelta)}` : '';
+      foodPill.title = `總糧食 ${totalFood}${fDeltaStr}（點擊開啟食物明細）`;
+    }
     const sm = getSeasonModifiers(state.season);
     const wi = getWeatherInfo(state.weather);
     const festTag = state.almanac?.pendingFestivalChoice
@@ -675,12 +714,11 @@ export class HudController {
     hsBtn.classList.toggle('urgent', hasUrgent);
     hsBtn.classList.toggle('has-issues', !hasUrgent && hotspots.length > 0);
 
-    const buttons = document.querySelectorAll<HTMLButtonElement>('#build-dock .build-btn[data-building]');
-    buttons.forEach((btn) => {
+    for (const btn of this.dockBuildingButtons) {
       const type = btn.dataset.building as BuildingType;
       const affordable = canAfford(state, BUILDINGS[type].cost);
       btn.classList.toggle('unaffordable', !affordable);
-    });
+    }
 
     this.refreshDockActiveState();
     this.refreshSpeedButtons();
@@ -690,15 +728,14 @@ export class HudController {
 
   refreshDockActiveState(): void {
     const mode = this.cb.getToolMode();
-    const buttons = document.querySelectorAll<HTMLButtonElement>('#build-dock .build-btn');
-    buttons.forEach((btn) => {
+    for (const btn of this.dockButtons) {
       const bType = btn.dataset.building;
       const tool = btn.dataset.tool;
       const active =
         (mode.kind === 'build' && bType === mode.buildingType) ||
         (mode.kind === 'demolish' && tool === 'demolish');
       btn.classList.toggle('active', active);
-    });
+    }
 
     const banner = this.el('mode-banner');
     const confirmBtn = this.el<HTMLButtonElement>('btn-confirm-mode');
@@ -775,5 +812,31 @@ export class HudController {
 
   closeModal(): void {
     this.modals.close();
+  }
+
+  syncSpeedButtons(): void {
+    this.refreshSpeedButtons();
+  }
+
+  toggleBuildCatalog(): void {
+    if (this.modals.getActiveModal() === 'build_catalog') {
+      this.closeModal();
+    } else {
+      this.sound.playClick();
+      this.openModal('build_catalog');
+    }
+  }
+
+  handleEscapeKey(): boolean {
+    const dialogBackdrop = document.getElementById('dialog-backdrop');
+    if (dialogBackdrop && !dialogBackdrop.classList.contains('hidden')) {
+      this.closeDialog();
+      return true;
+    }
+    if (this.modals.getActiveModal() !== null) {
+      this.closeModal();
+      return true;
+    }
+    return false;
   }
 }

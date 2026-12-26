@@ -125,6 +125,9 @@ export function setPeaceMode(state: GameState, bus: EventBus, peace: boolean): v
     def.raidWarningDays = 0;
     def.raidWarningDir = undefined;
     def.alarmActive = false;
+    if (def.raidActive || def.raiders.length > 0) {
+      def.raidCancelledByPeace = true;
+    }
     for (const r of def.raiders) {
       r.retreating = true;
     }
