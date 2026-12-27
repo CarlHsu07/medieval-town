@@ -80,6 +80,23 @@ import { computeBuildBannerState, createMapQuickConfirmUpdater } from './ui/Buil
 
 const POWER_SAVER_KEY = 'medieval_town_power_saver_v1';
 const SEASON_FX_KEY = 'medieval_town_season_fx_v1';
+const TERRAIN_GRID_KEY = 'medieval_town_terrain_grid_v1';
+const DAYLIGHT_FX_KEY = 'medieval_town_daylight_fx_v1';
+
+const readPref = (k: string): string | null => {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+};
+const writePref = (k: string, v: string): void => {
+  try {
+    localStorage.setItem(k, v);
+  } catch {
+    // ignore storage errors
+  }
+};
 
 function bootstrap(): void {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -101,8 +118,12 @@ function bootstrap(): void {
   let selectedTownieId: string | null = null;
   let selectedTile: GridPoint | null = null;
   let lastAutoSaveDay = 1;
-  let powerSaver = false;
-  let seasonFxEnabled = true;
+  let powerSaver = readPref(POWER_SAVER_KEY) === '1';
+  let seasonFxEnabled = readPref(SEASON_FX_KEY) !== '0';
+  const savedGrid = readPref(TERRAIN_GRID_KEY);
+  let terrainGridMode: 'build_only' | 'always' | 'off' =
+    savedGrid === 'always' || savedGrid === 'off' ? savedGrid : 'build_only';
+  let daylightFxEnabled = readPref(DAYLIGHT_FX_KEY) !== '0';
   let continuousBuild = false;
   let roadBrushMode = false;
   let isPlaying = false;
@@ -125,19 +146,13 @@ function bootstrap(): void {
     draggingTarget = null;
   };
 
-  try {
-    powerSaver = localStorage.getItem(POWER_SAVER_KEY) === '1';
-    seasonFxEnabled = localStorage.getItem(SEASON_FX_KEY) !== '0';
-  } catch {
-    powerSaver = false;
-    seasonFxEnabled = true;
-  }
-
   const camera = new Camera2D();
   const renderer = new IsoRenderer();
   const buildingThumbs = new BuildingThumbnails(renderer.getSpriteBank());
   renderer.setPowerSaver(powerSaver);
   renderer.setSeasonFxEnabled(seasonFxEnabled);
+  renderer.setTerrainGridMode(terrainGridMode);
+  renderer.setDaylightFxEnabled(daylightFxEnabled);
 
   const defaultZoom = () => (window.innerWidth < 640 ? 0.85 : 1.05);
 
@@ -586,11 +601,7 @@ function bootstrap(): void {
     isPowerSaver: () => powerSaver,
     setPowerSaver: (enabled) => {
       powerSaver = enabled;
-      try {
-        localStorage.setItem(POWER_SAVER_KEY, enabled ? '1' : '0');
-      } catch {
-        // ignore
-      }
+      writePref(POWER_SAVER_KEY, enabled ? '1' : '0');
       loop.setPowerSaver(enabled);
       renderer.setPowerSaver(enabled);
       resizeCanvas();
@@ -598,12 +609,20 @@ function bootstrap(): void {
     isSeasonFxEnabled: () => seasonFxEnabled,
     setSeasonFxEnabled: (enabled) => {
       seasonFxEnabled = enabled;
-      try {
-        localStorage.setItem(SEASON_FX_KEY, enabled ? '1' : '0');
-      } catch {
-        // ignore
-      }
+      writePref(SEASON_FX_KEY, enabled ? '1' : '0');
       renderer.setSeasonFxEnabled(enabled);
+    },
+    getTerrainGridMode: () => terrainGridMode,
+    setTerrainGridMode: (mode) => {
+      terrainGridMode = mode;
+      writePref(TERRAIN_GRID_KEY, mode);
+      renderer.setTerrainGridMode(mode);
+    },
+    isDaylightFxEnabled: () => daylightFxEnabled,
+    setDaylightFxEnabled: (enabled) => {
+      daylightFxEnabled = enabled;
+      writePref(DAYLIGHT_FX_KEY, enabled ? '1' : '0');
+      renderer.setDaylightFxEnabled(enabled);
     },
     isContinuousBuild: () => continuousBuild,
     setContinuousBuild: (enabled) => {

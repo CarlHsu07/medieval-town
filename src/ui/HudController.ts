@@ -8,6 +8,7 @@ import {
   NewGameOptions,
   ResourceType,
   SoldierClass,
+  TerrainGridMode,
   ToolMode,
   TradeCart,
 } from '../core/types';
@@ -50,6 +51,10 @@ export interface HudCallbacks {
   setPowerSaver: (enabled: boolean) => void;
   isSeasonFxEnabled: () => boolean;
   setSeasonFxEnabled: (enabled: boolean) => void;
+  getTerrainGridMode?: () => TerrainGridMode;
+  setTerrainGridMode?: (mode: TerrainGridMode) => void;
+  isDaylightFxEnabled?: () => boolean;
+  setDaylightFxEnabled?: (enabled: boolean) => void;
   isContinuousBuild: () => boolean;
   setContinuousBuild: (enabled: boolean) => void;
   isRoadBrushMode?: () => boolean;

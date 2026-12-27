@@ -107,6 +107,46 @@ export function drawTapRipple(
   ctx.restore();
 }
 
+/**
+ * Soft fading isometric alignment grid shown around the cursor during build/road/wall modes.
+ */
+export function drawBuildAlignmentGrid(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  center: GridPoint | null,
+  radius = 5
+): void {
+  if (!center) return;
+  const minX = Math.max(0, center.x - radius);
+  const maxX = Math.min(state.mapSize - 1, center.x + radius);
+  const minY = Math.max(0, center.y - radius);
+  const maxY = Math.min(state.mapSize - 1, center.y + radius);
+
+  ctx.save();
+  ctx.lineWidth = 0.9;
+  for (let ty = minY; ty <= maxY; ty++) {
+    for (let tx = minX; tx <= maxX; tx++) {
+      const dist = Math.hypot(tx - center.x, ty - center.y);
+      if (dist > radius + 0.5) continue;
+      const t = getTile(state, tx, ty);
+      if (!t || t.terrain === 'water') continue;
+      const fade = Math.max(0, 1 - dist / (radius + 0.6));
+      const alpha = 0.28 * fade * fade;
+      if (alpha < 0.02) continue;
+      const [top, right, bottom, left] = getFootprintDiamond(tx, ty, 1, 1);
+      ctx.beginPath();
+      ctx.moveTo(top.x, top.y);
+      ctx.lineTo(right.x, right.y);
+      ctx.lineTo(bottom.x, bottom.y);
+      ctx.lineTo(left.x, left.y);
+      ctx.closePath();
+      ctx.strokeStyle = `rgba(255, 250, 224, ${alpha.toFixed(3)})`;
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 export function drawProtectionRadius(
   ctx: CanvasRenderingContext2D,
   centerGx: number,

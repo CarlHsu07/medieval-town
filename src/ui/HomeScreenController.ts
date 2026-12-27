@@ -25,6 +25,7 @@ import {
 } from '../storage/CloudSync';
 import { isCloudSyncAvailable } from '../storage/FirebaseConfig';
 import { escapeHtml } from './escapeHtml';
+import { SVG_UI_CLOUD } from '../data/uiIcons';
 
 export interface HomeScreenDeps {
   el: <T extends HTMLElement = HTMLElement>(id: string) => T;
@@ -228,8 +229,8 @@ export class HomeScreenController {
     if (!user) {
       bar.className = 'home-cloud-bar';
       bar.innerHTML = `
-        <span>☁️ 尚未綁定 Google 雲端存檔</span>
-        <button id="btn-home-cloud-signin" class="btn-small btn-primary">🔵 Google 登入同步</button>
+        <span style="display:inline-flex;align-items:center;gap:4px">${SVG_UI_CLOUD} 尚未綁定 Google 雲端存檔</span>
+        <button id="btn-home-cloud-signin" class="btn-small btn-primary">Google 登入同步</button>
       `;
       bar.querySelector('#btn-home-cloud-signin')?.addEventListener('click', async () => {
         this.deps.sound.playClick();
@@ -238,7 +239,7 @@ export class HomeScreenController {
         } catch (err: unknown) {
           const msg = formatCloudAuthError(err);
           this.deps.openConfirmDialog({
-            title: '⚠️ Google 登入失敗',
+            title: 'Google 登入失敗',
             body: escapeHtml(msg),
             confirmLabel: '確定',
             onConfirm: () => {},
@@ -249,7 +250,7 @@ export class HomeScreenController {
     }
     bar.className = 'home-cloud-bar connected';
     bar.innerHTML = `
-      <span>☁️ 已登入 <strong>${escapeHtml(user.displayName)}</strong>（自動同步）</span>
+      <span style="display:inline-flex;align-items:center;gap:4px">${SVG_UI_CLOUD} 已登入 <strong>${escapeHtml(user.displayName)}</strong>（自動同步）</span>
       <button id="btn-home-cloud-signout" class="btn-small">登出</button>
     `;
     bar.querySelector('#btn-home-cloud-signout')?.addEventListener('click', async () => {
@@ -270,7 +271,7 @@ export class HomeScreenController {
       const townLabel = (useCloud ? latest.cloudTownName : latest.townName) || latest.townName || '橡木谷鎮';
       const showDay = useCloud && latest.cloudDay !== undefined ? latest.cloudDay : latest.day;
       const showPop = useCloud && latest.cloudPopulation !== undefined ? latest.cloudPopulation : latest.population;
-      const cloudTag = useCloud ? ' · ☁️雲端最新' : '';
+      const cloudTag = useCloud ? ' · 雲端最新' : '';
       btn.textContent = `▶ 繼續「${townLabel}」（第 ${showDay} 天 · 人口 ${showPop}${cloudTag}）`;
       btn.classList.remove('hidden');
     } else {
@@ -287,8 +288,8 @@ export class HomeScreenController {
       homeBanner.classList.remove('hidden');
       homeText.textContent =
         info.latestVersion !== info.currentVersion
-          ? `🆕 發現新版本 v${info.latestVersion}！`
-          : '🆕 新版本已下載完成！';
+          ? `發現新版本 v${info.latestVersion}！`
+          : '新版本已下載完成！';
       hudBtn.classList.remove('hidden');
     } else {
       homeBanner.classList.add('hidden');

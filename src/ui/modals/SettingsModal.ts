@@ -1,4 +1,4 @@
-import { GameState } from '../../core/types';
+import { GameState, TerrainGridMode } from '../../core/types';
 import { UpdateManager } from '../../core/UpdateManager';
 import { APP_RELEASE_HIGHLIGHTS, APP_VERSION } from '../../core/version';
 import { BUILD_MENU_ORDER, RESOURCE_LIST } from '../../simulation/ResourceDef';
@@ -20,6 +20,10 @@ export interface SettingsModalDeps {
   setPowerSaver: (enabled: boolean) => void;
   isSeasonFxEnabled: () => boolean;
   setSeasonFxEnabled: (enabled: boolean) => void;
+  getTerrainGridMode?: () => TerrainGridMode;
+  setTerrainGridMode?: (mode: TerrainGridMode) => void;
+  isDaylightFxEnabled?: () => boolean;
+  setDaylightFxEnabled?: (enabled: boolean) => void;
   isPerfHudEnabled?: () => boolean;
   setPerfHudEnabled?: (enabled: boolean) => void;
   isVolumeLocked: () => boolean;
@@ -36,6 +40,14 @@ export interface SettingsModalDeps {
   onLog: (cat: 'info' | 'alert', msg: string) => void;
 }
 
+const GRID_MODE_LABELS: Record<TerrainGridMode, string> = {
+  build_only: '僅建造時',
+  always: '恆常顯示',
+  off: '關閉',
+};
+
+const GRID_MODE_ORDER: TerrainGridMode[] = ['build_only', 'always', 'off'];
+
 export function renderSettingsModal(
   content: HTMLElement,
   deps: SettingsModalDeps
@@ -46,6 +58,8 @@ export function renderSettingsModal(
   const audio = deps.sound.getSettings();
   const powerSaver = deps.isPowerSaver();
   const seasonFx = deps.isSeasonFxEnabled();
+  const gridMode: TerrainGridMode = deps.getTerrainGridMode?.() ?? 'build_only';
+  const daylightFx = deps.isDaylightFxEnabled?.() ?? true;
   const upd = deps.updater.getLatestInfo();
   const volLocked = deps.isVolumeLocked();
   const cloudUser = getCurrentCloudUser();
@@ -104,6 +118,38 @@ export function renderSettingsModal(
             ${seasonFx ? '已開啟' : '已關閉'}
           </button>
         </div>
+
+        ${
+          deps.getTerrainGridMode && deps.setTerrainGridMode
+            ? `
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">📐 草地網格顯示</div>
+            <div class="setting-sub">平時瀏覽保持自然無格線草地，可自由切換「僅建造時／恆常顯示／關閉」</div>
+          </div>
+          <button id="cycle-terrain-grid" class="btn-small ${gridMode !== 'off' ? 'btn-primary' : ''}">
+            ${GRID_MODE_LABELS[gridMode]}
+          </button>
+        </div>
+        `
+            : ''
+        }
+
+        ${
+          deps.isDaylightFxEnabled && deps.setDaylightFxEnabled
+            ? `
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">🌅 動態晝夜微光氛圍</div>
+            <div class="setting-sub">隨日照進度呈現晨光、黃昏琥珀與月夜窗火微光（省電模式自動關閉）</div>
+          </div>
+          <button id="toggle-daylight-fx" class="btn-small ${daylightFx ? 'btn-primary' : ''}" ${powerSaver ? 'disabled style="opacity:0.5"' : ''}>
+            ${daylightFx ? '已開啟' : '已關閉'}
+          </button>
+        </div>
+        `
+            : ''
+        }
 
         ${
           deps.isPerfHudEnabled && deps.setPerfHudEnabled
@@ -266,6 +312,25 @@ export function renderSettingsModal(
       const next = !deps.isSeasonFxEnabled();
       deps.setSeasonFxEnabled(next);
       deps.onLog('info', next ? '已開啟季節柔和轉場與天氣粒子' : '已關閉季節粒子動畫');
+      preserveModalScroll(content, () => renderSettingsModal(content, deps));
+    });
+
+    content.querySelector('#cycle-terrain-grid')?.addEventListener('click', () => {
+      if (!deps.getTerrainGridMode || !deps.setTerrainGridMode) return;
+      deps.sound.playClick();
+      const cur = deps.getTerrainGridMode();
+      const next = GRID_MODE_ORDER[(GRID_MODE_ORDER.indexOf(cur) + 1) % GRID_MODE_ORDER.length];
+      deps.setTerrainGridMode(next);
+      deps.onLog('info', `草地網格顯示已切換為「${GRID_MODE_LABELS[next]}」`);
+      preserveModalScroll(content, () => renderSettingsModal(content, deps));
+    });
+
+    content.querySelector('#toggle-daylight-fx')?.addEventListener('click', () => {
+      if (!deps.isDaylightFxEnabled || !deps.setDaylightFxEnabled) return;
+      deps.sound.playClick();
+      const next = !deps.isDaylightFxEnabled();
+      deps.setDaylightFxEnabled(next);
+      deps.onLog('info', next ? '已開啟動態晝夜微光氛圍' : '已關閉動態晝夜氛圍（維持恆亮白晝）');
       preserveModalScroll(content, () => renderSettingsModal(content, deps));
     });
 

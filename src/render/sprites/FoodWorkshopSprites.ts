@@ -59,7 +59,7 @@ export function bakeBakery(working: boolean): BakedSprite {
   return hd.finish();
 }
 
-export function bakeWindmill(frame: number): BakedSprite {
+export function bakeWindmill(frame: number, includeSails = true): BakedSprite {
   const hd = makeHdCanvas(164, 178, 82, 102);
   const { ctx, ax, ay } = hd;
   drawHdGroundPad(ctx, ax, ay, 2, 2, '#a79663', '#877647');
@@ -134,58 +134,56 @@ export function bakeWindmill(frame: number): BakedSprite {
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  // 4 huge wooden-lattice canvas windmill sails projecting from front-left hub!
-  const hubX = bx - 8;
-  const hubY = by - towerH + 3;
-  const baseAngle = frame % 2 === 0 ? 0.35 : 0.35 + Math.PI / 4;
-  for (let i = 0; i < 4; i++) {
-    const ang = baseAngle + (i * Math.PI) / 2;
-    const dx = Math.cos(ang);
-    const dy = Math.sin(ang);
-    const px = -dy;
-    const py = dx;
-    const len = 34;
+  if (includeSails) {
+    // 4 huge wooden-lattice canvas windmill sails projecting from front-left hub!
+    const hubX = bx - 8;
+    const hubY = by - towerH + 3;
+    const baseAngle = frame % 2 === 0 ? 0.35 : 0.35 + Math.PI / 4;
+    for (let i = 0; i < 4; i++) {
+      const ang = baseAngle + (i * Math.PI) / 2;
+      const dx = Math.cos(ang);
+      const dy = Math.sin(ang);
+      const px = -dy;
+      const py = dx;
+      const len = 34;
 
-    // Sail canvas panel
-    const p0: [number, number] = [hubX + dx * 6, hubY + dy * 6];
-    const p1: [number, number] = [hubX + dx * len, hubY + dy * len];
-    const p2: [number, number] = [p1[0] + px * 8.5, p1[1] + py * 8.5];
-    const p3: [number, number] = [p0[0] + px * 7.5, p0[1] + py * 7.5];
+      const p0: [number, number] = [hubX + dx * 6, hubY + dy * 6];
+      const p1: [number, number] = [hubX + dx * len, hubY + dy * len];
+      const p2: [number, number] = [p1[0] + px * 8.5, p1[1] + py * 8.5];
+      const p3: [number, number] = [p0[0] + px * 7.5, p0[1] + py * 7.5];
 
-    poly(ctx, [p0, p1, p2, p3]);
-    ctx.fillStyle = '#f6ecd4';
-    ctx.fill();
-    ctx.strokeStyle = '#6c4724';
-    ctx.lineWidth = 0.85;
-    ctx.stroke();
+      poly(ctx, [p0, p1, p2, p3]);
+      ctx.fillStyle = '#f6ecd4';
+      ctx.fill();
+      ctx.strokeStyle = '#6c4724';
+      ctx.lineWidth = 0.85;
+      ctx.stroke();
 
-    // Cross-bars on sail lattice
-    for (let s = 1; s <= 4; s++) {
-      const f = s / 5;
-      const sx = p0[0] + (p1[0] - p0[0]) * f;
-      const sy = p0[1] + (p1[1] - p0[1]) * f;
+      for (let s = 1; s <= 4; s++) {
+        const f = s / 5;
+        const sx = p0[0] + (p1[0] - p0[0]) * f;
+        const sy = p0[1] + (p1[1] - p0[1]) * f;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + px * 8, sy + py * 8);
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = '#4e2f16';
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(sx + px * 8, sy + py * 8);
+      ctx.moveTo(hubX, hubY);
+      ctx.lineTo(p1[0], p1[1]);
       ctx.stroke();
     }
-
-    // Main heavy wooden sail spar
-    ctx.strokeStyle = '#4e2f16';
-    ctx.lineWidth = 2;
+    ctx.fillStyle = '#3b2412';
+    ctx.strokeStyle = '#f6d57a';
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(hubX, hubY);
-    ctx.lineTo(p1[0], p1[1]);
+    ctx.arc(hubX, hubY, 3.6, 0, Math.PI * 2);
+    ctx.fill();
     ctx.stroke();
   }
-  // Sail hub axle cap
-  ctx.fillStyle = '#3b2412';
-  ctx.strokeStyle = '#f6d57a';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.arc(hubX, hubY, 3.6, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
   ctx.restore();
 
   // Stacked white flour sacks at front

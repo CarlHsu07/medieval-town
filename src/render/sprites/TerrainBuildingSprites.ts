@@ -119,7 +119,7 @@ export function bakeRiverDock(): BakedSprite {
   return hd.finish();
 }
 
-export function bakeWindPump(): BakedSprite {
+export function bakeWindPump(includeWheel = true): BakedSprite {
   const hd = makeHdCanvas(156, 148, 78, 72);
   const { ctx, ax, ay } = hd;
   drawHdGroundPad(ctx, ax, ay, 2, 2, '#69994a', '#4d7734');
@@ -137,36 +137,36 @@ export function bakeWindPump(): BakedSprite {
   // Elevated wooden irrigation aqueduct flume pouring turquoise water!
   drawHdBox(ctx, ax, ay, 0.2, 0.44, 1.56, 0.22, 11, 4, 'wood', '#38bdf8');
 
-  // Large iconic multi-spoked wooden waterwheel mounted on east side with splashing foam!
-  const [wcX, wcY] = pt(ax, ay, 1.44, 1.18, 17);
-  ctx.save();
-  ctx.translate(wcX, wcY);
-  ctx.scale(0.84, 1.18);
-  drawSpokedWheel(ctx, 0, 0, 14);
-  // Wooden water paddles around rim
-  ctx.strokeStyle = '#5c381a';
-  ctx.lineWidth = 2.2;
-  for (let i = 0; i < 8; i++) {
-    const a = (i * Math.PI) / 4;
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * 12.5, Math.sin(a) * 12.5);
-    ctx.lineTo(Math.cos(a) * 16.5, Math.sin(a) * 16.5);
-    ctx.stroke();
-  }
-  ctx.restore();
+  if (includeWheel) {
+    // Large iconic multi-spoked wooden waterwheel mounted on east side with splashing foam!
+    const [wcX, wcY] = pt(ax, ay, 1.44, 1.18, 17);
+    ctx.save();
+    ctx.translate(wcX, wcY);
+    ctx.scale(0.84, 1.18);
+    drawSpokedWheel(ctx, 0, 0, 14);
+    ctx.strokeStyle = '#5c381a';
+    ctx.lineWidth = 2.2;
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 12.5, Math.sin(a) * 12.5);
+      ctx.lineTo(Math.cos(a) * 16.5, Math.sin(a) * 16.5);
+      ctx.stroke();
+    }
+    ctx.restore();
 
-  // Foaming turquoise water splash droplets beneath waterwheel
-  ctx.fillStyle = '#e0f2fe';
-  ctx.beginPath();
-  ctx.arc(wcX - 6, wcY + 15, 2.4, 0, Math.PI * 2);
-  ctx.arc(wcX + 2, wcY + 17, 3, 0, Math.PI * 2);
-  ctx.arc(wcX + 8, wcY + 14, 2, 0, Math.PI * 2);
-  ctx.fill();
+    ctx.fillStyle = '#e0f2fe';
+    ctx.beginPath();
+    ctx.arc(wcX - 6, wcY + 15, 2.4, 0, Math.PI * 2);
+    ctx.arc(wcX + 2, wcY + 17, 3, 0, Math.PI * 2);
+    ctx.arc(wcX + 8, wcY + 14, 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   return hd.finish();
 }
 
-export function bakeMountainBeacon(): BakedSprite {
+export function bakeMountainBeacon(includeFlame = true): BakedSprite {
   const hd = makeHdCanvas(156, 168, 78, 92);
   const { ctx, ax, ay } = hd;
   drawHdGroundPad(ctx, ax, ay, 2, 2, '#8b8a7d', '#68675c');
@@ -189,44 +189,42 @@ export function bakeMountainBeacon(): BakedSprite {
   // Iron brazier basket stacked with firewood logs
   drawHdBox(ctx, ax, ay, 0.66, 0.66, 0.66, 0.66, 49, 5, 'wood', '#3d2412');
 
-  // Dramatic roaring multi-layered beacon fire!
-  const [fx, fy] = pt(ax, ay, 1.0, 1.0, 55);
-  ctx.save();
-  // Warm glow halo
-  const halo = ctx.createRadialGradient(fx, fy - 10, 2, fx, fy - 10, 24);
-  halo.addColorStop(0, 'rgba(251, 146, 60, 0.65)');
-  halo.addColorStop(1, 'rgba(251, 146, 60, 0)');
-  ctx.fillStyle = halo;
-  ctx.beginPath();
-  ctx.arc(fx, fy - 10, 24, 0, Math.PI * 2);
-  ctx.fill();
+  if (includeFlame) {
+    // Dramatic roaring multi-layered beacon fire!
+    const [fx, fy] = pt(ax, ay, 1.0, 1.0, 55);
+    ctx.save();
+    const halo = ctx.createRadialGradient(fx, fy - 10, 2, fx, fy - 10, 24);
+    halo.addColorStop(0, 'rgba(251, 146, 60, 0.65)');
+    halo.addColorStop(1, 'rgba(251, 146, 60, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(fx, fy - 10, 24, 0, Math.PI * 2);
+    ctx.fill();
 
-  // Outer crimson-orange flame tongue
-  ctx.fillStyle = '#ea580c';
-  poly(ctx, [
-    [fx - 10, fy + 2],
-    [fx - 7, fy - 12],
-    [fx - 2, fy - 24],
-    [fx + 3, fy - 16],
-    [fx + 7, fy - 22],
-    [fx + 10, fy + 2],
-  ]);
-  ctx.fill();
-  // Mid bright-gold flame core
-  ctx.fillStyle = '#facc15';
-  poly(ctx, [
-    [fx - 6, fy + 1],
-    [fx - 2, fy - 14],
-    [fx + 2, fy - 16],
-    [fx + 6, fy + 1],
-  ]);
-  ctx.fill();
-  // White-hot inner flame
-  ctx.fillStyle = '#fef9c3';
-  ctx.beginPath();
-  ctx.ellipse(fx, fy - 3, 3.2, 5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+    ctx.fillStyle = '#ea580c';
+    poly(ctx, [
+      [fx - 10, fy + 2],
+      [fx - 7, fy - 12],
+      [fx - 2, fy - 24],
+      [fx + 3, fy - 16],
+      [fx + 7, fy - 22],
+      [fx + 10, fy + 2],
+    ]);
+    ctx.fill();
+    ctx.fillStyle = '#facc15';
+    poly(ctx, [
+      [fx - 6, fy + 1],
+      [fx - 2, fy - 14],
+      [fx + 2, fy - 16],
+      [fx + 6, fy + 1],
+    ]);
+    ctx.fill();
+    ctx.fillStyle = '#fef9c3';
+    ctx.beginPath();
+    ctx.ellipse(fx, fy - 3, 3.2, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 
   return hd.finish();
 }

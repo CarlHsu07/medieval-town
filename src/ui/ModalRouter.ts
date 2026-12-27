@@ -12,18 +12,14 @@ import { UpdateManager } from '../core/UpdateManager';
 import { SoundSynth } from '../audio/SoundSynth';
 import { DialogManager } from './DialogManager';
 import type { HudCallbacks } from './HudController';
-import { refreshResourcesModalLive, renderResourcesModal } from './modals/ResourcesModal';
 import type {
   refreshTradeModalLive as RefreshTradeModalLiveFn,
   TradeExpeditionSubTab,
   TradeMarketSubTab,
   TradeModalTab,
 } from './modals/TradeModal';
-import { renderAlmanacModal } from './modals/AlmanacModal';
 import { renderHotspotModal } from './modals/HotspotModal';
-import { renderWorkforceModal } from './modals/WorkforceModal';
 import { renderSettingsModal } from './modals/SettingsModal';
-import { renderLogModal, renderTaxModal } from './modals/TaxModal';
 import type { ManualChapter } from './modals/ManualModal';
 
 export type ModalKind =
@@ -91,6 +87,10 @@ export class ModalRouter {
   private cachedDefenseMod: typeof import('./modals/DefenseModal') | null = null;
   private cachedTradeMod: typeof import('./modals/TradeModal') | null = null;
   private cachedChartersMod: typeof import('./modals/ChartersModal') | null = null;
+  private cachedResourcesMod: typeof import('./modals/ResourcesModal') | null = null;
+  private cachedWorkforceMod: typeof import('./modals/WorkforceModal') | null = null;
+  private cachedAlmanacMod: typeof import('./modals/AlmanacModal') | null = null;
+  private cachedTaxMod: typeof import('./modals/TaxModal') | null = null;
 
   constructor(private deps: ModalRouterDeps) {}
 
@@ -135,14 +135,14 @@ export class ModalRouter {
 
   refreshResourcesLiveIfOpen(state: GameState): void {
     if (this.activeModal === 'resources') {
-      refreshResourcesModalLive(this.deps.el('modal-content'), state);
+      this.cachedResourcesMod?.refreshResourcesModalLive(this.deps.el('modal-content'), state);
     }
   }
 
   refreshLive(state: GameState): void {
     if (this.deps.el('modal-backdrop').classList.contains('hidden')) return;
     if (this.activeModal === 'resources') {
-      refreshResourcesModalLive(this.deps.el('modal-content'), state);
+      this.cachedResourcesMod?.refreshResourcesModalLive(this.deps.el('modal-content'), state);
     } else if (this.activeModal === 'trade') {
       const content = this.deps.el('modal-content');
       const merchants =
@@ -314,17 +314,31 @@ export class ModalRouter {
         }
       );
     } else if (this.activeModal === 'tax') {
-      renderTaxModal(
-        content,
-        this.deps.cb.getState(),
-        this.deps.bus,
-        () => this.close(),
-        () => this.deps.sound.playClick(),
-        {
-          tab: this.taxTab,
-          onSetTab: (t) => {
-            this.taxTab = t;
-          },
+      this.loadLazyModal(
+        'tax',
+        reqSeq,
+        this.cachedTaxMod,
+        () => import('./modals/TaxModal'),
+        (m) => {
+          this.cachedTaxMod = m;
+        },
+        '⚖️ 民心與財政稅制',
+        '載入財政面板中...',
+        '無法載入財政模組，請重新整理後再試。',
+        ({ renderTaxModal }) => {
+          renderTaxModal(
+            content,
+            this.deps.cb.getState(),
+            this.deps.bus,
+            () => this.close(),
+            () => this.deps.sound.playClick(),
+            {
+              tab: this.taxTab,
+              onSetTab: (t) => {
+                this.taxTab = t;
+              },
+            }
+          );
         }
       );
     } else if (this.activeModal === 'save') {
@@ -367,6 +381,10 @@ export class ModalRouter {
         setPowerSaver: this.deps.cb.setPowerSaver,
         isSeasonFxEnabled: this.deps.cb.isSeasonFxEnabled,
         setSeasonFxEnabled: this.deps.cb.setSeasonFxEnabled,
+        getTerrainGridMode: this.deps.cb.getTerrainGridMode,
+        setTerrainGridMode: this.deps.cb.setTerrainGridMode,
+        isDaylightFxEnabled: this.deps.cb.isDaylightFxEnabled,
+        setDaylightFxEnabled: this.deps.cb.setDaylightFxEnabled,
         isPerfHudEnabled: this.deps.isPerfHudEnabled,
         setPerfHudEnabled: this.deps.setPerfHudEnabled,
         isVolumeLocked: () => this.volumeSliderLocked,
@@ -422,27 +440,55 @@ export class ModalRouter {
         }
       );
     } else if (this.activeModal === 'resources') {
-      renderResourcesModal(content, {
-        getState: this.deps.cb.getState,
-        getFilter: () => this.resourceFilter,
-        setFilter: (f) => {
-          this.resourceFilter = f;
+      this.loadLazyModal(
+        'resources',
+        reqSeq,
+        this.cachedResourcesMod,
+        () => import('./modals/ResourcesModal'),
+        (m) => {
+          this.cachedResourcesMod = m;
         },
-        onClose: () => this.close(),
-        onPlayClick: () => this.deps.sound.playClick(),
-        onOpenInfo: (res: ResourceType) => this.deps.dialogs.openResourceInfoDialog(res),
-        onOpenDiscard: (res: ResourceType) => this.deps.dialogs.openDiscardDialog(res),
-        onToggleCapAuto: (res) => this.deps.cb.onToggleResourceCapAuto(res),
-        onSetManualCap: (res, cap) => this.deps.cb.onSetManualResourceCap(res, cap),
-      });
+        '📦 全城物資與倉儲總覽',
+        '載入物資面板中...',
+        '無法載入物資模組，請重新整理後再試。',
+        ({ renderResourcesModal }) => {
+          renderResourcesModal(content, {
+            getState: this.deps.cb.getState,
+            getFilter: () => this.resourceFilter,
+            setFilter: (f) => {
+              this.resourceFilter = f;
+            },
+            onClose: () => this.close(),
+            onPlayClick: () => this.deps.sound.playClick(),
+            onOpenInfo: (res: ResourceType) => this.deps.dialogs.openResourceInfoDialog(res),
+            onOpenDiscard: (res: ResourceType) => this.deps.dialogs.openDiscardDialog(res),
+            onToggleCapAuto: (res) => this.deps.cb.onToggleResourceCapAuto(res),
+            onSetManualCap: (res, cap) => this.deps.cb.onSetManualResourceCap(res, cap),
+          });
+        }
+      );
     } else if (this.activeModal === 'workforce') {
-      renderWorkforceModal(content, {
-        getState: this.deps.cb.getState,
-        onClose: () => this.close(),
-        onPlayClick: () => this.deps.sound.playClick(),
-        onSetTargetWorkers: this.deps.cb.onSetTargetWorkers,
-        onSetSlotRecipe: this.deps.cb.onSetSlotRecipe,
-      });
+      this.loadLazyModal(
+        'workforce',
+        reqSeq,
+        this.cachedWorkforceMod,
+        () => import('./modals/WorkforceModal'),
+        (m) => {
+          this.cachedWorkforceMod = m;
+        },
+        '👷 城鎮人力與工坊配置',
+        '載入人力配置中...',
+        '無法載入人力模組，請重新整理後再試。',
+        ({ renderWorkforceModal }) => {
+          renderWorkforceModal(content, {
+            getState: this.deps.cb.getState,
+            onClose: () => this.close(),
+            onPlayClick: () => this.deps.sound.playClick(),
+            onSetTargetWorkers: this.deps.cb.onSetTargetWorkers,
+            onSetSlotRecipe: this.deps.cb.onSetSlotRecipe,
+          });
+        }
+      );
     } else if (this.activeModal === 'trade') {
       this.loadLazyModal(
         'trade',
@@ -498,10 +544,24 @@ export class ModalRouter {
         }
       );
     } else if (this.activeModal === 'almanac') {
-      renderAlmanacModal(content, this.deps.cb.getState(), () => this.close(), {
-        onOpenCharters: () => this.open('charters'),
-        onChooseFestival: this.deps.cb.onChooseFestival,
-      });
+      this.loadLazyModal(
+        'almanac',
+        reqSeq,
+        this.cachedAlmanacMod,
+        () => import('./modals/AlmanacModal'),
+        (m) => {
+          this.cachedAlmanacMod = m;
+        },
+        '🏆 王國年鑑與慶典',
+        '載入王國年鑑中...',
+        '無法載入年鑑模組，請重新整理後再試。',
+        ({ renderAlmanacModal }) => {
+          renderAlmanacModal(content, this.deps.cb.getState(), () => this.close(), {
+            onOpenCharters: () => this.open('charters'),
+            onChooseFestival: this.deps.cb.onChooseFestival,
+          });
+        }
+      );
     } else if (this.activeModal === 'charters') {
       this.loadLazyModal(
         'charters',
@@ -536,15 +596,29 @@ export class ModalRouter {
         onOpenWorkforce: () => this.open('workforce'),
       });
     } else if (this.activeModal === 'log') {
-      renderLogModal(
-        content,
-        this.deps.messageLog,
-        this.logFilter,
-        (f) => {
-          this.logFilter = f;
+      this.loadLazyModal(
+        'log',
+        reqSeq,
+        this.cachedTaxMod,
+        () => import('./modals/TaxModal'),
+        (m) => {
+          this.cachedTaxMod = m;
         },
-        () => this.close(),
-        (gx, gy) => this.deps.cb.onPanToGrid(gx, gy)
+        '📜 歷史城鎮日誌',
+        '載入城鎮日誌中...',
+        '無法載入日誌模組，請重新整理後再試。',
+        ({ renderLogModal }) => {
+          renderLogModal(
+            content,
+            this.deps.messageLog,
+            this.logFilter,
+            (f) => {
+              this.logFilter = f;
+            },
+            () => this.close(),
+            (gx, gy) => this.deps.cb.onPanToGrid(gx, gy)
+          );
+        }
       );
     }
   }

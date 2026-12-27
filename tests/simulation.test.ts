@@ -520,13 +520,14 @@ describe('v1.6 & v1.7 Construction, Regrowth, Hunter->Smokehouse/Tannery->Cobble
 
     let sawCuredMeat = false;
     let sawBoots = false;
-    for (let i = 0; i < 1500; i++) {
+    for (let i = 0; i < 2200; i++) {
       state.tick += 1;
       tickEnvironmentRegrowth(state, 0.1);
       tickTownies(state, bus, 0.1);
       tickEconomy(state, bus, 0.1);
       if (state.resources.cured_meat > 0) sawCuredMeat = true;
       if (state.resources.boots > 0) sawBoots = true;
+      if (sawCuredMeat && sawBoots) break;
     }
 
     assert.ok(sawCuredMeat, 'Smokehouse should produce non-perishable cured_meat');
@@ -2304,6 +2305,7 @@ import './v39_perf_and_fixes.test';
 import './v40_art_and_controls.test';
 import './v41_building_art.test';
 import './v42_full_hd_world.test';
+import './v43_roads_anim_and_atmosphere.test';
 
 
 

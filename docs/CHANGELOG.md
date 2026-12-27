@@ -1,5 +1,22 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v4.3.0 (無縫滿版道路、草地網格開關、60 FPS 建築動畫與現場工作小人、晝夜氛圍與零 Emoji 收官)
+- **Seamless Full-Width Roads & Natural Terrain (`TerrainCache.ts` / `IsoOverlays.ts` / `SettingsModal.ts`)**:
+  - 道路重構為三階段全區塊無縫融合繪製（Pass 1 路緣滾邊 → Pass 2 滿寬路面無縫填滿 → Pass 3 路脊與交錯石板／車轍），將路寬自窄帶擴充至近滿格並為 2×2 連續路網自動填滿中世紀石板廣場，徹底消除相鄰路磚間的黑線外框。
+  - 新增並匯出 [`canRoadConnectNeighbor()`](file:///home/antigravity/CarlHsu07/medieval-town/src/render/TerrainCache.ts)，嚴格限定道路僅與相鄰道路／橋樑與 `gatehouse`（城門）連通，徹底去除以往伸向普通民宅與倉庫的突兀短樁。
+  - 平時瀏覽移除強制格線改採自然無縫草地，建造模式於游標周圍 5 格自動顯示柔和漸隱對齊格線（`drawBuildAlignmentGrid`）；於 `⚙️ 設定` 新增「📐 草地網格顯示」三段開關（`僅建造時` / `恆常顯示` / `關閉`，寫入 `localStorage`）。
+  - 升級 4 鄰接自然水域海岸線（淺水青藍灘＋泥沙河岸＋白色浪花線）與細膩木橋／石橋外觀，並在近景 `full` LOD 加入柔和動態水波反光（`drawWaterSparkles`）。
+- **Continuous 60 FPS Building Animations & On-Site Working Artisans (`IsoBuildingAnim.ts` / `SpriteBank.ts` / `FoodWorkshopSprites.ts` / `TerrainBuildingSprites.ts`)**:
+  - 為 `windmill`、`wind_pump` 與 `mountain_beacon` 分離烘焙無動態構件之 2× HD 靜態建築本體（`getBuildingLive`），並於畫布上以 60 FPS 連續繪製旋轉風車帆葉、旋轉水車輪與飛濺水花、跳動烽火台火焰與飄升火星，搭配鋸木廠／熔爐即時閃光。
+  - 新增 `drawWorkingArtisan()` 涵蓋 **45+ 座農園、採集、飲食、工藝、鍛冶與市政工坊**，建築運作中（`b.isWorking === true`）現場顯示揮斧敲打、耕作照料、鍛造工藝小人與火花／木屑／蒸氣特效。
+- **Diurnal Atmosphere, Vector Canvas Badges & Zero-Emoji Home UI (`IsoAtmosphere.ts` / `IsoStatusBadges.ts` / `IsoRenderer.ts` / `uiIcons.ts` / `HudIconMount.ts` / `index.html` / `HomeScreenController.ts`)**:
+  - 新增 `computeDaylightAtmosphere()` 隨 `dayProgress` 柔和切換晨光、清朗白晝、黃昏琥珀與月夜淡藍微光（嚴格封頂 `tintAlpha <= 0.24` 確保夜間清晰易讀），並於黃昏／夜間點亮民宅、酒館、鍛坊與市政廳暖黃窗火；設定新增「🌅 動態晝夜微光氛圍」獨立開關（省電模式自動關閉）。
+  - 新增 `IsoStatusBadges.ts` 以清晰中世紀向量圓角徽章與圖示取代畫布內所有模糊 `fillText` Emoji（施工待料、失火、受損待修、升級、星級 Lv、老化、停工、村民生病紅十字與酒館金杯），`IsoRenderer.ts` 同步瘦身至 `< 790` 行。
+  - 將 `index.html` 分頁 Favicon 改為向量中世紀盾徽城堡 SVG，補齊 17 組首頁手繪中世紀 SVG 全面取代首頁設定與雲端列最後殘留 Emoji。
+- **Bundle & Modal Slimming (`ModalRouter.ts` / `main.ts`)**:
+  - 將 `ResourcesModal`、`WorkforceModal`、`AlmanacModal` 與 `TaxModal`（含日誌）升級為快取動態 `import()` 懶載（共 10 大懶載彈窗），PWA 主包 `dist/assets/index-*.js` 維持 `~475 kB < 500 kB`；整理 `main.ts` 偏好讀寫輔助函式使全專案 `124` 支 TS 檔全數充裕 `< 900` 行。
+- **Tests**: 新增 `tests/v43_roads_anim_and_atmosphere.test.ts`（全套達 `135` 項測試 / `43` 套件）。
+
 ## v4.2.0 (全遊戲世界 100% 2× HD 繪畫畫風統一收官與舊像素死碼清除)
 - **Complete 80 / 80 Building 2× HD Consistency**:
   - **民宅與工地 (`HousingSprites.ts`)**：全面重繪 `cottage`（茅屋）、`townhouse`（雙層石基都鐸民宅與花箱）、`manor_house`（雙翼莊園宅邸與庭院藍水池）及 1×1 / 2×2 / 3×3 施工工地為 2× HD，徹底消除主城畫面中民宅與倉庫畫風落差。

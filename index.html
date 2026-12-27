@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#2c1d12" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <link rel="manifest" href="./manifest.webmanifest" />
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%232c1d12'/><text x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='38'>🏰</text></svg>" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%232c1d12'/><path d='M32 8L52 15v19c0 12-9 20-20 24C21 54 12 46 12 34V15z' fill='%234a1f16' stroke='%23eab308' stroke-width='3'/><path d='M21 44V26h5v-4h4v4h4v-4h4v4h5v18z' fill='%23cbd5e1'/><path d='M28 44v-7a4 4 0 0 1 8 0v7z' fill='%23451a03'/></svg>" />
   <title>中世紀小鎮 (Medieval Town) — 等角城鎮經營</title>
 </head>
 <body>
@@ -15,28 +15,28 @@
   <!-- Home / Title Screen -->
   <section id="home-screen">
     <div class="home-card">
-      <div id="home-emblem" class="home-emblem">🏰</div>
+      <div id="home-emblem" class="home-emblem"></div>
       <h1 class="home-title">中世紀小鎮</h1>
-      <div class="home-subtitle">MEDIEVAL TOWN · 等角城鎮經營 <span id="home-version" class="ver-badge">v4.2.0</span></div>
+      <div class="home-subtitle">MEDIEVAL TOWN · 等角城鎮經營 <span id="home-version" class="ver-badge">v4.3.0</span></div>
 
       <div id="home-cloud-bar" class="home-cloud-bar"></div>
 
       <!-- Version Update Banner (shown when new version is available) -->
       <div id="home-update-banner" class="update-banner hidden">
-        <span id="home-update-text">🆕 發現新版本！</span>
-        <button id="btn-home-apply-update" class="btn-small btn-primary">🔄 立即更新</button>
+        <span id="home-update-text"><span id="icon-home-upd-star"></span> 發現新版本！</span>
+        <button id="btn-home-apply-update" class="btn-small btn-primary"><span id="icon-home-upd-apply"></span> 立即更新</button>
       </div>
 
       <button id="btn-home-continue" class="home-primary-btn hidden">▶ 繼續上次城鎮</button>
 
       <div class="home-setup-box">
-        <div class="setup-label">🏰 城鎮名稱</div>
+        <div class="setup-label"><span id="icon-home-name"></span> 城鎮名稱</div>
         <div class="setup-name-row">
           <input id="setup-town-name" type="text" class="setup-name-input" maxlength="16" placeholder="輸入城鎮名稱..." />
-          <button id="btn-random-town-name" type="button" class="setup-dice-btn" title="隨機產生城鎮名稱">🎲</button>
+          <button id="btn-random-town-name" type="button" class="setup-dice-btn" title="隨機產生城鎮名稱"></button>
         </div>
 
-        <div class="setup-label" style="margin-top:8px">🗺️ 地圖大小（v3.0 全面 2× 擴展）</div>
+        <div class="setup-label" style="margin-top:8px"><span id="icon-home-size"></span> 地圖大小（2× 廣闊開局）</div>
         <div class="setup-grid setup-grid-4" id="setup-size-group">
           <button class="setup-opt" data-size="64">標準 64×64</button>
           <button class="setup-opt active" data-size="96">廣闊 96×96</button>
@@ -44,36 +44,36 @@
           <button class="setup-opt" data-size="160">王國 160×160</button>
         </div>
 
-        <div class="setup-label" style="margin-top:8px">⚔️ 遊戲難度（初始資金與物資）</div>
+        <div class="setup-label" style="margin-top:8px"><span id="icon-home-diff"></span> 遊戲難度（初始資金與物資）</div>
         <div class="setup-grid" id="setup-difficulty-group">
-          <button class="setup-opt" data-diff="easy">🌿 寬裕 (450金)</button>
-          <button class="setup-opt active" data-diff="normal">⚖️ 標準 (260金)</button>
-          <button class="setup-opt" data-diff="hard">💀 艱困 (130金)</button>
+          <button class="setup-opt" data-diff="easy"><span id="icon-diff-easy"></span> 寬裕 (450金)</button>
+          <button class="setup-opt active" data-diff="normal"><span id="icon-diff-normal"></span> 標準 (260金)</button>
+          <button class="setup-opt" data-diff="hard"><span id="icon-diff-hard"></span> 艱困 (130金)</button>
         </div>
 
-        <div class="setup-label" style="margin-top:8px">⛰️ 地形風貌</div>
+        <div class="setup-label" style="margin-top:8px"><span id="icon-home-terrain"></span> 地形風貌</div>
         <div class="setup-grid setup-grid-2" id="setup-terrain-group">
-          <button class="setup-opt active" data-terrain="valley">🌲 橡木河谷</button>
-          <button class="setup-opt" data-terrain="plains">🌾 翠綠平原</button>
-          <button class="setup-opt" data-terrain="archipelago">🏝️ 群島漁村</button>
-          <button class="setup-opt" data-terrain="highlands">⛰️ 礦山高地</button>
-          <button class="setup-opt" data-terrain="borderlands" style="grid-column:1 / -1">🏔️ 邊境荒原（險要群山＋豐富鐵石礦）</button>
+          <button class="setup-opt active" data-terrain="valley"><span id="icon-terr-valley"></span> 橡木河谷</button>
+          <button class="setup-opt" data-terrain="plains"><span id="icon-terr-plains"></span> 翠綠平原</button>
+          <button class="setup-opt" data-terrain="archipelago"><span id="icon-terr-archipelago"></span> 群島漁村</button>
+          <button class="setup-opt" data-terrain="highlands"><span id="icon-terr-highlands"></span> 礦山高地</button>
+          <button class="setup-opt" data-terrain="borderlands" style="grid-column:1 / -1"><span id="icon-terr-borderlands"></span> 邊境荒原（險要群山＋豐富鐵石礦）</button>
         </div>
 
-        <div class="setup-label" style="margin-top:8px">🛡️ 邊境敵襲設定（可於局內調整）</div>
+        <div class="setup-label" style="margin-top:8px"><span id="icon-home-enemy"></span> 邊境敵襲設定（可於局內調整）</div>
         <div class="setup-grid setup-grid-2" id="setup-enemy-group">
-          <button class="setup-opt active" data-peace="false">⚔️ 開啟敵襲（山賊來犯）</button>
-          <button class="setup-opt" data-peace="true">🕊️ 和平建城（無敵人）</button>
+          <button class="setup-opt active" data-peace="false"><span id="icon-enemy-raids"></span> 開啟敵襲（山賊來犯）</button>
+          <button class="setup-opt" data-peace="true"><span id="icon-enemy-peace"></span> 和平建城（無敵人）</button>
         </div>
 
-        <button id="btn-home-new" class="home-start-btn">🏰 建立新王國</button>
+        <button id="btn-home-new" class="home-start-btn"><span id="icon-home-new"></span> 建立新王國</button>
       </div>
 
       <div class="home-footer-btns">
-        <button id="btn-home-load" class="home-sub-btn">💾 存檔</button>
-        <button id="btn-home-settings" class="home-sub-btn">⚙️ 設定</button>
-        <button id="btn-home-updates" class="home-sub-btn">📜 更新</button>
-        <button id="btn-home-guide" class="home-sub-btn">❓ 說明</button>
+        <button id="btn-home-load" class="home-sub-btn"><span id="icon-home-load"></span> 存檔</button>
+        <button id="btn-home-settings" class="home-sub-btn"><span id="icon-home-settings"></span> 設定</button>
+        <button id="btn-home-updates" class="home-sub-btn"><span id="icon-home-updates"></span> 更新</button>
+        <button id="btn-home-guide" class="home-sub-btn"><span id="icon-home-guide"></span> 說明</button>
       </div>
     </div>
   </section>
@@ -83,17 +83,17 @@
     <!-- Top Resource & Control Bar -->
     <header id="top-bar">
       <div class="res-strip">
-        <div class="res-pill" title="金幣"><span id="icon-gold">💰</span><strong id="res-gold">0</strong></div>
+        <div class="res-pill" title="金幣"><span id="icon-gold"></span><strong id="res-gold">0</strong></div>
         <button id="btn-workforce" class="res-pill res-pill-btn" title="總人口與自由搬運工（點擊開啟人力配置）">
-          <span id="icon-pop">🧑</span><strong id="res-pop">0</strong><small id="res-carriers" class="carrier-badge">📦0</small>
+          <span id="icon-pop"></span><strong id="res-pop">0</strong><small id="res-carriers" class="carrier-badge">0</small>
         </button>
-        <button id="btn-happy-pill" class="res-pill res-pill-btn" title="居民滿意度（點擊檢視六大民心明細與衛生／稅制）"><span id="icon-happy">😊</span><strong id="res-happy">75%</strong></button>
+        <button id="btn-happy-pill" class="res-pill res-pill-btn" title="居民滿意度（點擊檢視六大民心明細與衛生／稅制）"><span id="icon-happy"></span><strong id="res-happy">75%</strong></button>
         <div class="res-sep"></div>
-        <div class="res-pill" title="原木"><span id="icon-log">🪵</span><strong id="res-log">0</strong></div>
+        <div class="res-pill" title="原木"><span id="icon-log"></span><strong id="res-log">0</strong></div>
         <div class="res-pill" title="木板"><span id="icon-plank"></span><strong id="res-plank">0</strong></div>
-        <div class="res-pill" title="石材"><span id="icon-stone">🪨</span><strong id="res-stone">0</strong></div>
-        <button id="btn-food-pill" class="res-pill res-pill-btn" title="總糧食庫存（點擊查看明細）"><span id="icon-food">🌾</span><strong id="res-food">0</strong></button>
-        <button id="btn-resources" class="res-more-btn" title="查看所有物資、分區儲量、丟棄與停產設定"><span id="icon-more-res">📦</span> 物資</button>
+        <div class="res-pill" title="石材"><span id="icon-stone"></span><strong id="res-stone">0</strong></div>
+        <button id="btn-food-pill" class="res-pill res-pill-btn" title="總糧食庫存（點擊查看明細）"><span id="icon-food"></span><strong id="res-food">0</strong></button>
+        <button id="btn-resources" class="res-more-btn" title="查看所有物資、分區儲量、丟棄與停產設定"><span id="icon-more-res"></span> 物資</button>
       </div>
 
       <div class="ctrl-strip">
@@ -107,23 +107,23 @@
           <button id="btn-speed-2" class="icon-btn" title="2x 速度">2x</button>
           <button id="btn-speed-3" class="icon-btn" title="3x 速度">3x</button>
         </div>
-        <button id="btn-defense" class="action-btn" title="城防軍備與邊境軍情">🛡️</button>
-        <button id="btn-alarm" class="action-btn" title="城鎮警報鐘（緊急避險）">🔔</button>
-        <button id="btn-trade" class="action-btn" title="馬車驛站貿易">🐎</button>
-        <button id="btn-settings" class="action-btn" title="王國政務（稅率／年鑑／存檔）與系統設定">⚙️</button>
-        <button id="btn-hud-update" class="action-btn update-pill hidden" title="有新版本可更新">🆕</button>
+        <button id="btn-defense" class="action-btn" title="城防軍備與邊境軍情"></button>
+        <button id="btn-alarm" class="action-btn" title="城鎮警報鐘（緊急避險）"></button>
+        <button id="btn-trade" class="action-btn" title="馬車驛站貿易"></button>
+        <button id="btn-settings" class="action-btn" title="王國政務（稅率／年鑑／存檔）與系統設定"></button>
+        <button id="btn-hud-update" class="action-btn update-pill hidden" title="有新版本可更新"></button>
       </div>
     </header>
 
     <!-- Fixed Single-Line Dedicated Message Bar + Hotspot Quick-Jump Pill -->
     <div id="msg-row">
       <button id="msg-bar" type="button" class="msg-bar msg-info" title="點擊展開歷史城鎮日誌">
-        <span id="msg-bar-icon">📜</span>
+        <span id="msg-bar-icon"></span>
         <span id="msg-bar-text">歡迎來到中世紀小鎮！</span>
         <span class="msg-bar-hint">日誌 ▾</span>
       </button>
       <button id="btn-hotspots" type="button" class="hotspot-pill" title="巡檢失火、受損、老化或卡料建築">
-        <span id="icon-hotspot">⚠️</span> <strong id="hotspot-count">0</strong>
+        <span id="icon-hotspot"></span> <strong id="hotspot-count">0</strong>
       </button>
     </div>
 
@@ -132,12 +132,12 @@
       <div id="cam-controls">
         <button id="btn-zoom-in" class="cam-btn" title="放大">＋</button>
         <button id="btn-zoom-out" class="cam-btn" title="縮小">－</button>
-        <button id="btn-center" class="cam-btn" title="回到小鎮中心">🎯</button>
+        <button id="btn-center" class="cam-btn" title="回到小鎮中心"></button>
       </div>
 
       <div id="minimap-wrap">
         <button id="btn-minimap-toggle" type="button" class="minimap-head" title="收合/展開小地圖">
-          <span style="display:inline-flex;align-items:center;gap:4px"><span id="icon-minimap">🗺️</span> 小地圖</span>
+          <span style="display:inline-flex;align-items:center;gap:4px"><span id="icon-minimap"></span> 小地圖</span>
           <span id="minimap-toggle-arrow">▾</span>
         </button>
         <canvas id="minimap-canvas" width="104" height="104"></canvas>
@@ -161,16 +161,16 @@
     <nav id="build-dock-wrap">
       <div id="mode-banner" class="hidden">
         <span id="mode-banner-text">建造模式</span>
-        <button id="btn-road-brush-mode" class="btn-small hidden" title="切換單指拖曳拉線或移動地圖">✋ 移圖模式</button>
+        <button id="btn-road-brush-mode" class="btn-small hidden" title="切換單指拖曳拉線或移動地圖">移圖模式</button>
         <div id="nudge-group" class="nudge-group hidden" title="微調一格位置">
           <button id="btn-nudge-ul" class="nudge-btn" title="往左上移一格">↖</button>
           <button id="btn-nudge-ur" class="nudge-btn" title="往右上移一格">↗</button>
           <button id="btn-nudge-dl" class="nudge-btn" title="往左下移一格">↙</button>
           <button id="btn-nudge-dr" class="nudge-btn" title="往右下移一格">↘</button>
         </div>
-        <button id="btn-continuous-build" class="btn-small hidden" title="連續放置同種建築">📌 連建:關</button>
-        <button id="btn-confirm-mode" class="btn-small btn-primary hidden">✅ 確認</button>
-        <button id="btn-reset-mode" class="btn-small hidden">🔄 重設</button>
+        <button id="btn-continuous-build" class="btn-small hidden" title="連續放置同種建築">連建:關</button>
+        <button id="btn-confirm-mode" class="btn-small btn-primary hidden">✓ 確認</button>
+        <button id="btn-reset-mode" class="btn-small hidden"><span id="icon-reset-mode"></span> 重設</button>
         <button id="btn-cancel-mode" class="btn-small">取消</button>
       </div>
       <div id="build-dock" class="build-quick-bar"></div>

@@ -798,6 +798,8 @@ export interface CharterState {
   reliefSuspended?: boolean;
 }
 
+export type TerrainGridMode = 'build_only' | 'always' | 'off';
+
 export interface GameState {
   schemaVersion: number;
   townName: string;

@@ -20,17 +20,29 @@ import { IsoSortable, sortIsometricItems } from '../world/IsoSort';
 import { BUILDINGS } from '../simulation/ResourceDef';
 import {
   getFireProtectionRadius,
-  hasAllSiteMaterials,
   isRoadBuildingType,
 } from '../simulation/BuildingSystem';
 import { getWatchtowerRange } from '../simulation/DefenseSystem';
 import { Camera2D } from './Camera2D';
-import { TerrainCache } from './TerrainCache';
+import { TerrainCache, TerrainGridMode } from './TerrainCache';
 import { SpriteBank } from './SpriteBank';
 import { drawBakedSprite } from './sprites/SpritePrimitives';
 import { IsoParticles } from './IsoParticles';
+import { drawBuildingLiveAnimation } from './IsoBuildingAnim';
+import {
+  computeDaylightAtmosphere,
+  drawScreenAtmosphereTint,
+  drawWaterSparkles,
+} from './IsoAtmosphere';
+import {
+  drawBuildingOperationalBadges,
+  drawConstructionOverlay,
+  drawFireStatusBar,
+  drawTownieOverheadBadge,
+} from './IsoStatusBadges';
 import {
   BuildPreviewState,
+  drawBuildAlignmentGrid,
   drawBuildingPlacementPreview,
   drawFootprintBorder,
   drawProtectionRadius,
@@ -40,7 +52,7 @@ import {
   drawTileOutline,
 } from './IsoOverlays';
 
-export type { BuildPreviewState };
+export type { BuildPreviewState, TerrainGridMode };
 
 interface RenderableItem extends IsoSortable {
   draw: (ctx: CanvasRenderingContext2D) => void;
@@ -53,6 +65,8 @@ export class IsoRenderer {
   private timeSec = 0;
   private powerSaver = false;
   private seasonFxEnabled = true;
+  private terrainGridMode: TerrainGridMode = 'build_only';
+  private daylightFxEnabled = true;
   private cachedBgW = -1;
   private cachedBgH = -1;
   private cachedBgGrad: CanvasGradient | null = null;
@@ -109,6 +123,15 @@ export class IsoRenderer {
     if (!enabled) {
       this.particles.clearWeather();
     }
+  }
+
+  setTerrainGridMode(mode: TerrainGridMode): void {
+    this.terrainGridMode = mode;
+    this.terrainCache.setShowAlwaysGrid(mode === 'always');
+  }
+
+  setDaylightFxEnabled(enabled: boolean): void {
+    this.daylightFxEnabled = enabled;
   }
 
   markTerrainDirty(gx?: number, gy?: number): void {
@@ -229,6 +252,12 @@ export class IsoRenderer {
     const minGy = Math.max(0, Math.min(gTL.y, gTR.y, gBL.y, gBR.y) - 3);
     const maxGy = Math.min(state.mapSize - 1, Math.max(gTL.y, gTR.y, gBL.y, gBR.y) + 3);
 
+    const atmo = computeDaylightAtmosphere(
+      state.dayProgress ?? 0.3,
+      this.daylightFxEnabled,
+      this.powerSaver
+    );
+
     // 2. Blit Offscreen Chunked Micro-Pixel Terrain Cache (with 2.8s smooth seasonal cross-fade)
     this.terrainCache.renderToContext(
       ctx,
@@ -237,6 +266,17 @@ export class IsoRenderer {
       !this.powerSaver && this.seasonFxEnabled,
       { minWX, maxWX, minWY, maxWY }
     );
+
+    // 2.2 Gentle animated water sparkles in close-up LOD
+    if (lod === 'full' && !this.powerSaver) {
+      drawWaterSparkles(ctx, state, minGx, maxGx, minGy, maxGy, this.timeSec);
+    }
+
+    // 2.3 Build-mode local soft alignment grid (when grid mode is 'build_only')
+    if (toolMode.kind === 'build' && this.terrainGridMode === 'build_only') {
+      const gridCenter = preview.roadCursor ?? preview.buildingAnchor ?? hoverTile;
+      drawBuildAlignmentGrid(ctx, state, gridCenter, 5);
+    }
 
     // 2.5 Highlight matching mineral veins or shoreline tiles during specialized placement preview
     if (toolMode.kind === 'build') {
@@ -354,8 +394,7 @@ export class IsoRenderer {
       }
     }
 
-    // Buildings (pre-baked Hi-Bit sprites -> 1 drawImage per building!)
-    const windmillFrame = Math.floor(this.timeSec * 2.5) % 2;
+    // Buildings (pre-baked 2x HD sprites + continuous 60 FPS animations & live artisans)
     const fountainFrame = Math.floor(this.timeSec * 3.2) % 2;
     const flameFrame = Math.floor(this.timeSec * 6) % 2;
     if (
@@ -396,8 +435,8 @@ export class IsoRenderer {
           (wallTileSet.has(((b.x - 1) << 10) | b.y) ? 8 : 0);
         sprite = this.sprites.getWall(b.type === 'stone_wall' ? 'stone_wall' : 'palisade', mask);
       } else {
-        const anim = b.type === 'stone_fountain' ? fountainFrame : b.isWorking ? windmillFrame : 0;
-        sprite = this.sprites.getBuilding(b.type, b.isWorking, anim);
+        const anim = b.type === 'stone_fountain' ? fountainFrame : 0;
+        sprite = this.sprites.getBuildingLive(b.type, b.isWorking, anim);
       }
       if (!sprite) continue;
       const bDef = BUILDINGS[b.type];
@@ -431,6 +470,18 @@ export class IsoRenderer {
         );
       }
 
+      const emitsEveningGlow =
+        atmo.isEveningOrNight &&
+        (b.type === 'cottage' ||
+          b.type === 'townhouse' ||
+          b.type === 'manor_house' ||
+          b.type === 'tavern' ||
+          b.type === 'town_hall' ||
+          b.type === 'mountain_beacon' ||
+          b.type === 'blacksmith' ||
+          b.type === 'smelter' ||
+          b.type === 'bakery');
+
       items.push({
         minX: b.x,
         maxX: b.x + b.width,
@@ -441,12 +492,15 @@ export class IsoRenderer {
           if (selected) {
             drawFootprintBorder(ctx2, b.x, b.y, b.width, b.height, '#fde047');
           }
-          if (b.isConstructed && bDef.emitsWarmGlow && glowSprite) {
+          if (b.isConstructed && (bDef.emitsWarmGlow || emitsEveningGlow) && glowSprite) {
             const gCenter = gridCenterToWorld(b.x + b.width * 0.5 - 0.5, b.y + b.height * 0.5 - 0.5);
-            const pulse = 0.22 + Math.sin(this.timeSec * 2.6 + b.x * 1.7 + b.y * 2.3) * 0.04;
-            const radius = b.type === 'banner_arch' ? 38 : 30;
+            const baseAlpha = bDef.emitsWarmGlow
+              ? Math.max(0.22, atmo.warmGlowFactor * 0.9)
+              : atmo.warmGlowFactor * 0.55;
+            const pulse = baseAlpha + Math.sin(this.timeSec * 2.6 + b.x * 1.7 + b.y * 2.3) * 0.04;
+            const radius = b.type === 'banner_arch' || b.width >= 2 ? 38 : 30;
             ctx2.save();
-            ctx2.globalAlpha = pulse;
+            ctx2.globalAlpha = Math.min(0.62, pulse);
             ctx2.drawImage(
               glowSprite,
               Math.round(gCenter.x - radius),
@@ -472,26 +526,12 @@ export class IsoRenderer {
           }
 
           if (!b.isConstructed) {
-            const barW = 42;
-            const bx = Math.round(anchor.x - barW * 0.5);
-            const by = Math.round(anchor.y - 28);
-            const ready = hasAllSiteMaterials(b);
-            ctx2.fillStyle = '#1f140c';
-            ctx2.fillRect(bx, by, barW, 6);
-            ctx2.fillStyle = ready ? '#38bdf8' : '#fbbf24';
-            ctx2.fillRect(bx + 1, by + 1, Math.round((barW - 2) * b.constructionProgress), 4);
-            if (lod === 'full') {
-              ctx2.fillStyle = ready ? '#e0f2fe' : '#fef08a';
-              ctx2.font = 'bold 9px system-ui, sans-serif';
-              ctx2.textAlign = 'center';
-              ctx2.fillText(
-                ready ? `🏗️ ${Math.floor(b.constructionProgress * 100)}%` : '📦 待料',
-                Math.round(anchor.x),
-                Math.round(by - 3)
-              );
-            }
+            drawConstructionOverlay(ctx2, b, anchor.x, anchor.y, lod === 'full');
             return;
           }
+
+          // Continuous structural animations (windmill sails, waterwheel, beacon) + working artisans
+          drawBuildingLiveAnimation(ctx2, b, anchor.x, anchor.y, this.timeSec, lod, this.powerSaver);
 
           if (b.isOnFire) {
             const flame = this.sprites.getFireFlame(flameFrame);
@@ -501,134 +541,11 @@ export class IsoRenderer {
               const flame2 = this.sprites.getFireFlame((flameFrame + 1) % 2);
               drawBakedSprite(ctx2, flame2, fCenter.x + 12, fCenter.y + 2);
             }
-            const barW = 38;
-            const bx = Math.round(anchor.x - barW * 0.5);
-            const by = Math.round(anchor.y - 38);
-            ctx2.fillStyle = '#1f140c';
-            ctx2.fillRect(bx, by, barW, 6);
-            ctx2.fillStyle = '#ef4444';
-            ctx2.fillRect(
-              bx + 1,
-              by + 1,
-              Math.round(((barW - 2) * Math.min(100, b.fireProgress ?? 0)) / 100),
-              4
-            );
-            if (lod === 'full') {
-              ctx2.fillStyle = '#fecaca';
-              ctx2.font = 'bold 9px system-ui, sans-serif';
-              ctx2.textAlign = 'center';
-              ctx2.fillText('🔥 失火', Math.round(anchor.x), Math.round(by - 3));
-            }
+            drawFireStatusBar(ctx2, b, anchor.x, anchor.y, lod === 'full');
             return;
           }
 
-          if (b.isDamaged) {
-            if (lod !== 'overview') {
-              const barW = 46;
-              const bx = Math.round(anchor.x - barW * 0.5);
-              const by = Math.round(anchor.y - 38);
-              ctx2.fillStyle = 'rgba(124, 45, 18, 0.92)';
-              ctx2.fillRect(bx, by, barW, 13);
-              if (lod === 'full') {
-                ctx2.fillStyle = '#fed7aa';
-                ctx2.font = 'bold 9px system-ui, sans-serif';
-                ctx2.textAlign = 'center';
-                ctx2.fillText(
-                  (b.repairProgress ?? 0) > 0 ? `🛠️ ${Math.floor(b.repairProgress ?? 0)}%` : '🛠️ 受損待修',
-                  Math.round(anchor.x),
-                  Math.round(by + 10)
-                );
-              }
-            }
-            return;
-          }
-
-          if (b.isUpgrading) {
-            const barW = 44;
-            const bx = Math.round(anchor.x - barW * 0.5);
-            const by = Math.round(anchor.y - 38);
-            const ready = hasAllSiteMaterials(b);
-            ctx2.fillStyle = '#1f140c';
-            ctx2.fillRect(bx, by, barW, 6);
-            ctx2.fillStyle = ready ? '#a855f7' : '#fbbf24';
-            ctx2.fillRect(
-              bx + 1,
-              by + 1,
-              Math.round((barW - 2) * (b.upgradeProgress ?? 0)),
-              4
-            );
-            if (lod === 'full') {
-              ctx2.fillStyle = '#e9d5ff';
-              ctx2.font = 'bold 9px system-ui, sans-serif';
-              ctx2.textAlign = 'center';
-              ctx2.fillText(
-                ready ? `⬆️ ${Math.floor((b.upgradeProgress ?? 0) * 100)}%` : '⬆️ 待料',
-                Math.round(anchor.x),
-                Math.round(by - 3)
-              );
-            }
-            return;
-          }
-
-          if (lod === 'full') {
-            if ((b.level ?? 1) > 1) {
-              const lvl = b.level ?? 2;
-              const stars = lvl >= 3 ? '★★' : '★';
-              const badgeW = lvl >= 3 ? 34 : 28;
-              ctx2.fillStyle = lvl >= 3 ? 'rgba(92, 45, 12, 0.92)' : 'rgba(36, 22, 10, 0.88)';
-              ctx2.fillRect(Math.round(anchor.x + 10), Math.round(anchor.y - 35), badgeW, 12);
-              ctx2.strokeStyle = lvl >= 3 ? '#facc15' : '#ca8a04';
-              ctx2.lineWidth = 1;
-              ctx2.strokeRect(Math.round(anchor.x + 10.5), Math.round(anchor.y - 34.5), badgeW - 1, 11);
-              ctx2.fillStyle = '#fde047';
-              ctx2.font = 'bold 8px system-ui, sans-serif';
-              ctx2.textAlign = 'center';
-              ctx2.fillText(
-                `${stars}Lv${lvl}`,
-                Math.round(anchor.x + 10 + badgeW * 0.5),
-                Math.round(anchor.y - 26)
-              );
-            }
-            if (cond < 45) {
-              ctx2.fillStyle = cond < 20 ? 'rgba(153, 27, 27, 0.9)' : 'rgba(146, 64, 14, 0.9)';
-              ctx2.fillRect(Math.round(anchor.x - 24), Math.round(anchor.y - 38), 22, 11);
-              ctx2.fillStyle = '#fef3c7';
-              ctx2.font = 'bold 8px system-ui, sans-serif';
-              ctx2.textAlign = 'center';
-              ctx2.fillText(cond < 20 ? '🏚️危' : '⚠️舊', Math.round(anchor.x - 13), Math.round(anchor.y - 29.5));
-            }
-            if ((b.targetWorkers ?? 1) === 0 && BUILDINGS[b.type].workersNeeded > 0) {
-              ctx2.fillStyle = 'rgba(120, 30, 30, 0.88)';
-              ctx2.fillRect(Math.round(anchor.x - 10), Math.round(anchor.y - 38), 20, 12);
-              ctx2.fillStyle = '#fecaca';
-              ctx2.font = 'bold 9px system-ui, sans-serif';
-              ctx2.textAlign = 'center';
-              ctx2.fillText('⏸', Math.round(anchor.x), Math.round(anchor.y - 29));
-            }
-            if (isWallBuildingType(b.type) && b.wallMaxHp && (b.wallHp ?? b.wallMaxHp) < b.wallMaxHp) {
-              const barW = 24;
-              const bx = Math.round(anchor.x - barW * 0.5);
-              const by = Math.round(anchor.y - 24);
-              ctx2.fillStyle = '#1f140c';
-              ctx2.fillRect(bx, by, barW, 4);
-              ctx2.fillStyle = '#93c5fd';
-              ctx2.fillRect(
-                bx + 1,
-                by + 1,
-                Math.round(((barW - 2) * Math.max(0, b.wallHp ?? 0)) / b.wallMaxHp),
-                2
-              );
-            }
-            if (b.isWorking && b.productionProgress > 0) {
-              const barW = 34;
-              const bx = Math.round(anchor.x - barW * 0.5);
-              const by = Math.round(anchor.y - 34);
-              ctx2.fillStyle = '#1f140c';
-              ctx2.fillRect(bx, by, barW, 5);
-              ctx2.fillStyle = '#facc15';
-              ctx2.fillRect(bx + 1, by + 1, Math.round((barW - 2) * b.productionProgress), 3);
-            }
-          }
+          drawBuildingOperationalBadges(ctx2, b, anchor.x, anchor.y, lod);
         },
       });
     }
@@ -680,14 +597,8 @@ export class IsoRenderer {
               if (t.carrying) {
                 const bundle = this.sprites.getBundle(t.carrying.resource);
                 drawBakedSprite(ctx2, bundle, px, py - 18 - (stepFrame === 1 ? 1 : 0));
-              } else if (t.isSick) {
-                ctx2.font = '9px system-ui, sans-serif';
-                ctx2.textAlign = 'center';
-                ctx2.fillText('🤒', px, py - 21);
-              } else if (t.state === 'LEISURING') {
-                ctx2.font = '9px system-ui, sans-serif';
-                ctx2.textAlign = 'center';
-                ctx2.fillText('🍻', px, py - 21);
+              } else {
+                drawTownieOverheadBadge(ctx2, t, px, py);
               }
             }
           },
@@ -816,7 +727,8 @@ export class IsoRenderer {
 
     ctx.restore();
 
-    // 7. Screen-space seasonal atmosphere particles
+    // 7. Subtle diurnal atmosphere tint + screen-space seasonal weather particles
+    drawScreenAtmosphereTint(ctx, canvasW, canvasH, atmo);
     this.particles.drawScreenSpace(ctx, this.powerSaver, this.seasonFxEnabled);
   }
 

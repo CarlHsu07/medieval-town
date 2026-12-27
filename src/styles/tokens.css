@@ -137,6 +137,9 @@ body {
 }
 
 .setup-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   font-size: 12px;
   font-weight: 700;
   color: var(--gold);
@@ -167,6 +170,9 @@ body {
 }
 
 .setup-dice-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 6px 10px;
   border-radius: 8px;
   border: 1px solid var(--oak-border);
@@ -193,6 +199,10 @@ body {
 }
 
 .setup-opt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   padding: 7px 6px;
   border-radius: 8px;
   border: 1px solid var(--oak-border);
@@ -210,6 +220,10 @@ body {
 }
 
 .home-start-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   width: 100%;
   margin-top: 10px;
   padding: 10px;
@@ -230,6 +244,10 @@ body {
 }
 
 .home-sub-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   padding: 8px 4px;
   border-radius: 8px;
   border: 1px solid var(--oak-border);

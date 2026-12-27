@@ -175,8 +175,9 @@ export class SpriteBank {
     this.buildings.set('smelter_work', bakeSmelter(true));
     this.buildings.set('pottery_kiln_idle', bakePotteryKiln(false));
     this.buildings.set('pottery_kiln_work', bakePotteryKiln(true));
-    this.buildings.set('windmill_0', bakeWindmill(0));
-    this.buildings.set('windmill_1', bakeWindmill(1));
+    this.buildings.set('windmill_0', bakeWindmill(0, true));
+    this.buildings.set('windmill_1', bakeWindmill(1, true));
+    this.buildings.set('windmill_body', bakeWindmill(0, false));
     this.buildings.set('brewery', bakeBrewery());
     this.buildings.set('weaver', bakeWeaver());
     this.buildings.set('tailor', bakeTailor());
@@ -194,7 +195,8 @@ export class SpriteBank {
     this.buildings.set('market', bakeMarket());
     this.buildings.set('trading_post', bakeTradingPost());
     this.buildings.set('river_dock', bakeRiverDock());
-    this.buildings.set('wind_pump', bakeWindPump());
+    this.buildings.set('wind_pump', bakeWindPump(true));
+    this.buildings.set('wind_pump_body', bakeWindPump(false));
     this.buildings.set('church', bakeChurch());
     this.buildings.set('festival_pillar', bakeFestivalPillar());
     this.buildings.set('grand_plaza', bakeGrandPlaza());
@@ -210,7 +212,8 @@ export class SpriteBank {
     this.buildings.set('gatehouse', bakeGatehouse());
     this.buildings.set('barracks', bakeBarracks());
     this.buildings.set('watchtower', bakeWatchtower());
-    this.buildings.set('mountain_beacon', bakeMountainBeacon());
+    this.buildings.set('mountain_beacon', bakeMountainBeacon(true));
+    this.buildings.set('mountain_beacon_body', bakeMountainBeacon(false));
     this.buildings.set('border_outpost', bakeBorderOutpost());
     this.buildings.set('flower_bed', bakeFlowerBed());
     this.buildings.set('hedge', bakeHedge());
@@ -289,6 +292,18 @@ export class SpriteBank {
       return this.buildings.get(`stone_fountain_${animFrame % 2}`) ?? null;
     }
     return this.buildings.get(type) ?? null;
+  }
+
+  /**
+   * Returns the building sprite optimized for live world rendering (omitting static sails/wheel/flame
+   * on structures animated continuously at 60 FPS by IsoBuildingAnim).
+   */
+  getBuildingLive(type: BuildingType, isWorking: boolean, animFrame = 0): BakedSprite | null {
+    this.ensureBaked();
+    if (type === 'windmill') return this.buildings.get('windmill_body') ?? null;
+    if (type === 'wind_pump') return this.buildings.get('wind_pump_body') ?? null;
+    if (type === 'mountain_beacon') return this.buildings.get('mountain_beacon_body') ?? null;
+    return this.getBuilding(type, isWorking, animFrame);
   }
 
   getTree(variant: number, health: number, season: SeasonType = 'spring'): BakedSprite {
