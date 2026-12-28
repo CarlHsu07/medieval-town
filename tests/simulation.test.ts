@@ -2306,6 +2306,7 @@ import './v40_art_and_controls.test';
 import './v41_building_art.test';
 import './v42_full_hd_world.test';
 import './v43_roads_anim_and_atmosphere.test';
+import './v44_building_level_evolution.test';
 
 
 

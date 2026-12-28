@@ -1,8 +1,9 @@
-import { RaiderClass, SoldierClass } from '../../core/types';
+import { BuildingLevel, RaiderClass, SoldierClass } from '../../core/types';
 import { BakedSprite, makeHdCanvas } from './SpritePrimitives';
 import {
   drawArcheryTarget,
   drawBarrelCluster,
+  drawConicalTower,
   drawCourtyardFence,
   drawHdBox,
   drawHdDoor,
@@ -24,7 +25,6 @@ function drawHdStake(
 ): void {
   const [px, py] = pt(ax, ay, sx, sy, elev);
   ctx.save();
-  // Pointed sharpened timber stake
   poly(ctx, [
     [px - 2.3, py + 1],
     [px - 2.3, py - 4],
@@ -34,7 +34,6 @@ function drawHdStake(
   ]);
   ctx.fillStyle = '#9c6838';
   ctx.fill();
-  // Shaded right half of stake
   poly(ctx, [
     [px, py + 1],
     [px, py - 8.5],
@@ -43,7 +42,6 @@ function drawHdStake(
   ]);
   ctx.fillStyle = '#6b4320';
   ctx.fill();
-  // Pale sharpened wood bevel tip
   poly(ctx, [
     [px - 1.4, py - 4.5],
     [px, py - 8.2],
@@ -121,27 +119,32 @@ export function bakePalisade(mask = 0): BakedSprite {
 /**
  * 4-bit cardinal neighbor mask: N (y-1)=1, E (x+1)=2, S (y+1)=4, W (x-1)=8
  */
-export function bakeStoneWall(mask = 0): BakedSprite {
-  const hd = makeHdCanvas(84, 86, 42, 46);
+export function bakeStoneWall(mask = 0, level: BuildingLevel = 1): BakedSprite {
+  const hd = makeHdCanvas(84, 96, 42, 54);
   const { ctx, ax, ay } = hd;
   drawHdGroundPad(ctx, ax, ay, 1, 1, '#7c766e', '#5e5952');
 
+  const wallH = level === 1 ? 18 : level === 2 ? 22 : 26;
+  const wallStyle = level === 3 ? 'dark_stone' : 'stone';
+  const topTint = level === 3 ? '#b5b0a6' : '#c2b9aa';
+  const merlonH = level === 3 ? 6.5 : 5.5;
+
   if (mask & 1) {
-    drawHdBox(ctx, ax, ay, 0.16, 0.0, 0.68, 0.28, 0, 20, 'stone', '#c2b9aa');
+    drawHdBox(ctx, ax, ay, 0.16, 0.0, 0.68, 0.28, 0, wallH, wallStyle, topTint);
   }
   if (mask & 8) {
-    drawHdBox(ctx, ax, ay, 0.0, 0.16, 0.28, 0.68, 0, 20, 'stone', '#c2b9aa');
+    drawHdBox(ctx, ax, ay, 0.0, 0.16, 0.28, 0.68, 0, wallH, wallStyle, topTint);
   }
 
   const cOff = mask === 0 ? 0.08 : 0.12;
   const cSize = mask === 0 ? 0.84 : 0.76;
-  drawHdBox(ctx, ax, ay, cOff, cOff, cSize, cSize, 0, 20, 'stone', '#c2b9aa');
+  drawHdBox(ctx, ax, ay, cOff, cOff, cSize, cSize, 0, wallH, wallStyle, topTint);
 
   if (mask & 2) {
-    drawHdBox(ctx, ax, ay, 0.72, 0.16, 0.28, 0.68, 0, 20, 'stone', '#c2b9aa');
+    drawHdBox(ctx, ax, ay, 0.72, 0.16, 0.28, 0.68, 0, wallH, wallStyle, topTint);
   }
   if (mask & 4) {
-    drawHdBox(ctx, ax, ay, 0.16, 0.72, 0.68, 0.28, 0, 20, 'stone', '#c2b9aa');
+    drawHdBox(ctx, ax, ay, 0.16, 0.72, 0.68, 0.28, 0, wallH, wallStyle, topTint);
   }
 
   // Dressed limestone battlement merlons
@@ -152,49 +155,56 @@ export function bakeStoneWall(mask = 0): BakedSprite {
       [0.1, 0.68],
       [0.68, 0.68],
     ] as [number, number][]) {
-      drawHdBox(ctx, ax, ay, mx, my, 0.22, 0.22, 20, 5.5, 'stone', '#dfd8cc');
+      drawHdBox(ctx, ax, ay, mx, my, 0.22, 0.22, wallH, merlonH, 'stone', '#dfd8cc');
     }
   } else {
     if (!(mask & 1) && !(mask & 8)) {
-      drawHdBox(ctx, ax, ay, 0.12, 0.12, 0.22, 0.22, 20, 5.5, 'stone', '#dfd8cc');
+      drawHdBox(ctx, ax, ay, 0.12, 0.12, 0.22, 0.22, wallH, merlonH, 'stone', '#dfd8cc');
     }
     if (!(mask & 1) && !(mask & 2)) {
-      drawHdBox(ctx, ax, ay, 0.66, 0.12, 0.22, 0.22, 20, 5.5, 'stone', '#dfd8cc');
+      drawHdBox(ctx, ax, ay, 0.66, 0.12, 0.22, 0.22, wallH, merlonH, 'stone', '#dfd8cc');
     }
     if (!(mask & 4) && !(mask & 8)) {
-      drawHdBox(ctx, ax, ay, 0.12, 0.66, 0.22, 0.22, 20, 5.5, 'stone', '#dfd8cc');
+      drawHdBox(ctx, ax, ay, 0.12, 0.66, 0.22, 0.22, wallH, merlonH, 'stone', '#dfd8cc');
     }
     if (!(mask & 4) && !(mask & 2)) {
-      drawHdBox(ctx, ax, ay, 0.66, 0.66, 0.22, 0.22, 20, 5.5, 'stone', '#dfd8cc');
+      drawHdBox(ctx, ax, ay, 0.66, 0.66, 0.22, 0.22, wallH, merlonH, 'stone', '#dfd8cc');
     }
     if (mask & 1 && mask & 4 && !(mask & 2) && !(mask & 8)) {
-      drawHdBox(ctx, ax, ay, 0.14, 0.36, 0.18, 0.28, 20, 4.5, 'stone', '#dfd8cc');
-      drawHdBox(ctx, ax, ay, 0.68, 0.36, 0.18, 0.28, 20, 4.5, 'stone', '#dfd8cc');
+      drawHdBox(ctx, ax, ay, 0.14, 0.36, 0.18, 0.28, wallH, merlonH - 1, 'stone', '#dfd8cc');
+      drawHdBox(ctx, ax, ay, 0.68, 0.36, 0.18, 0.28, wallH, merlonH - 1, 'stone', '#dfd8cc');
     } else if (mask & 2 && mask & 8 && !(mask & 1) && !(mask & 4)) {
-      drawHdBox(ctx, ax, ay, 0.36, 0.14, 0.28, 0.18, 20, 4.5, 'stone', '#dfd8cc');
-      drawHdBox(ctx, ax, ay, 0.36, 0.68, 0.28, 0.18, 20, 4.5, 'stone', '#dfd8cc');
+      drawHdBox(ctx, ax, ay, 0.36, 0.14, 0.28, 0.18, wallH, merlonH - 1, 'stone', '#dfd8cc');
+      drawHdBox(ctx, ax, ay, 0.36, 0.68, 0.28, 0.18, wallH, merlonH - 1, 'stone', '#dfd8cc');
     }
   }
+
+  // Lv.3 corner bastion pennant on isolated or corner walls
+  if (level === 3 && (mask === 0 || (mask !== 5 && mask !== 10))) {
+    const [fx, fy] = pt(ax, ay, 0.5, 0.5, wallH + 4);
+    drawPennantBanner(ctx, fx, fy, 10, '#991b1b', '#facc15');
+  }
+
   return hd.finish();
 }
 
-export function bakeGatehouse(): BakedSprite {
-  const hd = makeHdCanvas(92, 98, 46, 56);
+export function bakeGatehouse(level: BuildingLevel = 1): BakedSprite {
+  const hd = makeHdCanvas(92, 112, 46, 68);
   const { ctx, ax, ay } = hd;
   drawHdGroundPad(ctx, ax, ay, 1, 1, '#9c9488', '#787166', undefined, true);
 
-  // Twin flanking fortified stone gate pillars + overhead vaulted gatehouse battlement
-  drawHdBox(ctx, ax, ay, 0.06, 0.08, 0.28, 0.84, 0, 24, 'stone');
-  drawHdBox(ctx, ax, ay, 0.66, 0.08, 0.28, 0.84, 0, 24, 'stone');
-  drawHdBox(ctx, ax, ay, 0.06, 0.08, 0.88, 0.84, 16, 11, 'stone', '#cfc7b9');
-  // Crenellated corner merlons atop gatehouse
+  const gateH = level === 1 ? 22 : level === 2 ? 27 : 32;
+  const style = level === 3 ? 'dark_stone' : 'stone';
+  drawHdBox(ctx, ax, ay, 0.06, 0.08, 0.28, 0.84, 0, gateH - 2, style);
+  drawHdBox(ctx, ax, ay, 0.66, 0.08, 0.28, 0.84, 0, gateH - 2, style);
+  drawHdBox(ctx, ax, ay, 0.06, 0.08, 0.88, 0.84, 15, gateH - 15, style, '#cfc7b9');
   for (const [mx, my] of [
     [0.08, 0.1],
     [0.7, 0.1],
     [0.08, 0.7],
     [0.7, 0.7],
   ] as [number, number][]) {
-    drawHdBox(ctx, ax, ay, mx, my, 0.2, 0.2, 27, 4.5, 'stone', '#e3dcd0');
+    drawHdBox(ctx, ax, ay, mx, my, 0.2, 0.2, gateH, 4.5, 'stone', '#e3dcd0');
   }
 
   // Deep vaulted archway + raised iron portcullis grate
@@ -211,7 +221,6 @@ export function bakeGatehouse(): BakedSprite {
   ctx.fill();
   ctx.stroke();
 
-  // Iron portcullis bars & sharpened spikes
   ctx.strokeStyle = '#94a3b8';
   ctx.lineWidth = 1.1;
   for (const bx of [-4.5, -1.5, 1.5, 4.5]) {
@@ -228,38 +237,76 @@ export function bakeGatehouse(): BakedSprite {
   ctx.stroke();
   ctx.restore();
 
-  // Crimson & gold royal banner fluttering atop gatehouse
-  const [fx, fy] = pt(ax, ay, 0.5, 0.5, 29);
-  drawPennantBanner(ctx, fx, fy, 13, '#b91c1c', '#facc15');
+  if (level >= 2) {
+    const [fx, fy] = pt(ax, ay, 0.5, 0.5, gateH + 2);
+    drawPennantBanner(ctx, fx, fy, 13, '#b91c1c', '#facc15');
+  }
+  if (level === 3) {
+    drawConicalTower(ctx, ax, ay, 0.2, 0.24, gateH, 7.5, 4, 12, 'stone', 'blue');
+    drawConicalTower(ctx, ax, ay, 0.8, 0.24, gateH, 7.5, 4, 12, 'stone', 'blue');
+  }
 
   return hd.finish();
 }
 
-export function bakeBarracks(): BakedSprite {
-  const hd = makeHdCanvas(216, 206, 108, 98);
+export function bakeBarracks(level: BuildingLevel = 1): BakedSprite {
+  const hd = makeHdCanvas(220, 218, 110, 108);
   const { ctx, ax, ay } = hd;
-  drawHdGroundPad(ctx, ax, ay, 3, 3, '#b8a586', '#948265', undefined, true);
+  drawHdGroundPad(ctx, ax, ay, 3, 3, '#b8a586', '#948265', undefined, level >= 2);
 
-  // Main fortified stone-and-timber garrison hall (left-back wing)
-  drawHdBox(ctx, ax, ay, 0.16, 0.18, 1.54, 2.38, 0, 14, 'stone');
-  drawHdBox(ctx, ax, ay, 0.16, 0.18, 1.54, 2.38, 14, 13, 'timber');
-  drawHdGableRoof(ctx, ax, ay, 0.16, 0.18, 1.54, 2.38, 27, 17, 'red', 'timber', 'y');
+  // Main garrison hall scales up in material & height across Lv.1 -> Lv.2 -> Lv.3
+  const stoneH = level === 1 ? 8 : level === 2 ? 14 : 18;
+  const upperH = level === 1 ? 11 : level === 2 ? 13 : 15;
+  drawHdBox(ctx, ax, ay, 0.16, 0.18, 1.54, 2.38, 0, stoneH, level === 3 ? 'dark_stone' : 'stone');
+  drawHdBox(ctx, ax, ay, 0.16, 0.18, 1.54, 2.38, stoneH, upperH, level === 1 ? 'wood' : 'timber');
+  drawHdGableRoof(
+    ctx,
+    ax,
+    ay,
+    0.16,
+    0.18,
+    1.54,
+    2.38,
+    stoneH + upperH,
+    level === 3 ? 19 : 16,
+    level === 1 ? 'brown' : 'red',
+    'timber',
+    'y'
+  );
   drawHdDoor(ctx, ax, ay, 1.7, 1.65, 0, 10, 14, 'right', true, true);
-  drawHdWindow(ctx, ax, ay, 0.66, 2.56, 16, 7, 8, 'left', true);
-  drawHdWindow(ctx, ax, ay, 1.24, 2.56, 16, 7, 8, 'left', true);
+  drawHdWindow(ctx, ax, ay, 0.66, 2.56, stoneH + 3, 7, 8, 'left', true);
+  drawHdWindow(ctx, ax, ay, 1.24, 2.56, stoneH + 3, 7, 8, 'left', true);
 
-  // Command & armory watch wing (back-right)
-  drawHdBox(ctx, ax, ay, 1.68, 0.2, 1.06, 1.18, 0, 21, 'stone');
-  drawHdGableRoof(ctx, ax, ay, 1.68, 0.2, 1.06, 1.18, 21, 13, 'blue', 'stone', 'x');
+  // Command & armory watch wing
+  drawHdBox(ctx, ax, ay, 1.68, 0.2, 1.06, 1.18, 0, level === 3 ? 26 : 21, 'stone');
+  drawHdGableRoof(
+    ctx,
+    ax,
+    ay,
+    1.68,
+    0.2,
+    1.06,
+    1.18,
+    level === 3 ? 26 : 21,
+    13,
+    level === 1 ? 'slate' : 'blue',
+    'stone',
+    'x'
+  );
   drawHdDoor(ctx, ax, ay, 2.18, 1.38, 0, 8.5, 12, 'left', true, true);
 
-  // Training yard fence + two crisp bullseye archery targets + wooden sparring dummy + weapon barrel!
+  // Lv.3 Fortified cylindrical castle watch turret on north corner!
+  if (level === 3) {
+    drawConicalTower(ctx, ax, ay, 0.45, 0.45, 0, 13, 46, 20, 'dark_stone', 'blue', '#b91c1c');
+  }
+
   const [t1x, t1y] = pt(ax, ay, 2.18, 1.88, 0);
   drawArcheryTarget(ctx, t1x, t1y);
-  const [t2x, t2y] = pt(ax, ay, 2.54, 2.16, 0);
-  drawArcheryTarget(ctx, t2x, t2y);
+  if (level >= 2) {
+    const [t2x, t2y] = pt(ax, ay, 2.54, 2.16, 0);
+    drawArcheryTarget(ctx, t2x, t2y);
+  }
 
-  // Wooden T-shaped training sparring dummy in yard
   const [dx, dy] = pt(ax, ay, 1.92, 2.32, 0);
   ctx.strokeStyle = '#6c4220';
   ctx.lineWidth = 2.4;
@@ -279,46 +326,50 @@ export function bakeBarracks(): BakedSprite {
 
   const [bx, by] = pt(ax, ay, 2.34, 1.54, 0);
   drawBarrelCluster(ctx, bx, by, 2);
-
   drawCourtyardFence(ctx, ax, ay, 1.72, 1.44, 1.08, 1.34, true);
 
-  // Twin crimson & gold garrison war banners!
-  const [f1x, f1y] = pt(ax, ay, 0.92, 1.36, 44);
+  const [f1x, f1y] = pt(ax, ay, 0.92, 1.36, stoneH + upperH + 17);
   drawPennantBanner(ctx, f1x, f1y, 17, '#b91c1c', '#facc15');
-  const [f2x, f2y] = pt(ax, ay, 2.22, 0.78, 34);
-  drawPennantBanner(ctx, f2x, f2y, 14, '#1d4ed8', '#facc15');
+  if (level >= 2) {
+    const [f2x, f2y] = pt(ax, ay, 2.22, 0.78, level === 3 ? 39 : 34);
+    drawPennantBanner(ctx, f2x, f2y, 14, '#1d4ed8', '#facc15');
+  }
 
   return hd.finish();
 }
 
-export function bakeWatchtower(): BakedSprite {
-  const hd = makeHdCanvas(152, 168, 76, 92);
+export function bakeWatchtower(level: BuildingLevel = 1): BakedSprite {
+  const hd = makeHdCanvas(156, 186, 78, 108);
   const { ctx, ax, ay } = hd;
-  drawHdGroundPad(ctx, ax, ay, 2, 2, '#9c9282', '#7a7062', undefined, true);
+  drawHdGroundPad(ctx, ax, ay, 2, 2, '#9c9282', '#7a7062', undefined, level >= 2);
 
-  // Sturdy battered stone base + tall tapering stone watchtower shaft
-  drawHdBox(ctx, ax, ay, 0.24, 0.24, 1.46, 1.46, 0, 14, 'stone');
-  drawHdBox(ctx, ax, ay, 0.38, 0.38, 1.18, 1.18, 14, 26, 'stone');
+  const baseH = level === 1 ? 10 : level === 2 ? 14 : 16;
+  const shaftH = level === 1 ? 20 : level === 2 ? 26 : 34;
+  const style = level === 3 ? 'dark_stone' : 'stone';
+  drawHdBox(ctx, ax, ay, 0.24, 0.24, 1.46, 1.46, 0, baseH, style);
+  drawHdBox(ctx, ax, ay, 0.38, 0.38, 1.18, 1.18, baseH, shaftH, style);
   drawHdDoor(ctx, ax, ay, 0.96, 1.7, 0, 8.5, 12, 'left', true, true);
 
-  // Dark arrow-slit loopholes on tower shaft
+  const slitElev = baseH + shaftH * 0.45;
   for (const [gx, gy, elev] of [
-    [0.96, 1.56, 23],
-    [1.56, 0.96, 23],
+    [0.96, 1.56, slitElev],
+    [1.56, 0.96, slitElev],
   ] as [number, number, number][]) {
     const [sx, sy] = pt(ax, ay, gx, gy, elev);
     ctx.fillStyle = '#1b1410';
     ctx.fillRect(sx - 1.5, sy - 5, 3, 8);
   }
 
-  // Overhanging timber archer gallery + steep royal blue-slate roof + pennant!
-  drawHdBox(ctx, ax, ay, 0.26, 0.26, 1.42, 1.42, 40, 11, 'timber');
-  drawHdWindow(ctx, ax, ay, 0.68, 1.68, 43, 6.5, 5.5, 'left', true);
-  drawHdWindow(ctx, ax, ay, 1.24, 1.68, 43, 6.5, 5.5, 'left', true);
-  drawHdGableRoof(ctx, ax, ay, 0.26, 0.26, 1.42, 1.42, 51, 18, 'blue', 'timber', 'x');
+  const galZ = baseH + shaftH;
+  const galStyle = level === 1 ? 'wood' : level === 2 ? 'timber' : 'stone';
+  const roofStyle = level === 1 ? 'brown' : 'blue';
+  drawHdBox(ctx, ax, ay, 0.26, 0.26, 1.42, 1.42, galZ, 11, galStyle);
+  drawHdWindow(ctx, ax, ay, 0.68, 1.68, galZ + 3, 6.5, 5.5, 'left', true);
+  drawHdWindow(ctx, ax, ay, 1.24, 1.68, galZ + 3, 6.5, 5.5, 'left', true);
+  drawHdGableRoof(ctx, ax, ay, 0.26, 0.26, 1.42, 1.42, galZ + 11, level === 3 ? 21 : 17, roofStyle, galStyle, 'x');
 
-  const [fx, fy] = pt(ax, ay, 0.98, 0.98, 69);
-  drawPennantBanner(ctx, fx, fy, 14, '#1d4ed8', '#facc15');
+  const [fx, fy] = pt(ax, ay, 0.98, 0.98, galZ + (level === 3 ? 32 : 28));
+  drawPennantBanner(ctx, fx, fy, 14, level === 3 ? '#b91c1c' : '#1d4ed8', '#facc15');
 
   return hd.finish();
 }

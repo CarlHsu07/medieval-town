@@ -1,6 +1,6 @@
 # 《中世紀小鎮 Medieval Town》完整技術架構與開發指南 (Architecture & Developer Spec)
 
-> 本文件整併原設計文件與 `v1.0–v4.3.0` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
+> 本文件整併原設計文件與 `v1.0–v4.4.0` 完整工程架構、數值規格與更新藍圖，作為專案單一權威開發手冊（Single Source of Truth）。
 
 ---
 
@@ -9,10 +9,10 @@
 | 項目 | 說明 |
 | :--- | :--- |
 | **遊戲類型** | 2D 等角（2:1 Isometric）中世紀城鎮模擬經營與防衛遊戲 |
-| **技術架構** | Zero-Framework Vanilla **TypeScript**（`124` 檔全數 `< 900` 行、`0` 循環相依、`0` `any`、`0` 分層越界、嚴格 `noUnusedLocals/Parameters`）+ **HTML5 Canvas 2D** + **Vite 5**（PWA 多 chunk 分包 ＋ **10 大彈窗**動態按需載入與模組快取：`TradeModal` / `DefenseModal` / `SaveModal` / `BuildCatalogModal` / `ManualModal` / `ChartersModal` / `ResourcesModal` / `WorkforceModal` / `AlmanacModal` / `TaxModal`） |
-| **核心規模** | **80 種建築＋全自然林木／礦脈／村民／野生動物／兵種 100% 2× HD 超取樣實景繪畫統一畫風（`96×96` 高清 UI 實景縮圖、9 大目錄分類，含 4 座地貌特色建築與 6 種免老化裝飾造景）**、**兩階段無縫滿版道路與 4 鄰接自然水岸**、**草地網格三段設定開關（`build_only / always / off`）**、**60 FPS 風車／水車／烽火台連續動畫與 45+ 座運作工坊現場工作小人（`IsoBuildingAnim`）**、**動態晝夜微光氛圍（`IsoAtmosphere`，封頂 `alpha <= 0.24`）與向量狀態徽章（`IsoStatusBadges`）**、**47 種全手繪 SVG 物資與零 Emoji 首頁／HUD／Favicon**、**統一精準落點與反縮放大準心一筆畫道路／城牆鋪設**、**平滑縮放與 85ms 慣性鏡頭**、**領主典章（8 項永久解鎖、金條消耗出口）與城鎮政令（3 項互斥切換、2 天冷卻）**、**季節慶典三選一與工匠任職熟練度（⭐熟手 +8% / 👑匠師 +16%）**、**軍事城防系統**、**64–160 格 2× 擴展地形與局部區塊失效／分塊 LRU（`36` 塊上限）3 段 LOD 無濾鏡渲染**、單幀合併 HUD 刷新與小地圖離屏道路快取、電腦版鍵盤快捷鍵與金幣／糧食日淨趨勢、選配極簡效能浮標（FPS / tick ms）、軍事／工坊自取優先物流與雙崗位輪班、自家遠征商隊與河岸碼頭協同、六大民心維度、衛生堆肥與公共澡堂、4 大專屬倉儲池、倍增金庫容量與公職薪俸制度 |
-| **部署模式** | 1) PWA 靜態站台（`dist/` + `sw.js` + `version.json`，含 `vendor-firestore` / `vendor-firebase-core` / `game-sprites` ＋ 10 大懶載彈窗分包，主包 `~475 kB < 500 kB`）<br/>2) 單檔離線版（`dist-single/index.html` via `vite-plugin-singlefile`） |
-| **品質把關** | `135` 項無頭模擬整合測試（`43` 測試套件 `node:test`）、嚴格型別檢查（`tsc --noEmit` 含 `noUnusedLocals/Parameters` ＋ `npm run typecheck:tests`）、`0` 循環 / `0` `any` / `0` 分層越界靜態檢核、`390×844` 行動端＋`1440×900` 電腦端雙視口 Playwright E2E 驗證 |
+| **技術架構** | Zero-Framework Vanilla **TypeScript**（`125` 檔全數 `< 900` 行、`0` 循環相依、`0` `any`、`0` 分層越界、嚴格 `noUnusedLocals/Parameters`）+ **HTML5 Canvas 2D** + **Vite 5**（PWA 多 chunk 分包 ＋ **10 大彈窗**動態按需載入與模組快取：`TradeModal` / `DefenseModal` / `SaveModal` / `BuildCatalogModal` / `ManualModal` / `ChartersModal` / `ResourcesModal` / `WorkforceModal` / `AlmanacModal` / `TaxModal`） |
+| **核心規模** | **80 種建築＋全自然林木／礦脈／村民／野生動物／兵種 100% 2× HD 超取樣實景繪畫統一畫風（全可升級建築 Lv.1／Lv.2／Lv.3 按需三階視覺進化、23 座核心建築專屬三階幾何重繪與建材寫實初階木造民宅、`96×96` 等級同步 UI 實景縮圖、9 大目錄分類，含 4 座地貌特色建築與 6 種免老化裝飾造景）**、**三階段工地演進／升級木製鷹架／寫實受損裂紋／完整四季樹冠與冬雪屋頂／四類角色朝向翻轉與重貨推車實景**、**兩階段無縫滿版道路與 4 鄰接自然水岸**、**草地網格三段設定開關（`build_only / always / off`）**、**60 FPS 風車／水車／烽火台連續動畫與 45+ 座運作工坊現場工作小人（`IsoBuildingAnim`）**、**動態晝夜微光氛圍（`IsoAtmosphere`，封頂 `alpha <= 0.24`）與向量狀態徽章（`IsoStatusBadges`）**、**47 種全手繪 SVG 物資與零 Emoji 首頁／HUD／Favicon**、**統一精準落點與反縮放大準心一筆畫道路／城牆鋪設**、**平滑縮放與 85ms 慣性鏡頭**、**領主典章（8 項永久解鎖、金條消耗出口）與城鎮政令（3 項互斥切換、2 天冷卻）**、**季節慶典三選一與工匠任職熟練度（⭐熟手 +8% / 👑匠師 +16%）**、**軍事城防系統**、**64–160 格 2× 擴展地形與局部區塊失效／分塊 LRU（`36` 塊上限）3 段 LOD 無濾鏡渲染**、單幀合併 HUD 刷新與小地圖離屏道路快取、電腦版鍵盤快捷鍵與金幣／糧食日淨趨勢、選配極簡效能浮標（FPS / tick ms）、軍事／工坊自取優先物流與雙崗位輪班、自家遠征商隊與河岸碼頭協同、六大民心維度、衛生堆肥與公共澡堂、4 大專屬倉儲池、倍增金庫容量與公職薪俸制度 |
+| **部署模式** | 1) PWA 靜態站台（`dist/` + `sw.js` + `version.json`，含 `vendor-firestore` / `vendor-firebase-core` / `game-sprites` ＋ 10 大懶載彈窗分包，主包 `< 500 kB`）<br/>2) 單檔離線版（`dist-single/index.html` via `vite-plugin-singlefile`） |
+| **品質把關** | `139` 項無頭模擬整合測試（`44` 測試套件 `node:test`）、嚴格型別檢查（`tsc --noEmit` 含 `noUnusedLocals/Parameters` ＋ `npm run typecheck:tests`）、`0` 循環 / `0` `any` / `0` 分層越界靜態檢核、`390×844` 行動端＋`1440×900` 電腦端雙視口 Playwright E2E 驗證 |
 
 ---
 
@@ -30,13 +30,13 @@ medieval-town/
 │   ├── style.css               # 樣式匯入入口（@import ./styles/{tokens,hud,modals,responsive}.css）
 │   ├── styles/                 # 模組化 CSS 樣式（tokens.css / hud.css / modals.css 含 @starting-style 合成層無閃爍動畫 / responsive.css）
 │   ├── core/
-│   │   ├── types.ts            # 全域核心型別（80 建築、47 物資、raider_sapper、tenureDays、FestivalChoiceId、dailyGoldNetDelta、pathRetryTick、MapSize 64..160）
+│   │   ├── types.ts            # 全域核心型別（80 建築、47 物資、BuildingLevel 1|2|3、raider_sapper、tenureDays、FestivalChoiceId、dailyGoldNetDelta、pathRetryTick、MapSize 64..160）
 │   │   ├── MinHeap.ts          # 泛型二元最小堆（供 Pathfinder A* 與 IsoSort 拓樸深度排序共用）
 │   │   ├── GameLoop.ts         # 定時步長（dt）模擬循環、倍速控制（0×/1×/2×/3×）、省電模式節流與零 GC FPS/tick ms 統計
 │   │   ├── EventBus.ts         # 零 any 發布訂閱總線（快照迭代防回呼中途退訂漏發，支援局部 terrain:dirty { gx, gy, minimapOnly }）
 │   │   ├── MessageLog.ts       # 歷史日誌佇列與分類篩選（alert/economy/production/info）
 │   │   ├── UpdateManager.ts    # /version.json 自動與手動版本比對、SW SKIP_WAITING + controllerchange 同步重載
-│   │   └── version.ts          # APP_VERSION (4.0.0) 與玩家向更新亮點（APP_RELEASE_HIGHLIGHTS）
+│   │   └── version.ts          # APP_VERSION (4.4.0) 與玩家向更新亮點（APP_RELEASE_HIGHLIGHTS）
 │   ├── data/                   # 模組化靜態定義表（自 ResourceDef.ts 拆出）
 │   │   ├── svgIcons.ts         # 全套 47 組內嵌中世紀手繪物資圖示 SVG（零遺留裸 Emoji）
 │   │   ├── uiIcons.ts          # 首頁王國盾徽、頂部 HUD、快捷列與 9 大建造分類手繪中世紀 SVG

@@ -1,6 +1,7 @@
 import {
   ResourceType,
   SoldierClass,
+  clampBuildingLevel,
   isHousingBuildingType,
   isWallBuildingType,
 } from '../core/types';
@@ -546,7 +547,8 @@ export class InspectorPanel {
             .join(' ')
         : '';
 
-      const bThumb = this.deps.cb.getBuildingThumb?.(b.type) ?? null;
+      const bThumb =
+        this.deps.cb.getBuildingThumb?.(b.type, b.isConstructed ? clampBuildingLevel(b.level) : 1) ?? null;
       const headerThumbHtml = bThumb
         ? `<span class="insp-thumb-frame"><img class="insp-thumb" src="${bThumb}" alt="${escapeHtml(def.name)}" width="34" height="34" /></span>`
         : `${def.icon}`;

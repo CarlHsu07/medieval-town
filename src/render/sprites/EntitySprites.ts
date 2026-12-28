@@ -1,8 +1,17 @@
-import { DepositType, ResourceType } from '../../core/types';
+import { DepositType, ResourceType, SeasonType } from '../../core/types';
 import { BakedSprite, makeHdCanvas, shadeHex } from './SpritePrimitives';
 import { poly } from './ArchitecturalForms';
 
-export function bakeTree(isPine: boolean, scaleTier: number, winter = false): BakedSprite {
+export function bakeTree(
+  isPine: boolean,
+  scaleTier: number,
+  seasonOrWinter: SeasonType | boolean = 'spring',
+): BakedSprite {
+  const season: SeasonType =
+    typeof seasonOrWinter === 'boolean' ? (seasonOrWinter ? 'winter' : 'summer') : seasonOrWinter;
+  const winter = season === 'winter';
+  const autumn = season === 'autumn';
+  const spring = season === 'spring';
   const hd = makeHdCanvas(48, 56, 24, 43);
   const { ctx, ax, ay } = hd;
 
@@ -52,14 +61,17 @@ export function bakeTree(isPine: boolean, scaleTier: number, winter = false): Ba
     ctx.moveTo(ax, ay + 1);
     ctx.lineTo(ax, ay - 8);
     ctx.stroke();
-    ctx.fillStyle = winter ? '#cbd5e1' : '#5ea334';
-    ctx.strokeStyle = winter ? '#475569' : '#1f4419';
+    const sapBase = winter ? '#cbd5e1' : autumn ? '#d97706' : spring ? '#6ab83d' : '#53992e';
+    const sapRim = winter ? '#475569' : autumn ? '#78350f' : '#1f4419';
+    const sapHi = winter ? '#f8fafc' : autumn ? '#fcd34d' : spring ? '#a7e665' : '#89cc4d';
+    ctx.fillStyle = sapBase;
+    ctx.strokeStyle = sapRim;
     ctx.lineWidth = 0.8;
     ctx.beginPath();
     ctx.arc(ax, ay - 10, 4.8, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = winter ? '#f8fafc' : '#96d856';
+    ctx.fillStyle = sapHi;
     ctx.beginPath();
     ctx.arc(ax - 1.4, ay - 11.5, 2.2, 0, Math.PI * 2);
     ctx.fill();
@@ -96,15 +108,18 @@ export function bakeTree(isPine: boolean, scaleTier: number, winter = false): Ba
       { y: -16.5, r: 10.5, h: 12 },
       { y: -24, r: 7.4, h: 11 },
     ];
+    const pLight = winter ? '#94a3b8' : autumn ? '#4c7435' : spring ? '#589c46' : '#48853c';
+    const pMid = winter ? '#64748b' : autumn ? '#335324' : spring ? '#3c7630' : '#2f6027';
+    const pDark = winter ? '#475569' : autumn ? '#1e3717' : spring ? '#254c1f' : '#1d3f18';
     for (const t of tiers) {
       const topY = ay + (t.y - t.h) * sc;
       const botY = ay + t.y * sc;
       const hw = t.r * sc;
 
       const pGrad = ctx.createLinearGradient(ax - hw, topY, ax + hw, botY);
-      pGrad.addColorStop(0, winter ? '#94a3b8' : '#4f8f41');
-      pGrad.addColorStop(0.55, winter ? '#64748b' : '#356a2c');
-      pGrad.addColorStop(1, winter ? '#475569' : '#21451c');
+      pGrad.addColorStop(0, pLight);
+      pGrad.addColorStop(0.55, pMid);
+      pGrad.addColorStop(1, pDark);
       poly(ctx, [
         [ax, topY],
         [ax + hw, botY],
@@ -132,15 +147,43 @@ export function bakeTree(isPine: boolean, scaleTier: number, winter = false): Ba
       }
     }
   } else {
-    // Painterly multi-clustered oak canopy with sunlit crown & deep underside!
-    const clusters: [number, number, number, string, string][] = [
-      [-6.5, -16, 8.2, winter ? '#cbd5e1' : '#3a7230', winter ? '#64748b' : '#234a1c'],
-      [6.8, -15.5, 7.8, winter ? '#cbd5e1' : '#326329', winter ? '#475569' : '#1d3f17'],
-      [0, -14.5, 8.6, winter ? '#e2e8f0' : '#447f35', winter ? '#64748b' : '#285220'],
-      [-4.2, -22, 8.0, winter ? '#f8fafc' : '#65aa47', winter ? '#cbd5e1' : '#3d7430'],
-      [4.2, -21, 7.4, winter ? '#f1f5f9' : '#55963c', winter ? '#94a3b8' : '#316227'],
-      [0, -25.5, 7.8, winter ? '#ffffff' : '#78be52', winter ? '#dbeafe' : '#4a8836'],
-    ];
+    // Painterly multi-clustered oak canopy with full 4-season foliage!
+    const clusters: [number, number, number, string, string][] = winter
+      ? [
+          [-6.5, -16, 8.2, '#cbd5e1', '#64748b'],
+          [6.8, -15.5, 7.8, '#cbd5e1', '#475569'],
+          [0, -14.5, 8.6, '#e2e8f0', '#64748b'],
+          [-4.2, -22, 8.0, '#f8fafc', '#cbd5e1'],
+          [4.2, -21, 7.4, '#f1f5f9', '#94a3b8'],
+          [0, -25.5, 7.8, '#ffffff', '#dbeafe'],
+        ]
+      : autumn
+        ? [
+            [-6.5, -16, 8.2, '#d97706', '#92400e'],
+            [6.8, -15.5, 7.8, '#c2410c', '#7c2d12'],
+            [0, -14.5, 8.6, '#ea580c', '#9a3412'],
+            [-4.2, -22, 8.0, '#f59e0b', '#b45309'],
+            [4.2, -21, 7.4, '#dc2626', '#991b1b'],
+            [0, -25.5, 7.8, '#fbbf24', '#d97706'],
+          ]
+        : spring
+          ? [
+              [-6.5, -16, 8.2, '#498c37', '#2b5922'],
+              [6.8, -15.5, 7.8, '#3f7d30', '#234a1c'],
+              [0, -14.5, 8.6, '#53993d', '#316325'],
+              [-4.2, -22, 8.0, '#78be52', '#478436'],
+              [4.2, -21, 7.4, '#66ac44', '#3b732d'],
+              [0, -25.5, 7.8, '#8cd162', '#57983e'],
+            ]
+          : [
+              [-6.5, -16, 8.2, '#34692b', '#1e4219'],
+              [6.8, -15.5, 7.8, '#2d5c25', '#193814'],
+              [0, -14.5, 8.6, '#3e7731', '#234a1c'],
+              [-4.2, -22, 8.0, '#5a9e3f', '#35692a'],
+              [4.2, -21, 7.4, '#4c8b36', '#2b5822'],
+              [0, -25.5, 7.8, '#6eb34a', '#417c30'],
+            ];
+    const oakStroke = winter ? '#475569' : autumn ? '#5c1f0c' : '#1a3316';
     for (const [cx, cy, r, cLight, cDark] of clusters) {
       const bx = ax + cx * sc;
       const by = ay + cy * sc;
@@ -149,12 +192,29 @@ export function bakeTree(isPine: boolean, scaleTier: number, winter = false): Ba
       g.addColorStop(0, cLight);
       g.addColorStop(1, cDark);
       ctx.fillStyle = g;
-      ctx.strokeStyle = winter ? '#475569' : '#1a3316';
+      ctx.strokeStyle = oakStroke;
       ctx.lineWidth = 0.75;
       ctx.beginPath();
       ctx.arc(bx, by, rr, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+    }
+    if (spring) {
+      // Delicate spring blossoms dotted across the sunlit upper oak crown
+      const blossoms: [number, number, number, string][] = [
+        [-6.2, -21.5, 1.5, '#fbcfe8'],
+        [-1.8, -26.8, 1.6, '#fdf2f8'],
+        [3.4, -24.0, 1.4, '#f9a8d4'],
+        [6.5, -18.2, 1.3, '#fbcfe8'],
+        [-3.0, -17.4, 1.3, '#fdf2f8'],
+        [1.2, -21.2, 1.2, '#f9a8d4'],
+      ];
+      for (const [bx, by, br, col] of blossoms) {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(ax + bx * sc, ay + by * sc, br * sc, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
 

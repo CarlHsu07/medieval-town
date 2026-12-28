@@ -1,5 +1,21 @@
 # 開發端更新紀錄 (CHANGELOG)
 
+## v4.4.0 (全建築三階升級視覺進化、建材寫實民宅與四季／工地／受損細節全面打磨)
+- **Material-True 3-Tier Housing Evolution (`HousingSprites.ts` / `types.ts`)**:
+  - 匯出 `BuildingLevel = 1 | 2 | 3` 與 `clampBuildingLevel()`，徹底解決過往初階民宅與建造成本不符（僅需木板卻蓋出豪華雙層石砌都鐸大宅）以及升級後外觀零變化的視覺斷層。
+  - `townhouse`（民宅）：Lv.1 重繪為單層木板牆＋茅草／暖褐木瓦斜頂與柴堆的樸素拓荒木屋；Lv.2 升級為石基都鐸雙層陶瓦宅與窗台花箱；Lv.3 進化為紅磚都鐸商紳大宅（閣樓老虎窗、雙壁爐煙囪、條紋店棚、壁掛暖燈與石板庭院）。
+  - `cottage`（巷弄小屋）與 `manor_house`（莊園宅邸）同步實裝三階幾何進化（小屋由木棚茅屋→石基木屋→紅瓦小樓；莊園宅邸 Lv.3 增建圓錐尖頂石角塔、金旗與庭院噴泉）。
+- **23 Dedicated 3-Tier Core Structures + Universal Lazy Tier Evolution (`SpriteBank.ts` / `BuildingTierEvolution.ts` / `StorageAndTradeSprites.ts` / `FoodWorkshopSprites.ts` / `ForgeKilnSprites.ts` / `GatherSprites.ts` / `CivicLandmarkSprites.ts` / `MilitarySprites.ts`)**:
+  - 為 `warehouse`、`market`、`trading_post`、`tavern`、`bakery`、`windmill`、`blacksmith`、`woodcutter`、`sawmill`、`farm`、`quarry`、`fisherman`、`hunter_lodge`、`town_hall`、`church`、`well`、`stone_wall`（16 連通變體）、`gatehouse`、`barracks`、`watchtower` 連同 3 座民宅共 **23 座核心建築** 打造專屬 Lv.1／Lv.2／Lv.3 幾何外觀；匯出 `getWindmillTowerHeight(level)`（`42 / 52 / 58`）使 `IsoBuildingAnim.ts` 60 FPS 旋轉風車帆葉精準對齊三階塔高。
+  - 新增 `BuildingTierEvolution.ts`（`applyBuildingTierEvolution`），其餘 ~51 座可升級建築於 `SpriteBank` 採**按需懶載烘焙快取**（啟動僅預烤 Lv.1，零開局記憶體負擔），Lv.2 賦予石緣庭院、鐵藝暖燈、額外貨桶與屋脊尖飾，Lv.3 升級為石板廣場邊框、雙暖燈、花圃飾邊、鍍金銅頂與分類行會旗幟；非升級建築（道路／木柵／造景）安全維持原貌。
+  - 升級 `BuildingThumbnails.ts`、`HudController.ts`、`InspectorPanel.ts` 與 `main.ts` 支援可選 `level` 參數：建造目錄與快捷列維持真實 Lv.1 外觀，點選已升級建築時檢視面板縮圖即時呈現 Lv.2 / Lv.3 實景。
+- **P1 World Polish: 3-Stage Construction, Scaffolding, Realistic Damage, 4-Season Trees, Winter Snow, Facing & Handcarts (`EntitySprites.ts` / `IsoRenderer.ts` / `BuildingTierEvolution.ts`)**:
+  - `bakeConstructionSite(w, h, stage: 0 | 1 | 2)` 依進度（`<35% / 35–75% / >75%`）呈現「地基木樁→直立木骨架→半成封頂屋架」三階段演進；`b.isUpgrading` 背景升級建築疊加木製鷹架（`drawUpgradeScaffoldingOverlay`）。
+  - 受損／嚴重老化建築移除半透明幽靈 `globalAlpha`，改繪焦黑煙燻、結構裂紋與釘補木板（`drawBuildingDamageOverlay`）。
+  - `bakeTree()` 升級為完整四季樹冠（春粉白櫻花點綴橡樹／夏濃翠／秋金黃橙紅楓橡／冬厚雪松橡，向下相容舊布林參數），冬季並於非失火建築屋頂覆蓋柔和積雪（`drawWinterRoofSnowOverlay`，省電模式自動關閉）。
+  - 居民、野生動物、士兵與山賊依 `facing` 水平鏡像翻轉面向行進方向；當城鎮備有推車（`carts > 0`）且搬運工扛運重貨（`amount >= 3`）時，近景自動繪製雙輪木推車（`drawCarrierHandcart`）。
+- **Tests**: 新增 `tests/v44_building_level_evolution.test.ts`（全套達 `139` 項測試 / `44` 套件）。
+
 ## v4.3.0 (無縫滿版道路、草地網格開關、60 FPS 建築動畫與現場工作小人、晝夜氛圍與零 Emoji 收官)
 - **Seamless Full-Width Roads & Natural Terrain (`TerrainCache.ts` / `IsoOverlays.ts` / `SettingsModal.ts`)**:
   - 道路重構為三階段全區塊無縫融合繪製（Pass 1 路緣滾邊 → Pass 2 滿寬路面無縫填滿 → Pass 3 路脊與交錯石板／車轍），將路寬自窄帶擴充至近滿格並為 2×2 連續路網自動填滿中世紀石板廣場，徹底消除相鄰路磚間的黑線外框。

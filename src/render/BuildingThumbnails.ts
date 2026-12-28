@@ -1,27 +1,29 @@
-import { BuildingType } from '../core/types';
+import { BuildingLevel, BuildingType, clampBuildingLevel } from '../core/types';
 import { SpriteBank } from './SpriteBank';
 
 /**
  * Lazily renders and caches crisp 48x48 isometric building thumbnails straight from SpriteBank.
  * Ensures every UI build card, quick-dock button, and inspector header shows the exact
- * handcrafted building art used on the map instead of generic system emojis.
+ * handcrafted building art (including Lv.1/Lv.2/Lv.3 visual evolution) used on the map.
  */
 export class BuildingThumbnails {
-  private cache = new Map<BuildingType, string>();
+  private cache = new Map<string, string>();
 
   constructor(private sprites: SpriteBank) {}
 
-  getThumbnail(type: BuildingType): string | null {
-    const cached = this.cache.get(type);
+  getThumbnail(type: BuildingType, level: BuildingLevel = 1): string | null {
+    const lvl = clampBuildingLevel(level);
+    const key = `${type}_${lvl}`;
+    const cached = this.cache.get(key);
     if (cached) return cached;
     if (typeof document === 'undefined') return null;
 
     const url =
       type === 'road' || type === 'cobble_road'
         ? this.bakeRoadThumb(type === 'cobble_road')
-        : this.bakeSpriteThumb(type);
+        : this.bakeSpriteThumb(type, lvl);
     if (url) {
-      this.cache.set(type, url);
+      this.cache.set(key, url);
     }
     return url;
   }
@@ -97,11 +99,11 @@ export class BuildingThumbnails {
     return c.toDataURL('image/png');
   }
 
-  private bakeSpriteThumb(type: BuildingType): string | null {
+  private bakeSpriteThumb(type: BuildingType, level: BuildingLevel): string | null {
     const sprite =
       type === 'palisade' || type === 'stone_wall'
-        ? this.sprites.getWall(type, 10)
-        : this.sprites.getBuilding(type, true, 0);
+        ? this.sprites.getWall(type, 10, level)
+        : this.sprites.getBuilding(type, true, 0, level);
     if (!sprite) return null;
 
     const src = sprite.canvas;

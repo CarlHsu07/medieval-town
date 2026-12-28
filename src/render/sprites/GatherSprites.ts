@@ -1,3 +1,4 @@
+import { BuildingLevel } from '../../core/types';
 import { BakedSprite, makeHdCanvas } from './SpritePrimitives';
 import {
   drawBarrelCluster,
@@ -18,22 +19,33 @@ import {
   pt,
 } from './ArchitecturalForms';
 
-export function bakeWoodcutter(): BakedSprite {
-  const hd = makeHdCanvas(92, 92, 46, 52);
+export function bakeWoodcutter(level: BuildingLevel = 1): BakedSprite {
+  const hd = makeHdCanvas(92, 98, 46, 56);
   const { ctx, ax, ay } = hd;
-  drawHdGroundPad(ctx, ax, ay, 1, 1, '#9b8358', '#7d6641');
+  drawHdGroundPad(ctx, ax, ay, 1, 1, level === 3 ? '#b2a27d' : '#9b8358', level === 3 ? '#8d7f5e' : '#7d6641', undefined, level === 3);
 
-  // Rustic log cabin at back-left
-  drawHdBox(ctx, ax, ay, 0.08, 0.08, 0.56, 0.54, 0, 15, 'wood');
-  drawHdGableRoof(ctx, ax, ay, 0.08, 0.08, 0.56, 0.54, 15, 11, 'brown', 'wood', 'x');
-  drawHdChimney(ctx, ax, ay, 0.16, 0.12, 22, 8, false, false);
-  drawHdDoor(ctx, ax, ay, 0.34, 0.62, 0, 6.5, 10, 'left', false);
+  if (level === 1) {
+    // Lv.1 (cost: log 2): Simple rustic log hut (no stone, no chimney)
+    drawHdBox(ctx, ax, ay, 0.1, 0.1, 0.54, 0.52, 0, 12.5, 'wood');
+    drawHdGableRoof(ctx, ax, ay, 0.1, 0.1, 0.54, 0.52, 12.5, 9.5, 'thatch', 'wood', 'x');
+    drawHdDoor(ctx, ax, ay, 0.34, 0.62, 0, 6, 9, 'left', false);
+  } else if (level === 2) {
+    drawHdBox(ctx, ax, ay, 0.08, 0.08, 0.56, 0.54, 0, 15, 'wood');
+    drawHdGableRoof(ctx, ax, ay, 0.08, 0.08, 0.56, 0.54, 15, 11, 'brown', 'wood', 'x');
+    drawHdChimney(ctx, ax, ay, 0.16, 0.12, 22, 8, false, false);
+    drawHdDoor(ctx, ax, ay, 0.34, 0.62, 0, 6.5, 10, 'left', false);
+  } else {
+    // Lv.3: Stone-base Tudor forester hall with terracotta tile roof
+    drawHdBox(ctx, ax, ay, 0.08, 0.08, 0.6, 0.56, 0, 6, 'stone');
+    drawHdBox(ctx, ax, ay, 0.08, 0.08, 0.6, 0.56, 6, 12, 'timber');
+    drawHdGableRoof(ctx, ax, ay, 0.08, 0.08, 0.6, 0.56, 18, 12, 'orange', 'timber', 'x');
+    drawHdChimney(ctx, ax, ay, 0.16, 0.12, 26, 9, true, false);
+    drawHdDoor(ctx, ax, ay, 0.36, 0.64, 0, 6.5, 10.5, 'left', true);
+  }
 
-  // Stacked firewood log pyramid at front-right
   const [px, py] = pt(ax, ay, 0.72, 0.38, 0);
-  drawWoodPile(ctx, px, py + 2, false);
+  drawWoodPile(ctx, px, py + 2, level === 3);
 
-  // Prominent chopping stump + embedded steel axe in front yard
   const [sx, sy] = pt(ax, ay, 0.42, 0.82, 0);
   ctx.fillStyle = '#6c4220';
   ctx.strokeStyle = '#23150b';
@@ -45,7 +57,6 @@ export function bakeWoodcutter(): BakedSprite {
   ctx.ellipse(sx, sy - 5, 4.5, 2.2, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
-  // Axe handle & steel head
   ctx.strokeStyle = '#8b5a2b';
   ctx.lineWidth = 1.6;
   ctx.beginPath();
@@ -66,63 +77,88 @@ export function bakeWoodcutter(): BakedSprite {
   return hd.finish();
 }
 
-export function bakeSawmill(): BakedSprite {
-  const hd = makeHdCanvas(156, 146, 78, 70);
+export function bakeSawmill(level: BuildingLevel = 1): BakedSprite {
+  const hd = makeHdCanvas(160, 156, 80, 78);
   const { ctx, ax, ay } = hd;
-  drawHdGroundPad(ctx, ax, ay, 2, 2, '#c5a676', '#a48353');
+  drawHdGroundPad(
+    ctx,
+    ax,
+    ay,
+    2,
+    2,
+    level === 3 ? '#cbb892' : '#c5a676',
+    level === 3 ? '#a59370' : '#a48353',
+    undefined,
+    level === 3
+  );
 
-  // Sawdust mound in yard
   const [sdx, sdy] = pt(ax, ay, 0.55, 1.55, 0);
   ctx.fillStyle = '#e7c985';
   ctx.beginPath();
   ctx.ellipse(sdx, sdy, 12, 5.5, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Back timber office + water/belt drive house
-  drawHdBox(ctx, ax, ay, 0.14, 0.14, 0.78, 0.72, 0, 20, 'wood');
-  drawHdGableRoof(ctx, ax, ay, 0.14, 0.14, 0.78, 0.72, 20, 14, 'orange', 'wood', 'x');
-  drawHdWindow(ctx, ax, ay, 0.48, 0.86, 8, 6, 6, 'left', true);
+  // Office evolves: Lv.1 humble wood shed -> Lv.2 taller orange-roof mill -> Lv.3 stone-base Tudor red-tile mill
+  if (level === 1) {
+    drawHdBox(ctx, ax, ay, 0.16, 0.16, 0.74, 0.68, 0, 15, 'wood');
+    drawHdGableRoof(ctx, ax, ay, 0.16, 0.16, 0.74, 0.68, 15, 11, 'brown', 'wood', 'x');
+  } else if (level === 2) {
+    drawHdBox(ctx, ax, ay, 0.14, 0.14, 0.78, 0.72, 0, 20, 'wood');
+    drawHdGableRoof(ctx, ax, ay, 0.14, 0.14, 0.78, 0.72, 20, 14, 'orange', 'wood', 'x');
+    drawHdWindow(ctx, ax, ay, 0.48, 0.86, 8, 6, 6, 'left', true);
+  } else {
+    drawHdBox(ctx, ax, ay, 0.12, 0.12, 0.82, 0.76, 0, 10, 'stone');
+    drawHdBox(ctx, ax, ay, 0.12, 0.12, 0.82, 0.76, 10, 15, 'timber');
+    drawHdGableRoof(ctx, ax, ay, 0.12, 0.12, 0.82, 0.76, 25, 15, 'red', 'timber', 'x');
+    drawHdWindow(ctx, ax, ay, 0.5, 0.88, 14, 6.5, 6.5, 'left', true);
+  }
 
-  // Open saw canopy with large saw trestle & spinning steel blade visible inside!
-  drawLeanToCanopy(ctx, ax, ay, 0.92, 0.16, 0.94, 0.9, 0, 18, 'brown', () => {
-    const [tx, ty] = pt(ax, ay, 1.38, 0.62, 0);
-    // Saw trestle bench
-    ctx.fillStyle = '#754924';
-    ctx.strokeStyle = '#23150b';
-    ctx.lineWidth = 0.85;
-    ctx.fillRect(tx - 16, ty - 7, 32, 4.5);
-    ctx.strokeRect(tx - 16, ty - 7, 32, 4.5);
-    // Log being sawn
-    ctx.fillStyle = '#d7ab6e';
-    ctx.fillRect(tx - 14, ty - 10.5, 26, 4);
-    ctx.strokeRect(tx - 14, ty - 10.5, 26, 4);
-    // Large gleaming circular steel saw blade
-    ctx.fillStyle = '#cbd5e1';
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(tx, ty - 9.5, 6.8, Math.PI * 1.05, Math.PI * 1.95);
-    ctx.lineTo(tx, ty - 9.5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  });
+  drawLeanToCanopy(
+    ctx,
+    ax,
+    ay,
+    0.92,
+    0.16,
+    0.94,
+    0.9,
+    0,
+    level === 3 ? 20 : 18,
+    level === 3 ? 'orange' : 'brown',
+    () => {
+      const [tx, ty] = pt(ax, ay, 1.38, 0.62, 0);
+      ctx.fillStyle = '#754924';
+      ctx.strokeStyle = '#23150b';
+      ctx.lineWidth = 0.85;
+      ctx.fillRect(tx - 16, ty - 7, 32, 4.5);
+      ctx.strokeRect(tx - 16, ty - 7, 32, 4.5);
+      ctx.fillStyle = '#d7ab6e';
+      ctx.fillRect(tx - 14, ty - 10.5, 26, 4);
+      ctx.strokeRect(tx - 14, ty - 10.5, 26, 4);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(tx, ty - 9.5, 6.8, Math.PI * 1.05, Math.PI * 1.95);
+      ctx.lineTo(tx, ty - 9.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  );
 
-  // Prominent stacks of bright golden sawn planks + raw timber logs
   const [pl1x, pl1y] = pt(ax, ay, 1.36, 1.48, 0);
   drawWoodPile(ctx, pl1x, pl1y, true);
   const [pl2x, pl2y] = pt(ax, ay, 0.65, 1.35, 0);
-  drawWoodPile(ctx, pl2x, pl2y, false);
+  drawWoodPile(ctx, pl2x, pl2y, level === 3);
 
   return hd.finish();
 }
 
-export function bakeFarm(): BakedSprite {
-  const hd = makeHdCanvas(156, 146, 78, 70);
+export function bakeFarm(level: BuildingLevel = 1): BakedSprite {
+  const hd = makeHdCanvas(158, 154, 79, 76);
   const { ctx, ax, ay } = hd;
   drawHdGroundPad(ctx, ax, ay, 2, 2, '#998247', '#7b6633');
 
-  // Plowed golden wheat field covering front & right 60%
   const fT = pt(ax, ay, 0.12, 0.92);
   const fR = pt(ax, ay, 1.9, 0.14);
   const fB = pt(ax, ay, 1.9, 1.9);
@@ -131,13 +167,13 @@ export function bakeFarm(): BakedSprite {
   ctx.fillStyle = '#73532d';
   ctx.fill();
 
-  // Golden wheat crop rows with swaying stalks
-  for (let row = 0; row < 7; row++) {
-    const t = (row + 0.5) / 7;
+  const rowCount = level === 1 ? 6 : 7;
+  for (let row = 0; row < rowCount; row++) {
+    const t = (row + 0.5) / rowCount;
     const p0 = pt(ax, ay, 0.18 + t * 1.66, 0.96 - t * 0.72);
     const p1 = pt(ax, ay, 0.18 + t * 1.66, 1.84);
-    ctx.strokeStyle = '#eab308';
-    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = level === 3 ? '#f59e0b' : '#eab308';
+    ctx.lineWidth = level === 1 ? 2.6 : 3.3;
     ctx.beginPath();
     ctx.moveTo(p0[0], p0[1]);
     ctx.lineTo(p1[0], p1[1]);
@@ -150,14 +186,26 @@ export function bakeFarm(): BakedSprite {
     ctx.stroke();
   }
 
-  // Rustic thatched farmhouse barn at back-left
-  drawHdBox(ctx, ax, ay, 0.12, 0.12, 0.96, 0.76, 0, 17, 'timber');
-  drawHdGableRoof(ctx, ax, ay, 0.12, 0.12, 0.96, 0.76, 17, 14, 'thatch', 'timber', 'x');
-  drawHdDoor(ctx, ax, ay, 0.6, 0.88, 0, 8, 12, 'left', true);
+  // Farmhouse barn evolves: Lv.1 humble wood shed -> Lv.2 half-timber barn -> Lv.3 stone-base red-tile estate barn
+  if (level === 1) {
+    drawHdBox(ctx, ax, ay, 0.14, 0.14, 0.9, 0.72, 0, 13, 'wood');
+    drawHdGableRoof(ctx, ax, ay, 0.14, 0.14, 0.9, 0.72, 13, 11, 'thatch', 'wood', 'x');
+    drawHdDoor(ctx, ax, ay, 0.58, 0.86, 0, 7.5, 10, 'left', false);
+  } else if (level === 2) {
+    drawHdBox(ctx, ax, ay, 0.12, 0.12, 0.96, 0.76, 0, 17, 'timber');
+    drawHdGableRoof(ctx, ax, ay, 0.12, 0.12, 0.96, 0.76, 17, 14, 'thatch', 'timber', 'x');
+    drawHdDoor(ctx, ax, ay, 0.6, 0.88, 0, 8, 12, 'left', true);
+  } else {
+    drawHdBox(ctx, ax, ay, 0.1, 0.1, 1.0, 0.8, 0, 8, 'stone');
+    drawHdBox(ctx, ax, ay, 0.1, 0.1, 1.0, 0.8, 8, 13, 'timber');
+    drawHdGableRoof(ctx, ax, ay, 0.1, 0.1, 1.0, 0.8, 21, 15, 'orange', 'timber', 'x');
+    drawHdDoor(ctx, ax, ay, 0.6, 0.9, 0, 8.5, 12.5, 'left', true, true);
+    drawHdWindow(ctx, ax, ay, 0.92, 0.9, 12, 5.5, 5.5, 'left', true);
+  }
 
-  // Round golden hay bales & wooden fence
   const [hx, hy] = pt(ax, ay, 1.38, 0.44, 0);
-  for (const [ox, oy] of [[-5, 2], [4, 2], [0, -3.5]] as [number, number][]) {
+  const bales: [number, number][] = level === 1 ? [[-3, 2], [4, 2]] : [[-5, 2], [4, 2], [0, -3.5]];
+  for (const [ox, oy] of bales) {
     ctx.fillStyle = '#e0b443';
     ctx.strokeStyle = '#6c4d14';
     ctx.lineWidth = 0.8;
@@ -166,22 +214,24 @@ export function bakeFarm(): BakedSprite {
     ctx.fill();
     ctx.stroke();
   }
-  drawCourtyardFence(ctx, ax, ay, 0.08, 0.95, 1.84, 0.97, true);
+  if (level >= 2) {
+    drawCourtyardFence(ctx, ax, ay, 0.08, 0.95, 1.84, 0.97, true);
+  }
 
   return hd.finish();
 }
 
-export function bakeQuarry(): BakedSprite {
-  const hd = makeHdCanvas(156, 148, 78, 72);
+export function bakeQuarry(level: BuildingLevel = 1): BakedSprite {
+  const hd = makeHdCanvas(158, 154, 79, 76);
   const { ctx, ax, ay } = hd;
   drawHdGroundPad(ctx, ax, ay, 2, 2, '#9a9387', '#7b7469');
 
-  // Stepped terraced limestone quarry excavation pit
-  const tiers: [number, number, string][] = [
+  const allTiers: [number, number, string][] = [
     [0.14, 1.72, '#8b857b'],
     [0.34, 1.34, '#706a61'],
     [0.54, 0.96, '#57524b'],
   ];
+  const tiers = level === 1 ? allTiers.slice(0, 2) : allTiers;
   for (const [o, sz, col] of tiers) {
     const pT = pt(ax, ay, o, o, 0);
     const pR = pt(ax, ay, o + sz, o, 0);
@@ -193,7 +243,6 @@ export function bakeQuarry(): BakedSprite {
     ctx.strokeStyle = '#38332e';
     ctx.lineWidth = 1;
     ctx.stroke();
-    // Carved vertical cliff wall face at back edges of each terrace
     const drop = 5;
     poly(ctx, [pT, pR, [pR[0], pR[1] + drop], [pT[0], pT[1] + drop]]);
     ctx.fillStyle = '#b4ada0';
@@ -203,41 +252,46 @@ export function bakeQuarry(): BakedSprite {
     ctx.fill();
   }
 
-  // Tall wooden A-frame quarry hoist crane lifting a cut limestone block!
+  // Lv.3 adds stone mason supervisor shed at back corner
+  if (level === 3) {
+    drawHdBox(ctx, ax, ay, 0.14, 0.14, 0.62, 0.54, 0, 14, 'stone');
+    drawHdGableRoof(ctx, ax, ay, 0.14, 0.14, 0.62, 0.54, 14, 9, 'slate', 'stone', 'x');
+  }
+
+  // Tall wooden A-frame quarry hoist crane lifting a cut limestone block
+  const craneH = level === 1 ? 22 : level === 2 ? 30 : 34;
   const [cx, cy] = pt(ax, ay, 0.72, 0.65, 0);
   ctx.strokeStyle = '#5c381a';
   ctx.lineWidth = 2.6;
   ctx.beginPath();
   ctx.moveTo(cx - 12, cy + 4);
-  ctx.lineTo(cx, cy - 30);
+  ctx.lineTo(cx, cy - craneH);
   ctx.lineTo(cx + 12, cy + 4);
-  ctx.moveTo(cx, cy - 30);
-  ctx.lineTo(cx + 20, cy - 34);
+  ctx.moveTo(cx, cy - craneH);
+  ctx.lineTo(cx + 20, cy - craneH - 4);
   ctx.stroke();
-  // Rope & dangling cut ashlar stone block
   ctx.strokeStyle = '#d6bc8b';
   ctx.lineWidth = 1.1;
   ctx.beginPath();
-  ctx.moveTo(cx + 18, cy - 33);
+  ctx.moveTo(cx + 18, cy - craneH - 3);
   ctx.lineTo(cx + 18, cy - 12);
   ctx.stroke();
   drawHdBox(ctx, ax, ay, 1.15, 0.72, 0.28, 0.28, 8, 8, 'stone');
 
-  // Neat stacks of dressed ashlar stone blocks on the front ledge
   drawHdBox(ctx, ax, ay, 1.38, 1.25, 0.34, 0.3, 0, 8, 'stone');
-  drawHdBox(ctx, ax, ay, 1.0, 1.48, 0.32, 0.28, 0, 7, 'stone');
-  drawHdBox(ctx, ax, ay, 1.44, 1.3, 0.24, 0.22, 8, 6, 'stone');
+  if (level >= 2) {
+    drawHdBox(ctx, ax, ay, 1.0, 1.48, 0.32, 0.28, 0, 7, 'stone');
+    drawHdBox(ctx, ax, ay, 1.44, 1.3, 0.24, 0.22, 8, 6, 'stone');
+  }
 
   return hd.finish();
 }
 
-export function bakeFisherman(): BakedSprite {
-  const hd = makeHdCanvas(92, 96, 46, 54);
+export function bakeFisherman(level: BuildingLevel = 1): BakedSprite {
+  const hd = makeHdCanvas(92, 98, 46, 56);
   const { ctx, ax, ay } = hd;
 
-  // Shimmering blue river cove pad on front-right + sandy bank back-left
   drawHdGroundPad(ctx, ax, ay, 1, 1, '#3b82a6', '#255c7a', 'rgba(18,46,66,0.45)');
-  // Water highlight ripples
   ctx.strokeStyle = 'rgba(186, 230, 253, 0.55)';
   ctx.lineWidth = 0.9;
   const [wx, wy] = pt(ax, ay, 0.62, 0.72, 0);
@@ -248,9 +302,8 @@ export function bakeFisherman(): BakedSprite {
   ctx.lineTo(wx + 12, wy + 4);
   ctx.stroke();
 
-  // Wooden stilt dock pier spanning the water
-  drawHdBox(ctx, ax, ay, 0.08, 0.14, 0.84, 0.44, 3, 3.5, 'wood');
-  // Pier support pilings into water
+  // Pier deck (wood at Lv.1/2, stone-edged pier at Lv.3)
+  drawHdBox(ctx, ax, ay, 0.08, 0.14, 0.84, 0.44, 3, 3.5, level === 3 ? 'stone' : 'wood');
   ctx.strokeStyle = '#4a2e16';
   ctx.lineWidth = 2.2;
   for (const [gx, gy] of [[0.14, 0.58], [0.5, 0.58], [0.88, 0.58], [0.88, 0.2]] as [number, number][]) {
@@ -261,16 +314,29 @@ export function bakeFisherman(): BakedSprite {
     ctx.stroke();
   }
 
-  // Small reed-roofed fishing shack on back of pier
-  drawHdBox(ctx, ax, ay, 0.12, 0.12, 0.44, 0.4, 6.5, 13, 'wood');
-  drawHdGableRoof(ctx, ax, ay, 0.12, 0.12, 0.44, 0.4, 19.5, 9, 'thatch', 'wood', 'x');
-  drawHdDoor(ctx, ax, ay, 0.34, 0.52, 6.5, 5.5, 9, 'left', false);
+  // Fishing shack evolves from wood+thatch -> Tudor+orange tile
+  drawHdBox(ctx, ax, ay, 0.12, 0.12, 0.44, 0.4, 6.5, level === 3 ? 15 : 12.5, level === 3 ? 'timber' : 'wood');
+  drawHdGableRoof(
+    ctx,
+    ax,
+    ay,
+    0.12,
+    0.12,
+    0.44,
+    0.4,
+    level === 3 ? 21.5 : 19,
+    level === 3 ? 10.5 : 8.5,
+    level === 1 ? 'thatch' : level === 2 ? 'brown' : 'orange',
+    level === 3 ? 'timber' : 'wood',
+    'x'
+  );
+  drawHdDoor(ctx, ax, ay, 0.34, 0.52, 6.5, 5.5, 9, 'left', level >= 2);
 
-  // Hanging silver fish drying rack on pier
-  const [rx, ry] = pt(ax, ay, 0.76, 0.32, 6.5);
-  drawDryingFrame(ctx, rx, ry, 'fish');
+  if (level >= 2) {
+    const [rx, ry] = pt(ax, ay, 0.76, 0.32, 6.5);
+    drawDryingFrame(ctx, rx, ry, 'fish');
+  }
 
-  // Moored wooden fishing rowboat bobbing beside the pier
   const [bx, by] = pt(ax, ay, 0.54, 0.82, 0);
   ctx.fillStyle = '#8b572a';
   ctx.strokeStyle = '#23150b';
@@ -345,35 +411,47 @@ export function bakeIronMine(): BakedSprite {
   return hd.finish();
 }
 
-export function bakeHunterLodge(): BakedSprite {
-  const hd = makeHdCanvas(92, 94, 46, 54);
+export function bakeHunterLodge(level: BuildingLevel = 1): BakedSprite {
+  const hd = makeHdCanvas(92, 98, 46, 56);
   const { ctx, ax, ay } = hd;
-  drawHdGroundPad(ctx, ax, ay, 1, 1, '#6f8748', '#526733');
+  drawHdGroundPad(ctx, ax, ay, 1, 1, '#6f8748', '#526733', undefined, level === 3);
 
-  // Forest timber hunting lodge
-  drawHdBox(ctx, ax, ay, 0.1, 0.1, 0.62, 0.56, 0, 16, 'wood');
-  drawHdGableRoof(ctx, ax, ay, 0.1, 0.1, 0.62, 0.56, 16, 12, 'green', 'wood', 'x');
-  drawHdChimney(ctx, ax, ay, 0.16, 0.16, 22, 9, false, true);
-  drawHdDoor(ctx, ax, ay, 0.4, 0.66, 0, 6.5, 10, 'left', true);
+  if (level === 1) {
+    drawHdBox(ctx, ax, ay, 0.12, 0.12, 0.58, 0.52, 0, 12.5, 'wood');
+    drawHdGableRoof(ctx, ax, ay, 0.12, 0.12, 0.58, 0.52, 12.5, 9.5, 'thatch', 'wood', 'x');
+    drawHdDoor(ctx, ax, ay, 0.4, 0.64, 0, 6, 9, 'left', false);
+  } else if (level === 2) {
+    drawHdBox(ctx, ax, ay, 0.1, 0.1, 0.62, 0.56, 0, 16, 'wood');
+    drawHdGableRoof(ctx, ax, ay, 0.1, 0.1, 0.62, 0.56, 16, 12, 'green', 'wood', 'x');
+    drawHdChimney(ctx, ax, ay, 0.16, 0.16, 22, 9, false, true);
+    drawHdDoor(ctx, ax, ay, 0.4, 0.66, 0, 6.5, 10, 'left', true);
+  } else {
+    drawHdBox(ctx, ax, ay, 0.08, 0.08, 0.66, 0.58, 0, 6, 'stone');
+    drawHdBox(ctx, ax, ay, 0.08, 0.08, 0.66, 0.58, 6, 13, 'timber');
+    drawHdGableRoof(ctx, ax, ay, 0.08, 0.08, 0.66, 0.58, 19, 13, 'green', 'timber', 'x');
+    drawHdChimney(ctx, ax, ay, 0.16, 0.16, 27, 10, true, true);
+    drawHdDoor(ctx, ax, ay, 0.4, 0.66, 0, 6.8, 10.5, 'left', true, true);
+  }
 
-  // Iconic deer antlers mounted above the gable peak!
-  const [gx, gy] = pt(ax, ay, 0.72, 0.38, 22);
-  ctx.strokeStyle = '#efe5cc';
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.moveTo(gx, gy);
-  ctx.lineTo(gx - 5, gy - 6);
-  ctx.lineTo(gx - 7, gy - 9);
-  ctx.moveTo(gx - 4, gy - 5);
-  ctx.lineTo(gx - 2, gy - 9);
-  ctx.moveTo(gx, gy);
-  ctx.lineTo(gx + 5, gy - 6);
-  ctx.lineTo(gx + 7, gy - 9);
-  ctx.moveTo(gx + 4, gy - 5);
-  ctx.lineTo(gx + 2, gy - 9);
-  ctx.stroke();
+  // Deer antlers mounted above gable peak (Lv.2+)
+  if (level >= 2) {
+    const [gx, gy] = pt(ax, ay, 0.72, 0.38, level === 3 ? 25 : 22);
+    ctx.strokeStyle = '#efe5cc';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(gx - 5, gy - 6);
+    ctx.lineTo(gx - 7, gy - 9);
+    ctx.moveTo(gx - 4, gy - 5);
+    ctx.lineTo(gx - 2, gy - 9);
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(gx + 5, gy - 6);
+    ctx.lineTo(gx + 7, gy - 9);
+    ctx.moveTo(gx + 4, gy - 5);
+    ctx.lineTo(gx + 2, gy - 9);
+    ctx.stroke();
+  }
 
-  // Stretched deer hide drying frame in front yard
   const [hx, hy] = pt(ax, ay, 0.72, 0.78, 0);
   drawDryingFrame(ctx, hx, hy, 'hide');
 

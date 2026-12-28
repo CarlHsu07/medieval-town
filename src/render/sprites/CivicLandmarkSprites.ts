@@ -1,3 +1,4 @@
+import { BuildingLevel } from '../../core/types';
 import { BakedSprite, makeHdCanvas } from './SpritePrimitives';
 import {
   drawBarrelCluster,
@@ -17,28 +18,69 @@ import {
   pt,
 } from './ArchitecturalForms';
 
-export function bakeTownHall(): BakedSprite {
-  const hd = makeHdCanvas(160, 174, 80, 98);
+export function bakeTownHall(level: BuildingLevel = 1): BakedSprite {
+  const hd = makeHdCanvas(166, 192, 83, 112);
   const { ctx, ax, ay } = hd;
-  drawHdGroundPad(ctx, ax, ay, 2, 2, '#d2c6b0', '#aea18c', undefined, true);
+  drawHdGroundPad(
+    ctx,
+    ax,
+    ay,
+    2,
+    2,
+    level === 1 ? '#bfb299' : '#d2c6b0',
+    level === 1 ? '#998c74' : '#aea18c',
+    undefined,
+    true
+  );
 
-  // Grand stone-and-brick civic hall wings
-  drawHdBox(ctx, ax, ay, 0.14, 0.24, 1.44, 0.96, 0, 11, 'stone');
-  drawHdBox(ctx, ax, ay, 0.14, 0.24, 1.44, 0.96, 11, 15, 'timber');
-  drawSteppedGableRoof(ctx, ax, ay, 0.14, 0.24, 1.44, 0.96, 26, 14, 'red', 'brick');
+  const baseH = level === 1 ? 9 : level === 2 ? 11 : 13;
+  const upH = level === 1 ? 12 : level === 2 ? 15 : 17;
+  drawHdBox(ctx, ax, ay, 0.14, 0.24, 1.44, 0.96, 0, baseH, 'stone');
+  drawHdBox(ctx, ax, ay, 0.14, 0.24, 1.44, 0.96, baseH, upH, level === 3 ? 'brick' : 'timber');
+  if (level === 1) {
+    drawHdGableRoof(ctx, ax, ay, 0.14, 0.24, 1.44, 0.96, baseH + upH, 13, 'orange', 'timber', 'x');
+  } else {
+    drawSteppedGableRoof(
+      ctx,
+      ax,
+      ay,
+      0.14,
+      0.24,
+      1.44,
+      0.96,
+      baseH + upH,
+      level === 3 ? 16 : 14,
+      level === 3 ? 'blue' : 'red',
+      'brick'
+    );
+  }
 
-  // Ceremonial front stone steps & grand arched doorway
   drawHdBox(ctx, ax, ay, 0.62, 1.2, 0.5, 0.34, 0, 4, 'stone');
   drawHdDoor(ctx, ax, ay, 0.87, 1.2, 4, 11, 14, 'left', true, true);
-  drawHdWindow(ctx, ax, ay, 0.4, 1.2, 13, 6.5, 8, 'left', true, true);
-  drawHdWindow(ctx, ax, ay, 1.32, 1.2, 13, 6.5, 8, 'left', true, true);
+  drawHdWindow(ctx, ax, ay, 0.4, 1.2, baseH + 3, 6.5, 8, 'left', true, true);
+  drawHdWindow(ctx, ax, ay, 1.32, 1.2, baseH + 3, 6.5, 8, 'left', true, true);
 
-  // Tall central stone clocktower spire with gleaming golden clockface!
-  drawHdBox(ctx, ax, ay, 0.62, 0.42, 0.52, 0.52, 34, 26, 'stone');
-  drawConicalTower(ctx, ax, ay, 0.88, 0.68, 58, 12.5, 6, 20, 'stone', 'blue', '#dc2626');
+  // Clocktower height & roof escalate dramatically across Lv.1 -> Lv.2 -> Lv.3
+  const towerStart = baseH + upH + 7;
+  const towerH = level === 1 ? 16 : level === 2 ? 26 : 34;
+  drawHdBox(ctx, ax, ay, 0.62, 0.42, 0.52, 0.52, towerStart, towerH, 'stone');
+  drawConicalTower(
+    ctx,
+    ax,
+    ay,
+    0.88,
+    0.68,
+    towerStart + towerH - 2,
+    level === 3 ? 14 : 12.5,
+    6,
+    level === 3 ? 25 : 20,
+    'stone',
+    level === 3 ? 'copper' : 'blue',
+    '#dc2626'
+  );
 
-  // Gleaming golden town clockface on tower front!
-  const [cx, cy] = pt(ax, ay, 0.88, 0.94, 48);
+  // Gleaming golden town clockface
+  const [cx, cy] = pt(ax, ay, 0.88, 0.94, towerStart + towerH * 0.54);
   ctx.fillStyle = '#fffbeb';
   ctx.strokeStyle = '#ca8a04';
   ctx.lineWidth = 1.6;
@@ -55,34 +97,60 @@ export function bakeTownHall(): BakedSprite {
   ctx.lineTo(cx + 2.8, cy + 1);
   ctx.stroke();
 
-  // Twin crimson royal civic banners flanking the steps
-  const [f1x, f1y] = pt(ax, ay, 0.38, 1.48, 0);
-  drawPennantBanner(ctx, f1x, f1y, 16, '#b91c1c', '#facc15');
-  const [f2x, f2y] = pt(ax, ay, 1.38, 1.48, 0);
-  drawPennantBanner(ctx, f2x, f2y, 16, '#b91c1c', '#facc15');
+  if (level >= 2) {
+    const [f1x, f1y] = pt(ax, ay, 0.38, 1.48, 0);
+    drawPennantBanner(ctx, f1x, f1y, 16, '#b91c1c', '#facc15');
+    const [f2x, f2y] = pt(ax, ay, 1.38, 1.48, 0);
+    drawPennantBanner(ctx, f2x, f2y, 16, '#b91c1c', '#facc15');
+  }
+  if (level === 3) {
+    const [f3x, f3y] = pt(ax, ay, 0.22, 1.28, baseH + upH);
+    drawPennantBanner(ctx, f3x, f3y, 13, '#1d4ed8', '#facc15');
+    const [f4x, f4y] = pt(ax, ay, 1.5, 1.28, baseH + upH);
+    drawPennantBanner(ctx, f4x, f4y, 13, '#1d4ed8', '#facc15');
+  }
 
   return hd.finish();
 }
 
-export function bakeChurch(): BakedSprite {
-  const hd = makeHdCanvas(160, 178, 80, 102);
+export function bakeChurch(level: BuildingLevel = 1): BakedSprite {
+  const hd = makeHdCanvas(164, 192, 82, 114);
   const { ctx, ax, ay } = hd;
-  drawHdGroundPad(ctx, ax, ay, 2, 2, '#c8c0af', '#a59d8d', undefined, true);
+  drawHdGroundPad(ctx, ax, ay, 2, 2, '#c8c0af', '#a59d8d', undefined, level >= 2);
 
-  // Stone Gothic chapel nave
-  drawHdBox(ctx, ax, ay, 0.24, 0.34, 1.32, 0.86, 0, 22, 'stone');
-  drawHdGableRoof(ctx, ax, ay, 0.24, 0.34, 1.32, 0.86, 22, 16, 'slate', 'stone', 'x');
+  const naveH = level === 1 ? 18 : level === 2 ? 22 : 26;
+  const roofStyle = level === 1 ? 'brown' : level === 2 ? 'slate' : 'blue';
+  drawHdBox(ctx, ax, ay, 0.24, 0.34, 1.32, 0.86, 0, naveH, level === 1 ? 'timber' : 'stone');
+  drawHdGableRoof(ctx, ax, ay, 0.24, 0.34, 1.32, 0.86, naveH, level === 3 ? 18 : 15, roofStyle, 'stone', 'x');
   drawHdDoor(ctx, ax, ay, 0.9, 1.2, 0, 9, 14, 'left', true, true);
   drawHdWindow(ctx, ax, ay, 0.54, 1.2, 10, 5.5, 9, 'left', true, true);
   drawHdWindow(ctx, ax, ay, 1.26, 1.2, 10, 5.5, 9, 'left', true, true);
 
-  // Tall pointed stone belltower spire at left end with golden cross!
-  drawHdBox(ctx, ax, ay, 0.16, 0.38, 0.54, 0.54, 0, 44, 'stone');
-  drawHdWindow(ctx, ax, ay, 0.43, 0.92, 31, 6, 8, 'left', false, true);
-  drawConicalTower(ctx, ax, ay, 0.43, 0.65, 44, 13, 4, 28, 'stone', 'slate');
+  // Belltower spire scales up across Lv.1 -> Lv.2 -> Lv.3
+  const spireBase = level === 1 ? 34 : level === 2 ? 44 : 52;
+  const spireRoof = level === 1 ? 20 : level === 2 ? 28 : 34;
+  drawHdBox(ctx, ax, ay, 0.16, 0.38, 0.54, 0.54, 0, spireBase, 'stone');
+  drawHdWindow(ctx, ax, ay, 0.43, 0.92, spireBase - 13, 6, 8, 'left', false, true);
+  drawConicalTower(ctx, ax, ay, 0.43, 0.65, spireBase, 13, 4, spireRoof, 'stone', roofStyle);
 
-  // Gleaming golden cross atop church spire
-  const [tx, ty] = pt(ax, ay, 0.43, 0.65, 76);
+  // Lv.3 stained-glass rosette above main portal
+  if (level === 3) {
+    const [rx, ry] = pt(ax, ay, 0.9, 1.21, 20);
+    ctx.fillStyle = '#3b2414';
+    ctx.beginPath();
+    ctx.arc(rx, ry, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#60a5fa';
+    ctx.beginPath();
+    ctx.arc(rx, ry, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.arc(rx, ry, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const [tx, ty] = pt(ax, ay, 0.43, 0.65, spireBase + spireRoof + 4);
   ctx.strokeStyle = '#facc15';
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -390,14 +458,24 @@ export function bakeLaborCamp(): BakedSprite {
   return hd.finish();
 }
 
-export function bakeWell(): BakedSprite {
-  const hd = makeHdCanvas(92, 92, 46, 52);
+export function bakeWell(level: BuildingLevel = 1): BakedSprite {
+  const hd = makeHdCanvas(92, 98, 46, 56);
   const { ctx, ax, ay } = hd;
-  drawHdGroundPad(ctx, ax, ay, 1, 1, '#cfc4ae', '#aba08b', undefined, true);
+  drawHdGroundPad(
+    ctx,
+    ax,
+    ay,
+    1,
+    1,
+    level === 1 ? '#b2a283' : '#cfc4ae',
+    level === 1 ? '#8c7e62' : '#aba08b',
+    undefined,
+    level >= 2
+  );
 
   const [cx, cy] = pt(ax, ay, 0.5, 0.54, 0);
   // Circular stone well curb + shimmering turquoise water inside
-  ctx.fillStyle = '#9c9284';
+  ctx.fillStyle = level === 3 ? '#bdb6a8' : '#9c9284';
   ctx.strokeStyle = '#23150b';
   ctx.lineWidth = 0.95;
   ctx.beginPath();
@@ -414,35 +492,63 @@ export function bakeWell(): BakedSprite {
   ctx.fill();
   ctx.stroke();
 
-  // Timber winch posts + pitched shingle well roof + rope & bucket
-  ctx.strokeStyle = '#5c381a';
-  ctx.lineWidth = 2.2;
+  if (level === 1) {
+    // Lv.1 (cost: stone 2): Simple open stone well with wooden cross-beam & bucket
+    ctx.strokeStyle = '#6b4320';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(cx - 10, cy - 6);
+    ctx.lineTo(cx - 10, cy - 16);
+    ctx.lineTo(cx + 10, cy - 16);
+    ctx.lineTo(cx + 10, cy - 6);
+    ctx.stroke();
+    ctx.strokeStyle = '#d6bc8b';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 16);
+    ctx.lineTo(cx, cy - 10);
+    ctx.stroke();
+    ctx.fillStyle = '#8b572a';
+    ctx.fillRect(cx - 2.5, cy - 11, 5, 4);
+    return hd.finish();
+  }
+
+  // Lv.2 / Lv.3 Covered winch well (timber posts + terracotta at Lv.2, stone pillars + blue slate roof & gold finial at Lv.3)
+  ctx.strokeStyle = level === 3 ? '#d6cfc2' : '#5c381a';
+  ctx.lineWidth = level === 3 ? 2.8 : 2.2;
   ctx.beginPath();
   ctx.moveTo(cx - 10, cy - 6);
-  ctx.lineTo(cx - 10, cy - 23);
+  ctx.lineTo(cx - 10, cy - 24);
   ctx.moveTo(cx + 10, cy - 6);
-  ctx.lineTo(cx + 10, cy - 23);
+  ctx.lineTo(cx + 10, cy - 24);
   ctx.stroke();
 
-  ctx.fillStyle = '#b45334';
+  ctx.fillStyle = level === 3 ? '#3b6ea5' : '#b45334';
   ctx.strokeStyle = '#23150b';
   ctx.lineWidth = 0.9;
   poly(ctx, [
-    [cx - 15, cy - 20],
-    [cx, cy - 31],
-    [cx + 15, cy - 20],
-    [cx + 12, cy - 17],
-    [cx, cy - 25],
-    [cx - 12, cy - 17],
+    [cx - 16, cy - 21],
+    [cx, cy - (level === 3 ? 35 : 31)],
+    [cx + 16, cy - 21],
+    [cx + 12, cy - 18],
+    [cx, cy - 26],
+    [cx - 12, cy - 18],
   ]);
   ctx.fill();
   ctx.stroke();
 
-  // Hanging wooden water bucket on rope
+  if (level === 3) {
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.arc(cx, cy - 36, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
   ctx.strokeStyle = '#d6bc8b';
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(cx, cy - 21);
+  ctx.moveTo(cx, cy - 22);
   ctx.lineTo(cx, cy - 11);
   ctx.stroke();
   ctx.fillStyle = '#8b572a';

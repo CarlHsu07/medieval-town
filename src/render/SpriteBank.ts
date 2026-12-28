@@ -1,6 +1,16 @@
-import { BuildingType, DepositType, RaiderClass, ResourceType, SeasonType, SoldierClass } from '../core/types';
-import { RESOURCE_LIST, TUNIC_COLORS } from '../simulation/ResourceDef';
+import {
+  BuildingLevel,
+  BuildingType,
+  clampBuildingLevel,
+  DepositType,
+  RaiderClass,
+  ResourceType,
+  SeasonType,
+  SoldierClass,
+} from '../core/types';
+import { BUILDINGS, RESOURCE_LIST, TUNIC_COLORS } from '../simulation/ResourceDef';
 import { BakedSprite } from './sprites/SpritePrimitives';
+import { applyBuildingTierEvolution } from './sprites/BuildingTierEvolution';
 import {
   bakeBarracks,
   bakeGatehouse,
@@ -124,24 +134,24 @@ export class SpriteBank {
     if (this.initialized) return;
     this.initialized = true;
 
-    this.buildings.set('construction_1x1', bakeConstructionSite(1, 1));
-    this.buildings.set('construction_2x2', bakeConstructionSite(2, 2));
-    this.buildings.set('construction_3x3', bakeConstructionSite(3, 3));
-    this.buildings.set('warehouse', bakeWarehouse());
+    this.buildings.set('construction_1x1_s1', bakeConstructionSite(1, 1, 1));
+    this.buildings.set('construction_2x2_s1', bakeConstructionSite(2, 2, 1));
+    this.buildings.set('construction_3x3_s1', bakeConstructionSite(3, 3, 1));
+    this.buildings.set('warehouse', bakeWarehouse(1));
     this.buildings.set('granary', bakeGranary());
     this.buildings.set('cellar', bakeCellar());
     this.buildings.set('treasury_vault', bakeTreasuryVault());
     this.buildings.set('exchequer', bakeExchequer());
-    this.buildings.set('cottage', bakeCottage());
-    this.buildings.set('townhouse', bakeTownhouse());
-    this.buildings.set('manor_house', bakeManorHouse());
+    this.buildings.set('cottage', bakeCottage(1));
+    this.buildings.set('townhouse', bakeTownhouse(1));
+    this.buildings.set('manor_house', bakeManorHouse(1));
     this.buildings.set('labor_camp', bakeLaborCamp());
     this.buildings.set('compost_yard', bakeCompostYard());
     this.buildings.set('bathhouse', bakeBathhouse());
-    this.buildings.set('woodcutter', bakeWoodcutter());
-    this.buildings.set('hunter_lodge', bakeHunterLodge());
-    this.buildings.set('sawmill', bakeSawmill());
-    this.buildings.set('farm', bakeFarm());
+    this.buildings.set('woodcutter', bakeWoodcutter(1));
+    this.buildings.set('hunter_lodge', bakeHunterLodge(1));
+    this.buildings.set('sawmill', bakeSawmill(1));
+    this.buildings.set('farm', bakeFarm(1));
     this.buildings.set('herb_garden', bakeHerbGarden());
     this.buildings.set('vineyard', bakeVineyard());
     this.buildings.set('winery', bakeWinery());
@@ -153,65 +163,65 @@ export class SpriteBank {
     this.buildings.set('dairy_farm', bakeDairyFarm());
     this.buildings.set('cheese_dairy', bakeCheeseDairy());
     this.buildings.set('pig_farm', bakePigFarm());
-    this.buildings.set('bakery_idle', bakeBakery(false));
-    this.buildings.set('bakery_work', bakeBakery(true));
+    this.buildings.set('bakery_idle', bakeBakery(false, 1));
+    this.buildings.set('bakery_work', bakeBakery(true, 1));
     this.buildings.set('butcher', bakeButcher());
     this.buildings.set('smokehouse_idle', bakeSmokehouse(false));
     this.buildings.set('smokehouse_work', bakeSmokehouse(true));
-    this.buildings.set('well', bakeWell());
+    this.buildings.set('well', bakeWell(1));
     this.buildings.set('fire_tower', bakeFireTower());
     this.buildings.set('repair_workshop', bakeRepairWorkshop());
     this.buildings.set('herbary', bakeHerbary());
     this.buildings.set('infirmary', bakeInfirmary());
-    this.buildings.set('quarry', bakeQuarry());
+    this.buildings.set('quarry', bakeQuarry(1));
     this.buildings.set('clay_pit', bakeClayPit());
     this.buildings.set('sheep_farm', bakeSheepFarm());
     this.buildings.set('iron_mine', bakeIronMine());
     this.buildings.set('gold_mine', bakeGoldMine());
-    this.buildings.set('fisherman', bakeFisherman());
+    this.buildings.set('fisherman', bakeFisherman(1));
     this.buildings.set('charcoal_kiln_idle', bakeCharcoalKiln(false));
     this.buildings.set('charcoal_kiln_work', bakeCharcoalKiln(true));
     this.buildings.set('smelter_idle', bakeSmelter(false));
     this.buildings.set('smelter_work', bakeSmelter(true));
     this.buildings.set('pottery_kiln_idle', bakePotteryKiln(false));
     this.buildings.set('pottery_kiln_work', bakePotteryKiln(true));
-    this.buildings.set('windmill_0', bakeWindmill(0, true));
-    this.buildings.set('windmill_1', bakeWindmill(1, true));
-    this.buildings.set('windmill_body', bakeWindmill(0, false));
+    this.buildings.set('windmill_0', bakeWindmill(0, true, 1));
+    this.buildings.set('windmill_1', bakeWindmill(1, true, 1));
+    this.buildings.set('windmill_body', bakeWindmill(0, false, 1));
     this.buildings.set('brewery', bakeBrewery());
     this.buildings.set('weaver', bakeWeaver());
     this.buildings.set('tailor', bakeTailor());
     this.buildings.set('tannery', bakeTannery());
     this.buildings.set('cobbler', bakeCobbler());
-    this.buildings.set('blacksmith_idle', bakeBlacksmith(false));
-    this.buildings.set('blacksmith_work', bakeBlacksmith(true));
+    this.buildings.set('blacksmith_idle', bakeBlacksmith(false, 1));
+    this.buildings.set('blacksmith_work', bakeBlacksmith(true, 1));
     this.buildings.set('furniture_shop', bakeFurnitureShop());
     this.buildings.set('goldsmith_idle', bakeGoldsmith(false));
     this.buildings.set('goldsmith_work', bakeGoldsmith(true));
     this.buildings.set('fletcher', bakeFletcher());
     this.buildings.set('armory_idle', bakeArmory(false));
     this.buildings.set('armory_work', bakeArmory(true));
-    this.buildings.set('tavern', bakeTavern());
-    this.buildings.set('market', bakeMarket());
-    this.buildings.set('trading_post', bakeTradingPost());
+    this.buildings.set('tavern', bakeTavern(1));
+    this.buildings.set('market', bakeMarket(1));
+    this.buildings.set('trading_post', bakeTradingPost(1));
     this.buildings.set('river_dock', bakeRiverDock());
     this.buildings.set('wind_pump', bakeWindPump(true));
     this.buildings.set('wind_pump_body', bakeWindPump(false));
-    this.buildings.set('church', bakeChurch());
+    this.buildings.set('church', bakeChurch(1));
     this.buildings.set('festival_pillar', bakeFestivalPillar());
     this.buildings.set('grand_plaza', bakeGrandPlaza());
     this.buildings.set('arena', bakeArena());
     this.buildings.set('cathedral', bakeCathedral());
-    this.buildings.set('town_hall', bakeTownHall());
+    this.buildings.set('town_hall', bakeTownHall(1));
     for (let mask = 0; mask < 16; mask++) {
       this.walls.set(`palisade_${mask}`, bakePalisade(mask));
-      this.walls.set(`stone_wall_${mask}`, bakeStoneWall(mask));
+      this.walls.set(`stone_wall_${mask}`, bakeStoneWall(mask, 1));
     }
     this.buildings.set('palisade', this.walls.get('palisade_0')!);
     this.buildings.set('stone_wall', this.walls.get('stone_wall_0')!);
-    this.buildings.set('gatehouse', bakeGatehouse());
-    this.buildings.set('barracks', bakeBarracks());
-    this.buildings.set('watchtower', bakeWatchtower());
+    this.buildings.set('gatehouse', bakeGatehouse(1));
+    this.buildings.set('barracks', bakeBarracks(1));
+    this.buildings.set('watchtower', bakeWatchtower(1));
     this.buildings.set('mountain_beacon', bakeMountainBeacon(true));
     this.buildings.set('mountain_beacon_body', bakeMountainBeacon(false));
     this.buildings.set('border_outpost', bakeBorderOutpost());
@@ -225,10 +235,10 @@ export class SpriteBank {
 
     this.flames = [bakeFireFlame(0), bakeFireFlame(1)];
 
+    // Pre-bake spring trees (starting season); summer/autumn/winter bake lazily on demand
     for (const isPine of [true, false]) {
       for (const tier of [0, 1, 2, 3]) {
-        this.trees.set(`${isPine ? 'p' : 'o'}_${tier}`, bakeTree(isPine, tier, false));
-        this.trees.set(`${isPine ? 'p' : 'o'}_w_${tier}`, bakeTree(isPine, tier, true));
+        this.trees.set(`${isPine ? 'p' : 'o'}_spring_${tier}`, bakeTree(isPine, tier, 'spring'));
       }
     }
 
@@ -260,19 +270,35 @@ export class SpriteBank {
     }
   }
 
-  getConstructionSite(width: number, height: number): BakedSprite {
+  getConstructionSite(width: number, height: number, stage: 0 | 1 | 2 = 1): BakedSprite {
     this.ensureBaked();
-    if (width >= 3 || height >= 3) return this.buildings.get('construction_3x3')!;
-    return this.buildings.get(width > 1 || height > 1 ? 'construction_2x2' : 'construction_1x1')!;
+    const dim = width >= 3 || height >= 3 ? 3 : width > 1 || height > 1 ? 2 : 1;
+    const key = `construction_${dim}x${dim}_s${stage}`;
+    let sprite = this.buildings.get(key);
+    if (!sprite) {
+      sprite = bakeConstructionSite(dim, dim, stage);
+      this.buildings.set(key, sprite);
+    }
+    return sprite;
   }
 
-  getWall(type: 'palisade' | 'stone_wall', mask: number): BakedSprite {
+  getWall(type: 'palisade' | 'stone_wall', mask: number, level: BuildingLevel = 1): BakedSprite {
     this.ensureBaked();
-    return this.walls.get(`${type}_${mask & 15}`) ?? this.walls.get(`${type}_0`)!;
+    const m = mask & 15;
+    const lvl = clampBuildingLevel(level);
+    if (type === 'stone_wall' && lvl > 1) {
+      const key = `stone_wall_${m}_lv${lvl}`;
+      let sprite = this.walls.get(key);
+      if (!sprite) {
+        sprite = bakeStoneWall(m, lvl);
+        this.walls.set(key, sprite);
+      }
+      return sprite;
+    }
+    return this.walls.get(`${type}_${m}`) ?? this.walls.get(`${type}_0`)!;
   }
 
-  getBuilding(type: BuildingType, isWorking: boolean, animFrame = 0): BakedSprite | null {
-    this.ensureBaked();
+  private resolveBuildingBaseKey(type: BuildingType, isWorking: boolean, animFrame: number): string {
     if (
       type === 'bakery' ||
       type === 'smokehouse' ||
@@ -283,35 +309,157 @@ export class SpriteBank {
       type === 'goldsmith' ||
       type === 'armory'
     ) {
-      return this.buildings.get(`${type}_${isWorking ? 'work' : 'idle'}`) ?? null;
+      return `${type}_${isWorking ? 'work' : 'idle'}`;
     }
     if (type === 'windmill') {
-      return this.buildings.get(`windmill_${animFrame % 2}`) ?? null;
+      return `windmill_${animFrame % 2}`;
     }
     if (type === 'stone_fountain') {
-      return this.buildings.get(`stone_fountain_${animFrame % 2}`) ?? null;
+      return `stone_fountain_${animFrame % 2}`;
     }
-    return this.buildings.get(type) ?? null;
+    return type;
+  }
+
+  private bakeDedicatedTier(
+    type: BuildingType,
+    isWorking: boolean,
+    animFrame: number,
+    level: BuildingLevel,
+  ): BakedSprite | null {
+    switch (type) {
+      case 'cottage':
+        return bakeCottage(level);
+      case 'townhouse':
+        return bakeTownhouse(level);
+      case 'manor_house':
+        return bakeManorHouse(level);
+      case 'warehouse':
+        return bakeWarehouse(level);
+      case 'market':
+        return bakeMarket(level);
+      case 'trading_post':
+        return bakeTradingPost(level);
+      case 'tavern':
+        return bakeTavern(level);
+      case 'bakery':
+        return bakeBakery(isWorking, level);
+      case 'windmill':
+        return bakeWindmill(animFrame % 2, true, level);
+      case 'blacksmith':
+        return bakeBlacksmith(isWorking, level);
+      case 'woodcutter':
+        return bakeWoodcutter(level);
+      case 'sawmill':
+        return bakeSawmill(level);
+      case 'farm':
+        return bakeFarm(level);
+      case 'quarry':
+        return bakeQuarry(level);
+      case 'fisherman':
+        return bakeFisherman(level);
+      case 'hunter_lodge':
+        return bakeHunterLodge(level);
+      case 'town_hall':
+        return bakeTownHall(level);
+      case 'church':
+        return bakeChurch(level);
+      case 'well':
+        return bakeWell(level);
+      case 'stone_wall':
+        return bakeStoneWall(0, level);
+      case 'gatehouse':
+        return bakeGatehouse(level);
+      case 'barracks':
+        return bakeBarracks(level);
+      case 'watchtower':
+        return bakeWatchtower(level);
+      default:
+        return null;
+    }
+  }
+
+  private isNonUpgradeableVisual(type: BuildingType): boolean {
+    if (type === 'road' || type === 'cobble_road' || type === 'palisade') return true;
+    const def = BUILDINGS[type];
+    return Boolean(def?.isDecor);
+  }
+
+  getBuilding(
+    type: BuildingType,
+    isWorking: boolean,
+    animFrame = 0,
+    level: BuildingLevel = 1,
+  ): BakedSprite | null {
+    this.ensureBaked();
+    const baseKey = this.resolveBuildingBaseKey(type, isWorking, animFrame);
+    const lv1 = this.buildings.get(baseKey) ?? null;
+    const lvl = clampBuildingLevel(level);
+    if (!lv1 || lvl === 1 || this.isNonUpgradeableVisual(type)) return lv1;
+
+    const tierKey = `${baseKey}_lv${lvl}`;
+    let tiered = this.buildings.get(tierKey);
+    if (!tiered) {
+      const dedicated = this.bakeDedicatedTier(type, isWorking, animFrame, lvl);
+      if (dedicated) {
+        tiered = dedicated;
+      } else {
+        const def = BUILDINGS[type];
+        tiered = applyBuildingTierEvolution(lv1, type, def?.width ?? 1, def?.height ?? 1, lvl);
+      }
+      this.buildings.set(tierKey, tiered);
+    }
+    return tiered;
   }
 
   /**
    * Returns the building sprite optimized for live world rendering (omitting static sails/wheel/flame
    * on structures animated continuously at 60 FPS by IsoBuildingAnim).
    */
-  getBuildingLive(type: BuildingType, isWorking: boolean, animFrame = 0): BakedSprite | null {
+  getBuildingLive(
+    type: BuildingType,
+    isWorking: boolean,
+    animFrame = 0,
+    level: BuildingLevel = 1,
+  ): BakedSprite | null {
     this.ensureBaked();
-    if (type === 'windmill') return this.buildings.get('windmill_body') ?? null;
-    if (type === 'wind_pump') return this.buildings.get('wind_pump_body') ?? null;
-    if (type === 'mountain_beacon') return this.buildings.get('mountain_beacon_body') ?? null;
-    return this.getBuilding(type, isWorking, animFrame);
+    const lvl = clampBuildingLevel(level);
+    if (type === 'windmill') {
+      if (lvl === 1) return this.buildings.get('windmill_body') ?? null;
+      const key = `windmill_body_lv${lvl}`;
+      let s = this.buildings.get(key);
+      if (!s) {
+        s = bakeWindmill(0, false, lvl);
+        this.buildings.set(key, s);
+      }
+      return s;
+    }
+    if (type === 'wind_pump' || type === 'mountain_beacon') {
+      const baseKey = `${type}_body`;
+      const base = this.buildings.get(baseKey) ?? null;
+      if (!base || lvl === 1) return base;
+      const key = `${baseKey}_lv${lvl}`;
+      let s = this.buildings.get(key);
+      if (!s) {
+        const def = BUILDINGS[type];
+        s = applyBuildingTierEvolution(base, type, def?.width ?? 2, def?.height ?? 2, lvl);
+        this.buildings.set(key, s);
+      }
+      return s;
+    }
+    return this.getBuilding(type, isWorking, animFrame, lvl);
   }
 
   getTree(variant: number, health: number, season: SeasonType = 'spring'): BakedSprite {
     this.ensureBaked();
     const isPine = variant % 2 === 0;
     const tier = health <= 15 ? 0 : health < 50 ? 1 : health < 75 ? 2 : 3;
-    const prefix = season === 'winter' ? `${isPine ? 'p' : 'o'}_w_` : `${isPine ? 'p' : 'o'}_`;
-    return this.trees.get(`${prefix}${tier}`)!;
+    const key = `${isPine ? 'p' : 'o'}_${season}_${tier}`;
+    let sprite = this.trees.get(key);
+    if (!sprite) {
+      sprite = bakeTree(isPine, tier, season);
+      this.trees.set(key, sprite);
+    }
+    return sprite;
   }
 
   getFireFlame(frame: number): BakedSprite {

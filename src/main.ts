@@ -632,7 +632,7 @@ function bootstrap(): void {
     setRoadBrushMode: (enabled) => {
       roadBrushMode = enabled;
     },
-    getBuildingThumb: (type) => buildingThumbs.getThumbnail(type),
+    getBuildingThumb: (type, level) => buildingThumbs.getThumbnail(type, level),
     onCenterCamera: centerOnTown,
     onPanToGrid: (gx, gy) => {
       camera.centerOnGrid(gx, gy);

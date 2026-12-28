@@ -1,3 +1,4 @@
+import { BuildingLevel } from '../../core/types';
 import { BakedSprite, makeHdCanvas } from './SpritePrimitives';
 import {
   drawArcheryTarget,
@@ -19,61 +20,99 @@ import {
   pt,
 } from './ArchitecturalForms';
 
-export function bakeBlacksmith(working: boolean): BakedSprite {
-  const hd = makeHdCanvas(156, 152, 78, 76);
+export function bakeBlacksmith(working: boolean, level: BuildingLevel = 1): BakedSprite {
+  const hd = makeHdCanvas(160, 160, 80, 82);
   const { ctx, ax, ay } = hd;
-  drawHdGroundPad(ctx, ax, ay, 2, 2, '#91877d', '#6e655d', undefined, true);
+  const isCobble = level >= 2;
+  drawHdGroundPad(
+    ctx,
+    ax,
+    ay,
+    2,
+    2,
+    isCobble ? '#91877d' : '#857766',
+    isCobble ? '#6e655d' : '#635748',
+    undefined,
+    isCobble
+  );
 
-  // Stone forge house with heavy chimney at back-left
-  drawHdBox(ctx, ax, ay, 0.14, 0.14, 0.94, 0.8, 0, 21, 'stone');
-  drawHdGableRoof(ctx, ax, ay, 0.14, 0.14, 0.94, 0.8, 21, 13, 'slate', 'stone', 'x');
-  drawHdChimney(ctx, ax, ay, 0.24, 0.2, 30, 14, true, working);
-  drawHdDoor(ctx, ax, ay, 0.56, 0.94, 0, 8, 12, 'left', true, true);
+  // Main forge house scales up in material & height across Lv.1 -> Lv.2 -> Lv.3
+  if (level === 1) {
+    drawHdBox(ctx, ax, ay, 0.16, 0.16, 0.9, 0.78, 0, 16, 'wood');
+    drawHdGableRoof(ctx, ax, ay, 0.16, 0.16, 0.9, 0.78, 16, 11, 'brown', 'wood', 'x');
+    drawHdChimney(ctx, ax, ay, 0.24, 0.2, 23, 11, false, working);
+    drawHdDoor(ctx, ax, ay, 0.56, 0.94, 0, 7.5, 11, 'left', false, false);
+  } else if (level === 2) {
+    drawHdBox(ctx, ax, ay, 0.14, 0.14, 0.94, 0.8, 0, 21, 'stone');
+    drawHdGableRoof(ctx, ax, ay, 0.14, 0.14, 0.94, 0.8, 21, 13, 'slate', 'stone', 'x');
+    drawHdChimney(ctx, ax, ay, 0.24, 0.2, 30, 14, true, working);
+    drawHdDoor(ctx, ax, ay, 0.56, 0.94, 0, 8, 12, 'left', true, true);
+  } else {
+    drawHdBox(ctx, ax, ay, 0.12, 0.12, 0.98, 0.84, 0, 12, 'dark_stone');
+    drawHdBox(ctx, ax, ay, 0.12, 0.12, 0.98, 0.84, 12, 13, 'brick');
+    drawHdGableRoof(ctx, ax, ay, 0.12, 0.12, 0.98, 0.84, 25, 15, 'slate', 'brick', 'x');
+    drawHdChimney(ctx, ax, ay, 0.22, 0.2, 36, 15, true, working);
+    drawHdChimney(ctx, ax, ay, 0.86, 0.2, 36, 13, true, working);
+    drawHdDoor(ctx, ax, ay, 0.56, 0.96, 0, 8.5, 12.5, 'left', true, true);
+    const [fx, fy] = pt(ax, ay, 0.6, 0.54, 40);
+    drawPennantBanner(ctx, fx, fy, 12, '#991b1b', '#facc15');
+  }
 
-  // Open timber-and-slate smithy forge canopy showing glowing hearth & anvil!
-  drawLeanToCanopy(ctx, ax, ay, 1.0, 0.34, 0.86, 0.96, 0, 18, 'slate', () => {
-    // Glowing stone forge hearth
-    const [fx, fy] = pt(ax, ay, 1.32, 0.68, 0);
-    ctx.fillStyle = '#5c5550';
-    ctx.strokeStyle = '#23150b';
-    ctx.lineWidth = 0.85;
-    ctx.fillRect(fx - 10, fy - 12, 20, 12);
-    ctx.strokeRect(fx - 10, fy - 12, 20, 12);
-    ctx.fillStyle = working ? '#ff6a1a' : '#261a14';
-    ctx.beginPath();
-    ctx.arc(fx, fy - 6, 5, Math.PI, 0);
-    ctx.lineTo(fx + 5, fy - 2);
-    ctx.lineTo(fx - 5, fy - 2);
-    ctx.closePath();
-    ctx.fill();
-    if (working) {
-      ctx.fillStyle = '#fde047';
+  // Open smithy forge canopy showing glowing hearth & anvil
+  drawLeanToCanopy(
+    ctx,
+    ax,
+    ay,
+    1.0,
+    0.34,
+    0.86,
+    0.96,
+    0,
+    level === 3 ? 20 : 18,
+    level === 1 ? 'brown' : 'slate',
+    () => {
+      const [fx, fy] = pt(ax, ay, 1.32, 0.68, 0);
+      ctx.fillStyle = '#5c5550';
+      ctx.strokeStyle = '#23150b';
+      ctx.lineWidth = 0.85;
+      ctx.fillRect(fx - 10, fy - 12, 20, 12);
+      ctx.strokeRect(fx - 10, fy - 12, 20, 12);
+      ctx.fillStyle = working ? '#ff6a1a' : '#261a14';
       ctx.beginPath();
-      ctx.arc(fx, fy - 4, 2.5, 0, Math.PI * 2);
+      ctx.arc(fx, fy - 6, 5, Math.PI, 0);
+      ctx.lineTo(fx + 5, fy - 2);
+      ctx.lineTo(fx - 5, fy - 2);
+      ctx.closePath();
       ctx.fill();
+      if (working) {
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(fx, fy - 4, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const [ax2, ay2] = pt(ax, ay, 1.5, 1.08, 0);
+      ctx.fillStyle = '#6c4220';
+      ctx.fillRect(ax2 - 4, ay2 - 5, 8, 6);
+      ctx.strokeRect(ax2 - 4, ay2 - 5, 8, 6);
+      ctx.fillStyle = '#334155';
+      poly(ctx, [
+        [ax2 - 8, ay2 - 9],
+        [ax2 + 7, ay2 - 9],
+        [ax2 + 4, ay2 - 5],
+        [ax2 - 5, ay2 - 5],
+      ]);
+      ctx.fill();
+      ctx.stroke();
     }
+  );
 
-    // Heavy iron blacksmith anvil on oak stump!
-    const [ax2, ay2] = pt(ax, ay, 1.5, 1.08, 0);
-    ctx.fillStyle = '#6c4220';
-    ctx.fillRect(ax2 - 4, ay2 - 5, 8, 6);
-    ctx.strokeRect(ax2 - 4, ay2 - 5, 8, 6);
-    ctx.fillStyle = '#334155';
-    poly(ctx, [
-      [ax2 - 8, ay2 - 9],
-      [ax2 + 7, ay2 - 9],
-      [ax2 + 4, ay2 - 5],
-      [ax2 - 5, ay2 - 5],
-    ]);
-    ctx.fill();
-    ctx.stroke();
-  });
-
-  // Water quench barrel & iron ingot rack in front
   const [bx, by] = pt(ax, ay, 0.64, 1.48, 0);
-  drawBarrelCluster(ctx, bx, by, 2);
-  const [gx, gy] = pt(ax, ay, 0.18, 1.15, 16);
-  drawGuildSign(ctx, gx, gy, '#e2e8f0', 'anvil');
+  drawBarrelCluster(ctx, bx, by, level === 1 ? 1 : 2);
+  if (level >= 2) {
+    const [gx, gy] = pt(ax, ay, 0.18, 1.15, 16);
+    drawGuildSign(ctx, gx, gy, '#e2e8f0', 'anvil');
+  }
 
   return hd.finish();
 }

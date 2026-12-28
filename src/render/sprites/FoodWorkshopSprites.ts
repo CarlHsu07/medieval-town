@@ -1,3 +1,4 @@
+import { BuildingLevel } from '../../core/types';
 import { BakedSprite, makeHdCanvas } from './SpritePrimitives';
 import {
   drawBarrelCluster,
@@ -11,6 +12,7 @@ import {
   drawHdGroundPad,
   drawHdWindow,
   drawLeanToCanopy,
+  drawPennantBanner,
   drawSackPile,
   drawStripedAwning,
   drawWoodPile,
@@ -18,23 +20,64 @@ import {
   pt,
 } from './ArchitecturalForms';
 
-export function bakeBakery(working: boolean): BakedSprite {
-  const hd = makeHdCanvas(156, 152, 78, 76);
+export function bakeBakery(working: boolean, level: BuildingLevel = 1): BakedSprite {
+  const hd = makeHdCanvas(160, 160, 80, 82);
   const { ctx, ax, ay } = hd;
-  drawHdGroundPad(ctx, ax, ay, 2, 2, '#c8b28e', '#a58d68', undefined, true);
+  const isCobble = level >= 2;
+  drawHdGroundPad(
+    ctx,
+    ax,
+    ay,
+    2,
+    2,
+    isCobble ? '#c8b28e' : '#a38d68',
+    isCobble ? '#a58d68' : '#806c4b',
+    undefined,
+    isCobble
+  );
 
-  // Main timber-and-plaster bakery shop
-  drawHdBox(ctx, ax, ay, 0.14, 0.18, 1.06, 0.88, 0, 21, 'timber');
-  drawHdGableRoof(ctx, ax, ay, 0.14, 0.18, 1.06, 0.88, 21, 15, 'orange', 'timber', 'x');
-  drawHdChimney(ctx, ax, ay, 0.24, 0.22, 31, 12, true, working);
-  drawHdDoor(ctx, ax, ay, 0.45, 1.06, 0, 8, 12, 'left', true);
-  drawHdWindow(ctx, ax, ay, 0.88, 1.06, 8, 7, 7, 'left', true);
+  if (level === 1) {
+    // Lv.1 (cost: plank 5): Humble wood-plank bakehouse + modest clay bread oven
+    drawHdBox(ctx, ax, ay, 0.16, 0.2, 1.0, 0.84, 0, 16, 'wood');
+    drawHdGableRoof(ctx, ax, ay, 0.16, 0.2, 1.0, 0.84, 16, 13, 'brown', 'wood', 'x');
+    drawHdChimney(ctx, ax, ay, 0.26, 0.24, 24, 9, false, working);
+    drawHdDoor(ctx, ax, ay, 0.5, 1.04, 0, 7.5, 11, 'left', false);
+    drawDomeKiln(ctx, ax, ay, 1.44, 0.9, 0, 14, 16, '#9c6644', true, working, 8);
+    const [sx, sy] = pt(ax, ay, 1.38, 1.48, 0);
+    drawSackPile(ctx, sx, sy, 2, '#f3ebd8');
+    return hd.finish();
+  }
 
-  // Striped warm-red & cream bakery awning over front display
-  drawStripedAwning(ctx, ax, ay, 0.22, 1.06, 0.9, 13, 0.34, '#c94a36', '#faf1de', 'left');
+  // Lv.2 / Lv.3 Bakery shop
+  if (level === 3) {
+    drawHdBox(ctx, ax, ay, 0.12, 0.16, 1.12, 0.92, 0, 9, 'stone');
+    drawHdBox(ctx, ax, ay, 0.12, 0.16, 1.12, 0.92, 9, 16, 'timber');
+    drawHdGableRoof(ctx, ax, ay, 0.12, 0.16, 1.12, 0.92, 25, 17, 'red', 'timber', 'x');
+    drawHdChimney(ctx, ax, ay, 0.22, 0.22, 36, 13, true, working);
+    drawHdChimney(ctx, ax, ay, 0.96, 0.22, 36, 11, true, working);
+  } else {
+    drawHdBox(ctx, ax, ay, 0.14, 0.18, 1.06, 0.88, 0, 21, 'timber');
+    drawHdGableRoof(ctx, ax, ay, 0.14, 0.18, 1.06, 0.88, 21, 15, 'orange', 'timber', 'x');
+    drawHdChimney(ctx, ax, ay, 0.24, 0.22, 31, 12, true, working);
+  }
+  drawHdDoor(ctx, ax, ay, 0.45, 1.08, 0, 8, 12, 'left', true);
+  drawHdWindow(ctx, ax, ay, 0.9, 1.08, level === 3 ? 11 : 8, 7, 7, 'left', true);
 
-  // Prominent domed red-brick bread oven attached on right side!
-  drawDomeKiln(ctx, ax, ay, 1.48, 0.88, 0, 17, 20, '#b94e34', true, working, 11);
+  drawStripedAwning(ctx, ax, ay, 0.22, 1.08, 0.9, 13, 0.34, '#c94a36', '#faf1de', 'left');
+  drawDomeKiln(
+    ctx,
+    ax,
+    ay,
+    1.5,
+    0.88,
+    0,
+    level === 3 ? 19 : 17,
+    level === 3 ? 23 : 20,
+    '#b94e34',
+    true,
+    working,
+    level === 3 ? 13 : 11
+  );
 
   // Bread display counter with golden loaves + flour sacks
   const [cx, cy] = pt(ax, ay, 0.72, 1.54, 0);
@@ -53,29 +96,53 @@ export function bakeBakery(working: boolean): BakedSprite {
   const [sx, sy] = pt(ax, ay, 1.42, 1.45, 0);
   drawSackPile(ctx, sx, sy, 3, '#f3ebd8');
 
-  const [gx, gy] = pt(ax, ay, 0.22, 1.24, 15);
+  const [gx, gy] = pt(ax, ay, 0.22, 1.26, 15);
   drawGuildSign(ctx, gx, gy, '#f4e3be', 'bread');
 
   return hd.finish();
 }
 
-export function bakeWindmill(frame: number, includeSails = true): BakedSprite {
-  const hd = makeHdCanvas(164, 178, 82, 102);
+export function getWindmillTowerHeight(level: BuildingLevel = 1): number {
+  return level === 1 ? 42 : level === 2 ? 52 : 58;
+}
+
+export function bakeWindmill(
+  frame: number,
+  includeSails = true,
+  level: BuildingLevel = 1
+): BakedSprite {
+  const hd = makeHdCanvas(168, 190, 84, 112);
   const { ctx, ax, ay } = hd;
-  drawHdGroundPad(ctx, ax, ay, 2, 2, '#a79663', '#877647');
+  drawHdGroundPad(
+    ctx,
+    ax,
+    ay,
+    2,
+    2,
+    level === 3 ? '#c4b89c' : '#a79663',
+    level === 3 ? '#9f9276' : '#877647',
+    undefined,
+    level === 3
+  );
 
-  // Stone base plinth
-  drawHdBox(ctx, ax, ay, 0.38, 0.38, 1.18, 1.18, 0, 7, 'stone');
+  // Base plinth (timber at Lv.1, dressed stone at Lv.2+)
+  drawHdBox(ctx, ax, ay, 0.38, 0.38, 1.18, 1.18, 0, 7, level === 1 ? 'wood' : 'stone');
 
-  // Tall tapering cylindrical stone windmill tower!
   const [bx, by] = pt(ax, ay, 0.96, 0.96, 7);
-  const towerH = 52;
-  const rBot = 22;
-  const rTop = 14;
+  const towerH = getWindmillTowerHeight(level);
+  const rBot = level === 1 ? 19 : level === 2 ? 22 : 23.5;
+  const rTop = level === 1 ? 12.5 : level === 2 ? 14 : 15;
   const grad = ctx.createLinearGradient(bx - rBot, by, bx + rBot, by);
-  grad.addColorStop(0, '#cfc5b4');
-  grad.addColorStop(0.5, '#b5aa98');
-  grad.addColorStop(1, '#7d7468');
+  if (level === 1) {
+    // Lv.1 Timber post-mill body
+    grad.addColorStop(0, '#ba8752');
+    grad.addColorStop(0.5, '#996839');
+    grad.addColorStop(1, '#664220');
+  } else {
+    grad.addColorStop(0, '#cfc5b4');
+    grad.addColorStop(0.5, '#b5aa98');
+    grad.addColorStop(1, '#7d7468');
+  }
 
   ctx.save();
   ctx.beginPath();
@@ -90,7 +157,7 @@ export function bakeWindmill(frame: number, includeSails = true): BakedSprite {
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  // Horizontal stone courses on tower
+  // Horizontal courses
   ctx.strokeStyle = 'rgba(40, 28, 18, 0.26)';
   ctx.lineWidth = 0.7;
   for (let i = 1; i <= 5; i++) {
@@ -98,6 +165,22 @@ export function bakeWindmill(frame: number, includeSails = true): BakedSprite {
     const r = rBot + (rTop - rBot) * t;
     ctx.beginPath();
     ctx.ellipse(bx, by - towerH * t, r, r * 0.46, 0, 0.1 * Math.PI, 0.9 * Math.PI);
+    ctx.stroke();
+  }
+
+  // Lv.3 encircling wooden miller's gallery ring!
+  if (level === 3) {
+    const gy = by - towerH * 0.36;
+    const gr = rBot * 1.12;
+    ctx.fillStyle = '#8b5a2b';
+    ctx.strokeStyle = '#23150b';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.ellipse(bx, gy, gr, gr * 0.46, 0, 0.05 * Math.PI, 0.95 * Math.PI);
+    ctx.lineTo(bx - gr, gy - 4);
+    ctx.ellipse(bx, gy - 4, gr, gr * 0.46, 0, 0.95 * Math.PI, 0.05 * Math.PI, true);
+    ctx.closePath();
+    ctx.fill();
     ctx.stroke();
   }
 
@@ -114,15 +197,20 @@ export function bakeWindmill(frame: number, includeSails = true): BakedSprite {
   ctx.stroke();
 
   ctx.fillStyle = '#f8d57a';
-  ctx.fillRect(bx + 3, by - 28, 4.5, 6);
-  ctx.strokeRect(bx + 3, by - 28, 4.5, 6);
+  ctx.fillRect(bx + 3, by - towerH * 0.54, 4.5, 6);
+  ctx.strokeRect(bx + 3, by - towerH * 0.54, 4.5, 6);
 
-  // Conical dark-brown shingle cap
-  const capTopY = by - towerH - 18;
-  const rCap = rTop * 1.24;
+  // Conical cap (brown wood at Lv.1/2, crimson clay tile + pennant at Lv.3!)
+  const capTopY = by - towerH - (level === 3 ? 21 : 17);
+  const rCap = rTop * 1.26;
   const rGrad = ctx.createLinearGradient(bx - rCap, capTopY, bx + rCap, by - towerH);
-  rGrad.addColorStop(0, '#a67243');
-  rGrad.addColorStop(1, '#593619');
+  if (level === 3) {
+    rGrad.addColorStop(0, '#dc4c36');
+    rGrad.addColorStop(1, '#7f1d1d');
+  } else {
+    rGrad.addColorStop(0, '#a67243');
+    rGrad.addColorStop(1, '#593619');
+  }
   ctx.beginPath();
   ctx.moveTo(bx, capTopY);
   ctx.lineTo(bx - rCap, by - towerH);
@@ -134,8 +222,11 @@ export function bakeWindmill(frame: number, includeSails = true): BakedSprite {
   ctx.lineWidth = 1;
   ctx.stroke();
 
+  if (level === 3) {
+    drawPennantBanner(ctx, bx, capTopY, 11, '#b91c1c', '#facc15');
+  }
+
   if (includeSails) {
-    // 4 huge wooden-lattice canvas windmill sails projecting from front-left hub!
     const hubX = bx - 8;
     const hubY = by - towerH + 3;
     const baseAngle = frame % 2 === 0 ? 0.35 : 0.35 + Math.PI / 4;
@@ -145,7 +236,7 @@ export function bakeWindmill(frame: number, includeSails = true): BakedSprite {
       const dy = Math.sin(ang);
       const px = -dy;
       const py = dx;
-      const len = 34;
+      const len = level === 1 ? 28 : 34;
 
       const p0: [number, number] = [hubX + dx * 6, hubY + dy * 6];
       const p1: [number, number] = [hubX + dx * len, hubY + dy * len];
@@ -186,11 +277,12 @@ export function bakeWindmill(frame: number, includeSails = true): BakedSprite {
   }
   ctx.restore();
 
-  // Stacked white flour sacks at front
   const [sx, sy] = pt(ax, ay, 0.45, 1.56, 0);
-  drawSackPile(ctx, sx, sy, 3, '#f5efe0');
-  const [sx2, sy2] = pt(ax, ay, 1.48, 1.48, 0);
-  drawSackPile(ctx, sx2, sy2, 2, '#e6d3a5');
+  drawSackPile(ctx, sx, sy, level === 1 ? 2 : 3, '#f5efe0');
+  if (level >= 2) {
+    const [sx2, sy2] = pt(ax, ay, 1.48, 1.48, 0);
+    drawSackPile(ctx, sx2, sy2, 2, '#e6d3a5');
+  }
 
   return hd.finish();
 }

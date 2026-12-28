@@ -1,5 +1,6 @@
 import {
   BuildingInstance,
+  clampBuildingLevel,
   GameState,
   GridPoint,
   isWallBuildingType,
@@ -26,7 +27,13 @@ import { getWatchtowerRange } from '../simulation/DefenseSystem';
 import { Camera2D } from './Camera2D';
 import { TerrainCache, TerrainGridMode } from './TerrainCache';
 import { SpriteBank } from './SpriteBank';
-import { drawBakedSprite } from './sprites/SpritePrimitives';
+import { BakedSprite, drawBakedSprite } from './sprites/SpritePrimitives';
+import {
+  drawBuildingDamageOverlay,
+  drawCarrierHandcart,
+  drawUpgradeScaffoldingOverlay,
+  drawWinterRoofSnowOverlay,
+} from './sprites/BuildingTierEvolution';
 import { IsoParticles } from './IsoParticles';
 import { drawBuildingLiveAnimation } from './IsoBuildingAnim';
 import {
@@ -56,6 +63,24 @@ export type { BuildPreviewState, TerrainGridMode };
 
 interface RenderableItem extends IsoSortable {
   draw: (ctx: CanvasRenderingContext2D) => void;
+}
+
+function drawSpriteWithFacing(
+  ctx: CanvasRenderingContext2D,
+  sprite: BakedSprite,
+  px: number,
+  py: number,
+  facing: number
+): void {
+  if (facing < 0) {
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.scale(-1, 1);
+    drawBakedSprite(ctx, sprite, 0, 0);
+    ctx.restore();
+  } else {
+    drawBakedSprite(ctx, sprite, px, py);
+  }
 }
 
 export class IsoRenderer {
@@ -424,19 +449,26 @@ export class IsoRenderer {
       const anchor = gridToWorld(b.x, b.y);
       if (!inView(anchor.x, anchor.y + 32)) continue;
       const selected = b.id === selectedBuildingId;
+      const bLvl = clampBuildingLevel(b.level);
       let sprite;
       if (!b.isConstructed) {
-        sprite = this.sprites.getConstructionSite(b.width, b.height);
+        const stage: 0 | 1 | 2 =
+          b.constructionProgress < 0.35 ? 0 : b.constructionProgress < 0.75 ? 1 : 2;
+        sprite = this.sprites.getConstructionSite(b.width, b.height, stage);
       } else if (isWallLineBuildingType(b.type)) {
         const mask =
           (wallTileSet.has((b.x << 10) | (b.y - 1)) ? 1 : 0) |
           (wallTileSet.has(((b.x + 1) << 10) | b.y) ? 2 : 0) |
           (wallTileSet.has((b.x << 10) | (b.y + 1)) ? 4 : 0) |
           (wallTileSet.has(((b.x - 1) << 10) | b.y) ? 8 : 0);
-        sprite = this.sprites.getWall(b.type === 'stone_wall' ? 'stone_wall' : 'palisade', mask);
+        sprite = this.sprites.getWall(
+          b.type === 'stone_wall' ? 'stone_wall' : 'palisade',
+          mask,
+          bLvl
+        );
       } else {
         const anim = b.type === 'stone_fountain' ? fountainFrame : 0;
-        sprite = this.sprites.getBuildingLive(b.type, b.isWorking, anim);
+        sprite = this.sprites.getBuildingLive(b.type, b.isWorking, anim, bLvl);
       }
       if (!sprite) continue;
       const bDef = BUILDINGS[b.type];
@@ -510,24 +542,28 @@ export class IsoRenderer {
             );
             ctx2.restore();
           }
-          const cond = b.condition ?? 100;
-          if (b.isDamaged) {
-            ctx2.save();
-            ctx2.globalAlpha = 0.64;
-            drawBakedSprite(ctx2, sprite, anchor.x, anchor.y);
-            ctx2.restore();
-          } else if (b.isConstructed && cond < 45 && lod === 'full') {
-            ctx2.save();
-            ctx2.globalAlpha = cond < 20 ? 0.74 : 0.86;
-            drawBakedSprite(ctx2, sprite, anchor.x, anchor.y);
-            ctx2.restore();
-          } else {
-            drawBakedSprite(ctx2, sprite, anchor.x, anchor.y);
-          }
+
+          drawBakedSprite(ctx2, sprite, anchor.x, anchor.y);
 
           if (!b.isConstructed) {
             drawConstructionOverlay(ctx2, b, anchor.x, anchor.y, lod === 'full');
             return;
+          }
+
+          // Subtle winter snow ridges over non-burning roofs
+          if (season === 'winter' && !this.powerSaver && lod !== 'overview') {
+            drawWinterRoofSnowOverlay(ctx2, b, anchor.x, anchor.y);
+          }
+
+          // Realistic structural cracks, scorch & nailed patch boards (replaces ghostly alpha)
+          const cond = b.condition ?? 100;
+          if (b.isDamaged || (cond < 45 && lod === 'full')) {
+            drawBuildingDamageOverlay(ctx2, b, anchor.x, anchor.y);
+          }
+
+          // Timber upgrade scaffolding while background upgrade is in progress
+          if (b.isUpgrading) {
+            drawUpgradeScaffoldingOverlay(ctx2, b, anchor.x, anchor.y);
           }
 
           // Continuous structural animations (windmill sails, waterwheel, beacon) + working artisans
@@ -551,6 +587,7 @@ export class IsoRenderer {
     }
 
     // Townies (hidden in overview LOD zoom < 0.32; bundles/emojis hidden in medium LOD)
+    const townHasCarts = (state.resources.carts ?? 0) > 0;
     if (lod !== 'overview') {
       for (const t of state.townies) {
         const ix = t.prevX + (t.x - t.prevX) * alpha;
@@ -592,7 +629,10 @@ export class IsoRenderer {
               ctx2.ellipse(px, py, 8, 4, 0, 0, Math.PI * 2);
               ctx2.stroke();
             }
-            drawBakedSprite(ctx2, sprite, px, py);
+            if (lod === 'full' && t.carrying && townHasCarts && t.carrying.amount >= 3) {
+              drawCarrierHandcart(ctx2, px, py, t.facing);
+            }
+            drawSpriteWithFacing(ctx2, sprite, px, py, t.facing);
             if (lod === 'full') {
               if (t.carrying) {
                 const bundle = this.sprites.getBundle(t.carrying.resource);
@@ -626,7 +666,7 @@ export class IsoRenderer {
           maxY: iy + 0.65,
           depth: ix + iy + 0.9,
           draw: (ctx2) => {
-            drawBakedSprite(ctx2, sprite, px, py);
+            drawSpriteWithFacing(ctx2, sprite, px, py, w.facing);
           },
         });
       }
@@ -651,7 +691,7 @@ export class IsoRenderer {
         maxY: iy + 0.65,
         depth: ix + iy + 1.05,
         draw: (ctx2) => {
-          drawBakedSprite(ctx2, sprite, px, py);
+          drawSpriteWithFacing(ctx2, sprite, px, py, s.facing);
           if (s.hp < s.maxHp) {
             ctx2.fillStyle = '#1f140c';
             ctx2.fillRect(px - 8, py - 24, 16, 3);
@@ -681,7 +721,7 @@ export class IsoRenderer {
         maxY: iy + 0.65,
         depth: ix + iy + 1.1,
         draw: (ctx2) => {
-          drawBakedSprite(ctx2, sprite, px, py);
+          drawSpriteWithFacing(ctx2, sprite, px, py, rd.facing);
           ctx2.fillStyle = '#1f140c';
           ctx2.fillRect(px - 9, py - 25, 18, 3.5);
           ctx2.fillStyle = '#ef4444';

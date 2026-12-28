@@ -1,5 +1,5 @@
 import {
-  BuildingType,
+  BuildingLevel, BuildingType,
   CharterId,
   DecreeId,
   FestivalChoiceId,
@@ -59,7 +59,7 @@ export interface HudCallbacks {
   setContinuousBuild: (enabled: boolean) => void;
   isRoadBrushMode?: () => boolean;
   setRoadBrushMode?: (enabled: boolean) => void;
-  getBuildingThumb?: (type: BuildingType) => string | null;
+  getBuildingThumb?: (type: BuildingType, level?: BuildingLevel) => string | null;
   onCenterCamera: () => void;
   onPanToGrid: (gx: number, gy: number) => void;
   onZoomStep: (factor: number) => void;

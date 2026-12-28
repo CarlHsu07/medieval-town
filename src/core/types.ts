@@ -800,6 +800,14 @@ export interface CharterState {
 
 export type TerrainGridMode = 'build_only' | 'always' | 'off';
 
+export type BuildingLevel = 1 | 2 | 3;
+
+export function clampBuildingLevel(level?: number): BuildingLevel {
+  if (level !== undefined && level >= 3) return 3;
+  if (level !== undefined && level >= 2) return 2;
+  return 1;
+}
+
 export interface GameState {
   schemaVersion: number;
   townName: string;

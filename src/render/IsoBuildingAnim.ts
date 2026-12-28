@@ -1,5 +1,6 @@
-import { BuildingInstance, BuildingType } from '../core/types';
+import { BuildingInstance, BuildingType, clampBuildingLevel } from '../core/types';
 import { poly, pt } from './sprites/ArchitecturalForms';
+import { getWindmillTowerHeight } from './sprites/FoodWorkshopSprites';
 
 export type ArtisanWorkKind = 'hammer' | 'farm' | 'craft' | 'civic';
 
@@ -89,7 +90,8 @@ function drawWindmillRotatingSails(
   ctx: CanvasRenderingContext2D,
   hubX: number,
   hubY: number,
-  angle: number
+  angle: number,
+  sailLen = 34
 ): void {
   ctx.save();
   for (let i = 0; i < 4; i++) {
@@ -98,7 +100,7 @@ function drawWindmillRotatingSails(
     const dy = Math.sin(ang);
     const px = -dy;
     const py = dx;
-    const len = 34;
+    const len = sailLen;
 
     const p0: [number, number] = [hubX + dx * 6, hubY + dy * 6];
     const p1: [number, number] = [hubX + dx * len, hubY + dy * len];
@@ -369,9 +371,11 @@ export function drawBuildingLiveAnimation(
 
   // 1. Structural continuous 60 FPS animations (rendered in full & medium LOD)
   if (b.type === 'windmill') {
+    const lvl = clampBuildingLevel(b.level);
     const speed = b.isWorking ? 1.55 : 0.28;
     const angle = timeSec * speed + seed;
-    drawWindmillRotatingSails(ctx, anchorX - 8, anchorY - 25.28, angle);
+    const hubY = anchorY + 26.72 - getWindmillTowerHeight(lvl);
+    drawWindmillRotatingSails(ctx, anchorX - 8, hubY, angle, lvl === 1 ? 28 : 34);
   } else if (b.type === 'wind_pump') {
     const angle = timeSec * (powerSaver ? 1.1 : 2.15) + seed;
     drawWindPumpRotatingWheel(ctx, anchorX + 8.32, anchorY + 24.92, angle, timeSec);
